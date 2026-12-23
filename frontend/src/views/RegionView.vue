@@ -1,0 +1,236 @@
+<script setup>
+import { ref, computed, onMounted } from 'vue'
+import * as echarts from 'echarts'
+import * as api from '../api'
+import Icon from '../components/Icon.vue'
+import EChart from '../components/EChart.vue'
+import DataDrawer from '../components/DataDrawer.vue'
+import AnalyticsRange from '../components/AnalyticsRange.vue'
+import { fmtNum, fmtMoney, normalizeProvince } from '../utils/format'
+import { CHART_COLORS, BASE_TOOLTIP, valueAxis, hbarRankOption } from '../utils/chartTheme'
+import { useAnalytics } from '../composables/useAnalytics'
+
+const mapReady = ref(false)
+const selectedProvince = ref(null)
+const cityRows = ref([])
+const cityLoading = ref(false)
+
+const drawer = ref({ open: false, level: 'province', loading: false, rows: [], total: 0, page: 1, pageSize: 20, q: '' })
+const drawerCols = computed(() => drawer.value.level === 'province'
+  ? [
+      { key: 'rank', label: '#', align: 'right', mono: true },
+      { key: 'province_name', label: '省份' },
+      { key: 'orders', label: '订单数', align: 'right', mono: true, format: fmtNum },
+      { key: 'gmv', label: 'GMV', align: 'right', mono: true, format: v => '¥' + fmtMoney(v) },
+      { key: 'share', label: '占比', align: 'right', mono: true, format: v => v + '%' }
+    ]
+  : [
+      { key: 'rank', label: '#', align: 'right', mono: true },
+      { key: 'city_name', label: '城市' },
+      { key: 'province_name', label: '省份' },
+      { key: 'orders', label: '订单数', align: 'right', mono: true, format: fmtNum },
+      { key: 'gmv', label: 'GMV', align: 'right', mono: true, format: v => '¥' + fmtMoney(v) }
+    ])
+async function loadRegionDrawer() {
+  drawer.value.loading = true
+  try {
+    const pid = drawer.value.level === 'city' ? selectedProvince.value?.province_id : null
+    const r = await api.getRegionRankPage(drawer.value.level, pid, range.value.days, range.value.start, range.value.end, drawer.value.page, drawer.value.pageSize, drawer.value.q)
+    drawer.value.rows = r.data.rows || []
+    drawer.value.total = r.data.total || 0
+  } finally {
+    drawer.value.loading = false
+  }
+}
+function openRegionDrawer(level) {
+  drawer.value.level = level
+  drawer.value.q = ''
+  drawer.value.page = 1
+  drawer.value.open = true
+  loadRegionDrawer()
+}
+
+async function ensureMap() {
+  try {
+    const resp = await fetch('/china.json')
+    const geo = await resp.json()
+    echarts.registerMap('china', geo)
+    mapReady.value = true
+  } catch (e) {
+    mapReady.value = false
+  }
+}
+
+const { range, data, loading, error, load, onRangeChange, exportExcel } = useAnalytics(
+  'region',
+  (days, start, end) => api.getRegionAnalytics(days, start, end),
+  { autoLoad: false }
+)
+
+// 切换时间范围时清空下钻状态
+function onRegionRangeChange(r) {
+  range.value = r
+  selectedProvince.value = null
+  cityRows.value = []
+  load()
+}
+
+async function selectProvince(p) {
+  selectedProvince.value = p
+  cityLoading.value = true
+  try {
+    const res = await api.getRegionCities(p.province_id, range.value.days, range.value.start, range.value.end)
+    cityRows.value = res.data || []
+  } catch (e) {
+    cityRows.value = []
+  } finally {
+    cityLoading.value = false
+  }
+}
+
+onMounted(async () => {
+  await ensureMap()
+  await load()
+})
+
+const mapOption = computed(() => {
+  const list = data.value?.provinces || []
+  const max = Math.max(1, ...list.map(p => p.gmv))
+  const mapData = list.map(p => ({
+    name: normalizeProvince(p.province_name),
+    value: p.gmv,
+    orders: p.orders,
+    rawName: p.province_name
+  }))
+  return {
+    tooltip: {
+      trigger: 'item',
+      formatter: params => {
+        const d = params.data
+        if (!d) return params.name
+        return `${d.rawName || params.name}<br/>GMV：¥${fmtMoney(d.value)}<br/>订单：${fmtNum(d.orders)}`
+      }
+    },
+    visualMap: {
+      min: 0,
+      max,
+      left: 12,
+      bottom: 10,
+      itemWidth: 10,
+      itemHeight: 80,
+      text: ['高', '低'],
+      textStyle: { color: '#64748B', fontSize: 10 },
+      inRange: { color: ['#DBEAFE', '#93C5FD', '#3B82F6', '#1D4ED8'] }
+    },
+    series: [{
+      type: 'map',
+      map: 'china',
+      roam: true,
+      zoom: 1.15,
+      top: 10,
+      bottom: 10,
+      label: { show: false },
+      itemStyle: { borderColor: '#fff', borderWidth: 0.6, areaColor: '#F1F5F9' },
+      emphasis: { label: { show: true, fontSize: 10 }, itemStyle: { areaColor: CHART_COLORS.primaryDark } },
+      select: { disabled: true },
+      data: mapData
+    }]
+  }
+})
+
+const provinceBarOption = computed(() => hbarRankOption(
+  [...(data.value?.provinces || [])].slice(0, 15).map(p => ({ name: p.province_name, value: p.gmv })),
+  { seriesName: 'GMV', valueFmt: fmtMoney, rightPad: 64, maxLabelLen: 40 }
+))
+
+const displayCities = computed(() => (
+  selectedProvince.value ? cityRows.value : (data.value?.top_cities || [])
+))
+
+const cityBarOption = computed(() => hbarRankOption(
+  [...(displayCities.value || [])].slice(0, 15).map(c => ({ name: c.city_name, value: c.gmv })),
+  { seriesName: 'GMV', color: CHART_COLORS.slateDark, valueFmt: fmtMoney, rightPad: 64, maxLabelLen: 40 }
+))
+
+function onMapClick(params) {
+  if (params.componentType !== 'series') return
+  const list = data.value?.provinces || []
+  const p = list.find(x => normalizeProvince(x.province_name) === params.name)
+  if (p) selectProvince(p)
+}
+
+function onProvinceBarClick(params) {
+  if (params.componentType !== 'series') return
+  const list = data.value?.provinces || []
+  const p = list.find(x => x.province_name === params.name)
+  if (p) selectProvince(p)
+}
+</script>
+
+<template>
+  <div class="analytics-page">
+    <div v-if="error" class="error-banner">{{ error }}</div>
+
+    <AnalyticsRange :initial-days="90" initial-key="90d" @change="onRegionRangeChange">
+      <template #actions>
+        <button class="btn-outline" @click="exportExcel">导出明细 Excel</button>
+      </template>
+    </AnalyticsRange>
+
+    <div v-if="!data && loading" class="card" style="padding:24px;color:var(--text-muted)">加载中...</div>
+
+    <template v-if="data">
+      <div class="stat-strip">
+        <span>覆盖省份：<b>{{ data.province_count }}</b> 个</span>
+        <span>全国 GMV：<b>¥{{ fmtMoney((data.provinces || []).reduce((a, b) => a + b.gmv, 0)) }}</b></span>
+        <span style="color:var(--text-muted)">点击地图或省份排行可下钻城市</span>
+      </div>
+
+      <div class="card chart-card">
+        <div class="card-title"><Icon name="folder" />全国 GMV 地图热力（省级）</div>
+        <EChart v-if="mapReady" :option="mapOption" height="420px" name="区域分析-地图" @chart-click="onMapClick" />
+        <div v-else class="chart-empty">正在加载地图数据...</div>
+      </div>
+
+      <div class="chart-grid-2">
+        <div class="card chart-card">
+          <div class="card-title"><Icon name="chart" />省份 GMV 排行 TOP15<button class="btn-more" @click="openRegionDrawer('province')">查看更多 <Icon name="chevron" :size="13" /></button></div>
+          <EChart :option="provinceBarOption" height="400px" name="区域分析-省份排行" @chart-click="onProvinceBarClick" />
+        </div>
+
+        <div class="card chart-card">
+          <div class="card-title">
+            <Icon name="chart" />
+            {{ selectedProvince ? `${selectedProvince.province_name} · 城市 GMV 排行` : '城市 GMV 排行 TOP15（全部省份）' }}
+            <span v-if="selectedProvince" class="chip" style="margin-left:8px;cursor:pointer" @click="selectedProvince = null; cityRows = []">返回全国</span>
+            <button class="btn-more" @click="openRegionDrawer('city')">查看更多 <Icon name="chevron" :size="13" /></button>
+          </div>
+          <div v-if="cityLoading" class="chart-empty" style="height:400px">加载中...</div>
+          <EChart
+            v-else-if="displayCities.length"
+            :option="cityBarOption"
+            height="400px"
+            name="区域分析-城市排行"
+          />
+          <div v-else class="chart-empty" style="height:400px">暂无城市数据</div>
+        </div>
+      </div>
+    </template>
+
+    <DataDrawer
+      :open="drawer.open"
+      :title="drawer.level === 'province' ? '全部省份 GMV 排行' : (selectedProvince ? `${selectedProvince.province_name} · 城市排行` : '全部城市 GMV 排行')"
+      :columns="drawerCols"
+      :rows="drawer.rows"
+      :total="drawer.total"
+      :page="drawer.page"
+      :page-size="drawer.pageSize"
+      :loading="drawer.loading"
+      search-placeholder="搜索省份或城市"
+      @close="drawer.open = false"
+      @update:page="p => { drawer.page = p; loadRegionDrawer() }"
+      @update:page-size="s => { drawer.pageSize = s; drawer.page = 1; loadRegionDrawer() }"
+      @search="kw => { drawer.q = kw; drawer.page = 1; loadRegionDrawer() }"
+    />
+  </div>
+</template>

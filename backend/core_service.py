@@ -1,0 +1,1010 @@
+import os
+import re
+import csv
+import glob
+import json
+import copy
+import math
+import queue
+import threading
+import pymysql
+import pandas as pd
+import numpy as np
+from decimal import Decimal, ROUND_HALF_UP, InvalidOperation
+from datetime import datetime, timedelta
+from dateutil.relativedelta import relativedelta
+from openpyxl import Workbook, load_workbook
+from openpyxl.styles import Font, Alignment, PatternFill
+
+# ==============================================================================
+# 数据库配置（I-08：密码仅从环境变量读取，不再硬编码默认值）
+#   QRZD_DB_HOST / QRZD_DB_PORT / QRZD_DB_USER / QRZD_DB_PASSWORD / QRZD_DB_NAME
+#   本地开发可在 dashbord-web/.env 中配置（已被 .gitignore 忽略，不随仓库同步）
+# ==============================================================================
+def _load_dotenv_once():
+    """轻量读取 dashbord-web/.env（仅补齐尚未设置的环境变量，不覆盖已有值）。"""
+    env_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), '.env')
+    if not os.path.isfile(env_path):
+        return
+    try:
+        with open(env_path, encoding='utf-8') as fh:
+            for raw in fh:
+                line = raw.strip()
+                if not line or line.startswith('#') or '=' not in line:
+                    continue
+                key, val = line.split('=', 1)
+                key, val = key.strip(), val.strip()
+                if len(val) >= 2 and val[0] == val[-1] and val[0] in ("'", '"'):
+                    val = val[1:-1]
+                if key and key not in os.environ:
+                    os.environ[key] = val
+    except Exception:
+        pass
+
+
+_load_dotenv_once()
+
+DB_CONFIG = {
+    'host': os.environ.get('QRZD_DB_HOST', 'your-rds-endpoint.mysql.rds.aliyuncs.com'),
+    'port': int(os.environ.get('QRZD_DB_PORT', '3306')),
+    'user': os.environ.get('QRZD_DB_USER', 'your_db_user'),
+    'password': os.environ.get('QRZD_DB_PASSWORD', ''),
+    'database': os.environ.get('QRZD_DB_NAME', 'qrzd'),
+    'charset': 'utf8mb4'
+}
+if not DB_CONFIG['password']:
+    print('[WARN] core_service: 未配置环境变量 QRZD_DB_PASSWORD（数据库密码为空），'
+          '请在 .env 或环境变量中注入 RDS 密码。')
+
+# 自适应探测根目录（优先使用当前程序所在目录或其父级目录）
+_curr_dir = os.path.dirname(os.path.abspath(__file__))
+_parent_dir = os.path.dirname(_curr_dir)
+
+if os.path.exists(os.path.join(_curr_dir, 'template')):
+    BASE_DIR = _curr_dir
+elif os.path.exists(os.path.join(_parent_dir, 'template')):
+    BASE_DIR = _parent_dir
+else:
+    BASE_DIR = _curr_dir
+
+TEMPLATE_DIR = os.path.join(BASE_DIR, 'template')
+TAX_OUTPUT_DIR = os.path.join(BASE_DIR, '报税报表')
+DETAIL_OUTPUT_DIR = os.path.join(BASE_DIR, 'output')
+
+
+# 统一的标准平台信息与表头定义
+ID_META = [
+    "互联网平台企业名称*：,杭州微校互联科技有限公司" + "," * 19,
+    "互联网平台企业统一社会信用代码（纳税人识别号）*：,913301000000000000" + "," * 19,
+    "平台名称*：,微校网渠道商服务管理系统" + "," * 19
+]
+
+
+INC_META = [
+    "互联网平台企业名称*：,杭州微校互联科技有限公司" + "," * 25,
+    "互联网平台企业统一社会信用代码（纳税人识别号）*：,913301000000000000" + "," * 25,
+    "平台名称*：,微校网渠道商服务管理系统" + "," * 25
+]
+
+ID_HEADERS = [
+    '序号', '是否已取得登记证照*', '名称（姓名）', '统一社会信用代码（纳税人识别号）',
+    '专业服务机构标识', '姓名', '证件类型', '证件号码', '国家或地区',
+    '是否存在免于报送收入信息情形', '免报类型', '地址', '店铺（用户）名称*',
+    '店铺（用户）唯一标识码*', '网址链接', '结算（支付）账户信息',
+    '联系人姓名*', '联系电话*', '经营开始时间*', '经营结束时间', '信息状态标识*'
+]
+
+INC_HEADERS = [
+    '序号', '是否已取得登记证照*', '名称（姓名）', '统一社会信用代码（纳税人识别号）',
+    '姓名', '证件类型', '证件号码', '国家或地区', '收入来源的互联网平台名称*',
+    '收入来源的店铺（用户）名称*', '收入来源的店铺（用户）唯一标识码*',
+    '已取得登记证照的平台内经营者收入信息-销售货物取得的收入：收入总额（元）',
+    '已取得登记证照的平台内经营者收入信息-销售货物取得的收入：退款金额（元）',
+    '已取得登记证照的平台内经营者收入信息-销售无形资产取得的收入：收入总额（元）',
+    '已取得登记证照的平台内经营者收入信息-销售无形资产取得的收入：退款金额（元）',
+    '已取得登记证照的平台内经营者收入信息-销售服务取得的收入：收入总额（元）',
+    '已取得登记证照的平台内经营者收入信息-销售服务取得的收入：退款金额（元）',
+    '未取得登记证照的平台内的经营者和从业人员收入信息：收入总额（元）',
+    '未取得登记证照的平台内的经营者和从业人员收入信息：退款金额（元）',
+    '未取得登记证照的平台内的经营者和从业人员收入信息-其中：销售货物（元）',
+    '未取得登记证照的平台内的经营者和从业人员收入信息-其中：运输服务（元）',
+    '未取得登记证照的平台内的经营者和从业人员收入信息-其中：劳务报酬（元）',
+    '未取得登记证照的平台内的经营者和从业人员收入信息-其中：稿酬（元）',
+    '未取得登记证照的平台内的经营者和从业人员收入信息-其中：特许权使用费（元）',
+    '从事其他网络交易活动取得的收入（净额）（元）*',
+    '支付给平台的佣金、服务费合计金额（元）*',
+    '交易（订单）数量（笔）*'
+]
+
+
+# ==============================================================================
+# 通用基础工具
+# ==============================================================================
+
+def format_number_val(val, default='0'):
+    """格式化数值（使用 Decimal 避免浮点误差，过滤 NaN/Inf，去除末尾 .0）。"""
+    if val is None:
+        return default
+    try:
+        if pd.isna(val):
+            return default
+    except (TypeError, ValueError):
+        pass
+    s = str(val).strip()
+    if s == '':
+        return default
+    try:
+        d = Decimal(s)
+        if not d.is_finite():
+            return default
+        q = d.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        if q == q.to_integral_value():
+            return str(int(q))
+        return format(q.normalize(), 'f')
+    except (InvalidOperation, ValueError, TypeError):
+        if isinstance(val, float) and (math.isnan(val) or math.isinf(val)):
+            return default
+        return s
+
+
+def split_amount_exact(receipt, refund=0):
+    """资金守恒拆分：先算平台服务费(1% 四舍五入到分)，再以净额减服务费得商户金额。
+    保证恒等式：merchant_amount + platform_fee == net。
+    """
+    r = Decimal(str(receipt or 0))
+    rf = Decimal(str(refund or 0))
+    if not r.is_finite():
+        r = Decimal('0')
+    if not rf.is_finite():
+        rf = Decimal('0')
+    net = (r - rf).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+    fee = (net * Decimal('0.01')).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+    merchant = net - fee
+    return merchant, fee
+
+
+def to_half_open_range(start_date, end_date):
+    """将日期/时间字符串规范为半开区间 [start, end_exclusive)。
+    若 end_date 为纯日期或以 23:59:59 结尾，自动推进至次日 00:00:00，避免毫秒级订单漏统计。
+    """
+    s_raw = str(start_date or '').strip()
+    e_raw = str(end_date or '').strip()
+    s_day = datetime.strptime(s_raw[:10], '%Y-%m-%d')
+    e_day = datetime.strptime(e_raw[:10], '%Y-%m-%d')
+    if s_day > e_day:
+        s_day, e_day = e_day, s_day
+        s_raw, e_raw = e_raw, s_raw
+    s_out = s_day.strftime('%Y-%m-%d 00:00:00')
+    if len(e_raw) <= 10 or e_raw[11:19] == '23:59:59':
+        e_out = (e_day + timedelta(days=1)).strftime('%Y-%m-%d 00:00:00')
+    else:
+        e_out = datetime.strptime(e_raw[:19], '%Y-%m-%d %H:%M:%S').strftime('%Y-%m-%d %H:%M:%S')
+    return s_out, e_out
+
+
+def autofit_excel_writer(writer, min_width=14, max_width=60, padding=4, sample_rows=500):
+    """
+    自动自适应调整 ExcelWriter 中所有工作表的列宽（采样前 sample_rows 行并复用 Alignment 单例）。
+    同时冻结首行，并设置内容垂直居中。
+    """
+    try:
+        from openpyxl.styles import Alignment
+        default_align = Alignment(vertical='center', wrap_text=False)
+        wb = getattr(writer, 'book', writer)
+        for ws in wb.worksheets:
+            ws.freeze_panes = 'A2'
+            ws.row_dimensions[1].height = 24
+
+            for col in ws.columns:
+                max_len = 0
+                col_letter = col[0].column_letter
+                for idx, cell in enumerate(col):
+                    if cell.alignment and cell.alignment.horizontal:
+                        cell.alignment = Alignment(
+                            horizontal=cell.alignment.horizontal,
+                            vertical='center',
+                            wrap_text=False
+                        )
+                    else:
+                        cell.alignment = default_align
+
+                    if idx <= sample_rows:
+                        val = cell.value
+                        if val is not None:
+                            for line in str(val).splitlines():
+                                w = sum(2 if ord(c) > 127 else 1 for c in line)
+                                if w > max_len:
+                                    max_len = w
+
+                ws.column_dimensions[col_letter].width = min(max(max_len + padding, min_width), max_width)
+    except Exception as e:
+        print(f"[WARN] 调整Excel列宽失败: {e}")
+
+
+# 轻量线程安全 MySQL 连接池（无外部依赖，按 db_config 隔离）
+_POOL_LOCK = threading.Lock()
+_POOLS = {}
+_POOL_MAX_SIZE = int(os.environ.get('QRZD_DB_POOL_SIZE', '8'))
+
+
+class _PooledConnection:
+    """代理 pymysql 连接：close() 时归还连接池而非断开 TCP。"""
+
+    def __init__(self, pool_key, conn):
+        self._pool_key = pool_key
+        self._conn = conn
+        self._closed = False
+
+    def __getattr__(self, name):
+        return getattr(self._conn, name)
+
+    def close(self):
+        if self._closed:
+            return
+        self._closed = True
+        conn = self._conn
+        self._conn = None
+        if conn is None:
+            return
+        try:
+            if not conn.open:
+                return
+            conn.rollback()
+        except Exception:
+            try:
+                conn.close()
+            except Exception:
+                pass
+            return
+        q = _POOLS.get(self._pool_key)
+        if q is not None:
+            try:
+                q.put_nowait(conn)
+                return
+            except queue.Full:
+                pass
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+def _pool_key(db_config):
+    return (
+        db_config.get('host', 'localhost'),
+        int(db_config.get('port', 3306)),
+        db_config.get('user', 'root'),
+        db_config.get('database', 'qrzd'),
+        db_config.get('charset', 'utf8mb4'),
+    )
+
+
+def get_db_connection(db_config, pooled=True):
+    """获取数据库连接（默认从进程内连接池借出，close() 自动归还）。"""
+    conn_params = {
+        'host': db_config.get('host', 'localhost'),
+        'port': int(db_config.get('port', 3306)),
+        'user': db_config.get('user', 'root'),
+        'password': db_config.get('password', ''),
+        'database': db_config.get('database', 'qrzd'),
+        'charset': db_config.get('charset', 'utf8mb4'),
+        'cursorclass': pymysql.cursors.DictCursor,
+        'connect_timeout': 10,
+        'read_timeout': 60,
+        'write_timeout': 60,
+    }
+    if not pooled:
+        return pymysql.connect(**conn_params)
+
+    key = _pool_key(db_config)
+    with _POOL_LOCK:
+        q = _POOLS.get(key)
+        if q is None:
+            q = queue.Queue(maxsize=_POOL_MAX_SIZE)
+            _POOLS[key] = q
+
+    while True:
+        try:
+            raw = q.get_nowait()
+        except queue.Empty:
+            raw = pymysql.connect(**conn_params)
+            return _PooledConnection(key, raw)
+        try:
+            raw.ping(reconnect=True)
+            return _PooledConnection(key, raw)
+        except Exception:
+            try:
+                raw.close()
+            except Exception:
+                pass
+
+def test_db_connection(db_config):
+    """测试数据库连接"""
+    try:
+        conn = get_db_connection(db_config)
+        with conn.cursor() as cur:
+            cur.execute("SELECT 1 AS ok")
+            res = cur.fetchone()
+        conn.close()
+        return True, "数据库连接成功！"
+    except Exception as e:
+        return False, f"连接失败: {str(e)}"
+
+def save_standard_csv(meta_lines, df, headers, output_path, encoding='gbk', log=print):
+    """保存符合国家税局标准规范的CSV文件（使用 csv.writer 批量写入，正确转义逗号/引号/换行）。"""
+    os.makedirs(os.path.dirname(output_path), exist_ok=True)
+    try:
+        cols = [df[h].tolist() if h in df.columns else [''] * len(df) for h in headers]
+        with open(output_path, 'w', encoding=encoding, newline='', errors='ignore') as f:
+            for line in meta_lines:
+                f.write(line + '\n')
+            writer = csv.writer(f, quoting=csv.QUOTE_MINIMAL)
+            writer.writerow(headers)
+            for row_tuple in zip(*cols):
+                row_vals = []
+                for val in row_tuple:
+                    if val is None:
+                        row_vals.append('')
+                    elif isinstance(val, float) and math.isnan(val):
+                        row_vals.append('')
+                    else:
+                        row_vals.append(str(val).strip())
+                writer.writerow(row_vals)
+        log(f"[SUCCESS] 成功保存标准报送表: {output_path} (编码: {encoding})")
+        return True
+    except PermissionError:
+        log(f"[ERROR] 保存失败: 文件被其他程序（如 Excel）占用: {output_path}，请关闭后重试！")
+        return False
+    except Exception as e:
+        log(f"[ERROR] 保存标准CSV异常: {e}")
+        return False
+
+def get_month_range_str(start_date_str, end_date_str):
+    """从时间提取月份范围（如 7-9月）"""
+    try:
+        s = datetime.strptime(start_date_str[:10], '%Y-%m-%d')
+        e = datetime.strptime(end_date_str[:10], '%Y-%m-%d')
+        if s.year == e.year:
+            return f"{s.month}月" if s.month == e.month else f"{s.month}-{e.month}月"
+        return f"{s.year}年{s.month}月-{e.year}年{e.month}月"
+    except Exception:
+        return ""
+
+
+# ==============================================================================
+# 业务板块一：税局涉税信息报送生成（细节收敛到 channel_adapters.ChannelAdapter）
+# ==============================================================================
+
+def _channel_adapters():
+    import channel_adapters as ca
+    return ca
+
+
+def generate_abc_identity(start_date, end_date, db_config=DB_CONFIG, template_dir=TEMPLATE_DIR, output_dir=TAX_OUTPUT_DIR, log=print):
+    """生成农行身份信息报送表"""
+    ca = _channel_adapters()
+    return ca.generate_identity(ca.ABC, start_date, end_date, db_config,
+                                template_dir=template_dir, output_dir=output_dir, log=log)
+
+
+def generate_abc_income(start_date, end_date, db_config=DB_CONFIG, template_dir=TEMPLATE_DIR, output_dir=TAX_OUTPUT_DIR, log=print):
+    """生成农行收入信息报送表"""
+    ca = _channel_adapters()
+    return ca.generate_income(ca.ABC, start_date, end_date, db_config, output_dir=output_dir, log=log)
+
+
+def generate_llpay_identity(start_date, end_date, db_config=DB_CONFIG, template_dir=TEMPLATE_DIR, output_dir=TAX_OUTPUT_DIR, log=print):
+    """生成连连身份信息报送表"""
+    ca = _channel_adapters()
+    return ca.generate_identity(ca.LLPAY, start_date, end_date, db_config,
+                                template_dir=template_dir, output_dir=output_dir, log=log)
+
+
+def generate_llpay_income(start_date, end_date, db_config=DB_CONFIG, template_dir=TEMPLATE_DIR, output_dir=TAX_OUTPUT_DIR, log=print):
+    """生成连连收入信息报送表"""
+    ca = _channel_adapters()
+    return ca.generate_income(ca.LLPAY, start_date, end_date, db_config, output_dir=output_dir, log=log)
+
+
+def merge_tax_reports(tax_output_dir=TAX_OUTPUT_DIR, log=print):
+    """跨渠道合并身份表与收入表，生成最终符合税局规范的 CSV"""
+    log(">> 开始合并农行与连连报送数据（去重与表头校准）...")
+    
+    def find_latest_file(pattern, fallback):
+        matches = glob.glob(os.path.join(tax_output_dir, pattern))
+        if matches:
+            matches.sort(key=lambda x: os.path.getmtime(x), reverse=True)
+            return matches[0]
+        return os.path.join(tax_output_dir, fallback)
+
+    def read_csv_data(filepath):
+        if not os.path.exists(filepath):
+            log(f"提示: 未找到合并源文件: {filepath}")
+            return pd.DataFrame()
+        for enc in ['utf-8-sig', 'gbk', 'gb18030', 'utf-8']:
+            try:
+                return pd.read_csv(filepath, encoding=enc, skiprows=3, dtype=str)
+            except:
+                continue
+        return pd.DataFrame()
+
+    def merge_df(f1, f2, headers):
+        df1 = read_csv_data(f1)
+        df2 = read_csv_data(f2)
+        df_comb = pd.concat([df1, df2], ignore_index=True)
+        if df_comb.empty:
+            return pd.DataFrame(columns=headers)
+        
+        subset = []
+        if '名称（姓名）' in df_comb.columns:
+            subset.append('名称（姓名）')
+        elif '店铺（用户）名称*' in df_comb.columns:
+            subset.append('店铺（用户）名称*')
+        if not subset:
+            subset = df_comb.columns.tolist()
+
+        df_comb = df_comb.replace(r'^\s*$', np.nan, regex=True)
+        df_merged = df_comb.groupby(subset, as_index=False, dropna=False).first()
+        df_merged = df_merged.reindex(columns=headers)
+        df_merged['序号'] = [str(i) for i in range(1, len(df_merged) + 1)]
+        return df_merged
+
+    # 1. 合并身份表
+    id_f1 = find_latest_file("农行*《平台内的经营者和从业人员身份信息报送表》导入模板.csv", "农行-《平台内的经营者和从业人员身份信息报送表》导入模板.csv")
+    id_f2 = find_latest_file("连连*《平台内的经营者和从业人员身份信息报送表》导入模板.csv", "连连-《平台内的经营者和从业人员身份信息报送表》导入模板.csv")
+    log(f"合并身份表源1: {os.path.basename(id_f1)}")
+    log(f"合并身份表源2: {os.path.basename(id_f2)}")
+
+    id_df = merge_df(id_f1, id_f2, ID_HEADERS)
+    if not id_df.empty:
+        id_df['信息状态标识*'] = '01'
+        if '专业服务机构标识' in id_df.columns:
+            id_df['专业服务机构标识'] = id_df['专业服务机构标识'].fillna('00|否')
+        if '是否已取得登记证照*' in id_df.columns:
+            id_df['是否已取得登记证照*'] = id_df['是否已取得登记证照*'].fillna('Y')
+        out_id = os.path.join(tax_output_dir, "《平台内的经营者和从业人员身份信息报送表》导入模板.csv")
+        save_standard_csv(ID_META, id_df, ID_HEADERS, out_id, encoding='gbk', log=log)
+
+    # 2. 合并收入表
+    inc_f1 = find_latest_file("农行*《平台内的经营者和从业人员收入信息报送表》导入模板.csv", "农行-《平台内的经营者和从业人员收入信息报送表》导入模板.csv")
+    inc_f2 = find_latest_file("连连*《平台内的经营者和从业人员收入信息报送表》导入模板.csv", "连连-《平台内的经营者和从业人员收入信息报送表》导入模板.csv")
+    log(f"合并收入表源1: {os.path.basename(inc_f1)}")
+    log(f"合并收入表源2: {os.path.basename(inc_f2)}")
+
+    inc_df = merge_df(inc_f1, inc_f2, INC_HEADERS)
+    if not inc_df.empty:
+        unlicensed_cols = [c for c in INC_HEADERS if '未取得登记证照' in c]
+        for idx, row in inc_df.iterrows():
+            is_licensed = str(row.get('是否已取得登记证照*', 'Y')).strip().upper() == 'Y'
+            if is_licensed:
+                for c in unlicensed_cols:
+                    inc_df.at[idx, c] = ''
+                for c in ['姓名', '证件类型', '证件号码', '国家或地区']:
+                    inc_df.at[idx, c] = ''
+
+            # 金额数值格式化
+            c_inc = '已取得登记证照的平台内经营者收入信息-销售货物取得的收入：收入总额（元）'
+            c_ref = '已取得登记证照的平台内经营者收入信息-销售货物取得的收入：退款金额（元）'
+            inc_df.at[idx, c_inc] = format_number_val(row.get(c_inc), '0')
+            inc_df.at[idx, c_ref] = format_number_val(row.get(c_ref), '0')
+
+            for c in [
+                '已取得登记证照的平台内经营者收入信息-销售无形资产取得的收入：收入总额（元）',
+                '已取得登记证照的平台内经营者收入信息-销售无形资产取得的收入：退款金额（元）',
+                '已取得登记证照的平台内经营者收入信息-销售服务取得的收入：收入总额（元）',
+                '已取得登记证照的平台内经营者收入信息-销售服务取得的收入：退款金额（元）',
+                '从事其他网络交易活动取得的收入（净额）（元）*'
+            ]:
+                inc_df.at[idx, c] = format_number_val(row.get(c), '0')
+
+            inc_df.at[idx, '支付给平台的佣金、服务费合计金额（元）*'] = format_number_val(row.get('支付给平台的佣金、服务费合计金额（元）*'), '0')
+            inc_df.at[idx, '交易（订单）数量（笔）*'] = format_number_val(row.get('交易（订单）数量（笔）*'), '0')
+
+        out_inc = os.path.join(tax_output_dir, "《平台内的经营者和从业人员收入信息报送表》导入模板.csv")
+        save_standard_csv(INC_META, inc_df, INC_HEADERS, out_inc, encoding='gbk', log=log)
+
+    log("[SUCCESS] 报税报表合并全部完成！")
+    return True
+
+
+# ==============================================================================
+# 业务板块二：商户对账单明细导出 (Excel)（细节收敛到 channel_adapters.ChannelAdapter）
+# ==============================================================================
+
+def export_abc_order_details(start_date, end_date, db_config=DB_CONFIG, output_dir=DETAIL_OUTPUT_DIR, split_by_month=True,
+                             merchant_filter="", log=print, progress_callback=None):
+    """导出农行订单交易明细"""
+    ca = _channel_adapters()
+    return ca.export_details(ca.ABC, start_date, end_date, db_config, output_dir=output_dir,
+                             split_by_month=split_by_month, merchant_filter=merchant_filter,
+                             log=log, progress_callback=progress_callback)
+
+
+def export_llpay_withdraw_details(start_date, end_date, db_config=DB_CONFIG, output_dir=DETAIL_OUTPUT_DIR, split_by_month=True,
+                                  merchant_filter="", log=print, progress_callback=None):
+    """导出连连提款单及交易明细"""
+    ca = _channel_adapters()
+    return ca.export_details(ca.LLPAY, start_date, end_date, db_config, output_dir=output_dir,
+                             split_by_month=split_by_month, merchant_filter=merchant_filter,
+                             log=log, progress_callback=progress_callback)
+
+# ==============================================================================
+# 业务板块二补充：同一商户「农行 + 连连」双渠道 Excel 自动合并
+# ==============================================================================
+
+MERGED_SUBDIR = "双渠道合并对账单"  # 合并文件单独存放，避免与原始拆分文件混淆
+
+# 文件名格式：农行-订单明细-{商户名}-{商户号}.xlsx / 连连-提款单明细-{商户名}-{商户号}.xlsx
+# 商户名中可能自带 "-"，因此名称部分使用贪婪匹配，末尾一段才是商户号。
+_DETAIL_FILE_PATTERN = re.compile(r'^(农行-订单明细|连连-提款单明细)-(.+)-([^-]+)\.xlsx$')
+
+
+def _safe_sheet_title(title):
+    """清理 Excel 工作表名称中的非法字符，并限制 31 字符长度。"""
+    cleaned = re.sub(r'[\\/*?:\[\]]', ' ', str(title)).strip() or 'Sheet'
+    return cleaned[:31]
+
+
+def _copy_worksheet(src_ws, dst_ws):
+    """把一个工作表连同常用格式复制到目标工作簿。"""
+    for row in src_ws.iter_rows():
+        for cell in row:
+            new_cell = dst_ws.cell(row=cell.row, column=cell.column, value=cell.value)
+            if cell.has_style:
+                new_cell.font = copy.copy(cell.font)
+                new_cell.fill = copy.copy(cell.fill)
+                new_cell.border = copy.copy(cell.border)
+                new_cell.alignment = copy.copy(cell.alignment)
+                new_cell.number_format = cell.number_format
+                new_cell.protection = copy.copy(cell.protection)
+
+    for key, dim in src_ws.column_dimensions.items():
+        dst_ws.column_dimensions[key].width = dim.width
+        dst_ws.column_dimensions[key].hidden = dim.hidden
+    for key, dim in src_ws.row_dimensions.items():
+        if dim.height:
+            dst_ws.row_dimensions[key].height = dim.height
+    for merged_range in src_ws.merged_cells.ranges:
+        dst_ws.merge_cells(str(merged_range))
+    dst_ws.freeze_panes = src_ws.freeze_panes
+    if src_ws.auto_filter.ref:
+        dst_ws.auto_filter.ref = src_ws.auto_filter.ref
+    dst_ws.sheet_view.showGridLines = src_ws.sheet_view.showGridLines
+
+
+# 合并汇总时忽略的说明性字段（例如「本期间内暂无已成功的连连提款单数据」）
+_SUMMARY_IGNORE_HEADERS = {'说明'}
+
+
+def _extract_summary_rows(src_wb, channel_label):
+    """读取源工作簿的「月度汇总」，转换成统一字段记录（不含说明列）。"""
+    if '月度汇总' not in src_wb.sheetnames:
+        return [], []
+    ws = src_wb['月度汇总']
+    rows = list(ws.iter_rows(values_only=True))
+    if not rows:
+        return [], []
+
+    headers = [str(h).strip() if h is not None else '' for h in rows[0]
+               if h is not None and str(h).strip() not in _SUMMARY_IGNORE_HEADERS]
+    records = []
+    for row in rows[1:]:
+        if all(v is None or str(v).strip() == '' for v in row):
+            continue
+        record = {'渠道': channel_label}
+        for idx, header in enumerate(rows[0]):
+            header = str(header).strip() if header is not None else ''
+            if header and header not in _SUMMARY_IGNORE_HEADERS:
+                record[header] = row[idx] if idx < len(row) else None
+        records.append(record)
+    return headers, records
+
+
+def merge_merchant_channel_excels(generated_files, output_dir=DETAIL_OUTPUT_DIR, log=print):
+    """
+    将本次导出中「同一商户」的农行订单明细与连连提款单明细合并为一个 Excel。
+
+    :param generated_files: 本次两个渠道导出函数返回的文件路径列表
+    :param output_dir: 原始拆分文件所在目录，合并文件存放于其下的「双渠道合并对账单」子目录
+    :return: 合并生成的文件路径列表
+    """
+    groups = {}
+    for file_path in generated_files or []:
+        match = _DETAIL_FILE_PATTERN.match(os.path.basename(file_path))
+        if not match:
+            continue
+        prefix, safe_name, merchant_id = match.groups()
+        safe_name = safe_name.strip()
+        if not safe_name:
+            continue
+        channel = 'abc' if prefix.startswith('农行') else 'llpay'
+        groups.setdefault(safe_name, {'abc': None, 'llpay': None})[channel] = {
+            'path': file_path,
+            'merchant_id': merchant_id,
+        }
+
+    merged_dir = os.path.join(output_dir, MERGED_SUBDIR)
+    os.makedirs(merged_dir, exist_ok=True)
+    merged_files = []
+
+    for safe_name, pair in groups.items():
+        if not pair['abc'] or not pair['llpay']:
+            log(f"  [-] 商户 {safe_name} 仅导出单渠道，跳过双渠道合并")
+            continue
+
+        out_file = os.path.join(merged_dir, f"双渠道明细对账-{safe_name}.xlsx")
+        wb_abc = wb_ll = out_wb = None
+        try:
+            wb_abc = load_workbook(pair['abc']['path'], data_only=False)
+            wb_ll = load_workbook(pair['llpay']['path'], data_only=False)
+            out_wb = Workbook()
+            out_wb.remove(out_wb.active)
+
+            # 1) 双渠道月度汇总：把两个渠道各自的「月度汇总」放进同一张表，并加渠道列
+            abc_headers, abc_rows = _extract_summary_rows(wb_abc, '农行')
+            ll_headers, ll_rows = _extract_summary_rows(wb_ll, '连连')
+            all_headers = ['渠道']
+            for header in abc_headers + ll_headers:
+                if header and header not in all_headers:
+                    all_headers.append(header)
+            if abc_rows or ll_rows:
+                summary_ws = out_wb.create_sheet("双渠道月度汇总")
+                summary_ws.append(all_headers)
+                for record in abc_rows + ll_rows:
+                    summary_ws.append([record.get(h) for h in all_headers])
+                for cell in summary_ws[1]:
+                    cell.font = Font(bold=True)
+                    cell.fill = PatternFill('solid', fgColor='DBEAFE')
+                summary_ws.freeze_panes = 'A2'
+                autofit_excel_writer(out_wb)
+
+            # 2) 明细 Sheet：按渠道加前缀，避免两个渠道的同名 Sheet 冲突
+            for channel, label, src_wb in (('abc', '农行', wb_abc), ('llpay', '连连', wb_ll)):
+                for src_ws in src_wb.worksheets:
+                    if src_ws.title == '月度汇总':
+                        continue
+                    dst_ws = out_wb.create_sheet(_safe_sheet_title(f"{label}-{src_ws.title}"))
+                    _copy_worksheet(src_ws, dst_ws)
+
+            out_wb.save(out_file)
+            merged_files.append(out_file)
+            log(f"  [+] 商户 {safe_name} 双渠道对账表已合并: {os.path.basename(out_file)} "
+                f"({len(out_wb.sheetnames)} 个工作表)")
+        except Exception as ex:
+            log(f"[WARN] 商户 {safe_name} 合并双渠道 Excel 失败: {ex}")
+        finally:
+            for wb in (wb_abc, wb_ll, out_wb):
+                if wb is not None:
+                    try:
+                        wb.close()
+                    except Exception:
+                        pass
+
+    if merged_files:
+        log(f"[SUCCESS] 双渠道 Excel 自动合并完成！共生成 {len(merged_files)} 个合并文件，目录: {merged_dir}")
+    return merged_files
+
+
+def get_abc_merchants(db_config=DB_CONFIG):
+    """获取所有有效农行商户列表"""
+    conn = get_db_connection(db_config)
+    try:
+        sql = """
+            SELECT DISTINCT sub_mer_id AS merchant_id, sub_mer_name AS merchant_name
+            FROM qrzd_merchant_info 
+            WHERE `status` = 0 AND is_passed = 1 AND sub_mer_id IS NOT NULL AND sub_mer_id != ''
+            ORDER BY sub_mer_name ASC
+        """
+        with conn.cursor() as cur:
+            cur.execute(sql)
+            return cur.fetchall()
+    except Exception as e:
+        print(f"查询农行商户失败: {e}")
+        return []
+    finally:
+        conn.close()
+
+
+def get_llpay_merchants(db_config=DB_CONFIG):
+    """获取所有有效连连商户列表"""
+    conn = get_db_connection(db_config)
+    try:
+        sql = """
+            SELECT DISTINCT merchant_no AS merchant_id, merchant_name
+            FROM qrzd_with_draw_llpay
+            WHERE `status` = 0 AND draw_status = 3 AND merchant_no IS NOT NULL AND merchant_no != ''
+            ORDER BY merchant_name ASC
+        """
+        with conn.cursor() as cur:
+            cur.execute(sql)
+            return cur.fetchall()
+    except Exception as e:
+        print(f"查询连连商户失败: {e}")
+        return []
+    finally:
+        conn.close()
+
+
+# ==============================================================================
+# 业务板块三：财务专属账单对账导出 (固定商户，农行+连连双渠道；个别商户仅连连)
+# ==============================================================================
+
+FINANCE_FIXED_MERCHANTS = [
+    {
+        'merchant_name': '杭州贝乐文化传播有限公司',
+        'abc_id': '1039919240AEHCM',
+        'llpay_id': 'weixiao_8',
+    },
+    {
+        'merchant_name': '杭州经纬图书有限公司',
+        'abc_id': '1039919240AEHCR',
+        'llpay_id': 'weixiao_10',
+    },
+    {
+        'merchant_name': '湖州微笑教育科技有限公司',
+        'abc_id': '1039919240AHIY4',
+        'llpay_id': 'weixiao_17',
+    },
+    {
+        # 仅连连渠道，无农行商户号：abc_id 留空，导出时自动跳过农行步骤
+        'merchant_name': '浙江博学好少年教育科技发展有限公司',
+        'abc_id': None,
+        'llpay_id': 'weixiao_55',
+    },
+]
+
+def export_finance_fixed_merchants(start_date, end_date, db_config=DB_CONFIG, output_dir=DETAIL_OUTPUT_DIR,
+                                   split_by_month=True, selected_merchant_name=None,
+                                   log=print, progress_callback=None):
+    """
+    财务专属对账账单导出：固定商户，农行订单与连连提款双渠道全覆盖导出；
+    未配置农行商户号的商户（如仅连连渠道）自动跳过农行步骤，只导出连连。
+    若某渠道某商户在时间段内无数据，则自动创建带有商户信息说明的【空文件夹】与留痕文件，方便财务完整归档。
+    """
+    log(">> 开始导出【财务专属账单对账表 (双渠道)】...")
+    os.makedirs(output_dir, exist_ok=True)
+    conn = get_db_connection(db_config)
+    try:
+        # 确定需要处理的商户清单
+        if selected_merchant_name and selected_merchant_name.strip() and "全部" not in selected_merchant_name:
+            targets = [m for m in FINANCE_FIXED_MERCHANTS if m['merchant_name'] in selected_merchant_name]
+        else:
+            targets = list(FINANCE_FIXED_MERCHANTS)
+
+        log(f"待处理财务指定商户: {len(targets)} 家（{', '.join([m['merchant_name'] for m in targets])}）")
+
+        sql_abc_trade = """
+            SELECT 
+                merchant_no AS `商户编号`,
+                no AS `订单编号`,
+                receipt AS `订单金额`,
+                refund_fee AS `退款金额`,
+                (receipt - IFNULL(refund_fee, 0)) - ROUND((receipt - IFNULL(refund_fee, 0)) * 0.01, 2) AS `商户金额`,
+                ROUND((receipt - IFNULL(refund_fee, 0)) * 0.01, 2) AS `平台服务费`,
+                created_at AS `订单时间`
+            FROM qrzd_trade
+            WHERE `status` = 0
+              AND trade_status IN (2, 3, 4, 5, 9, 14)
+              AND merchant_no = %s
+              AND created_at >= %s
+              AND created_at < %s
+            ORDER BY created_at ASC
+        """
+
+        sql_llpay_detail = """
+            SELECT
+                wd.merchant_no AS `连连商户号`,
+                wd.no          AS `提款单号`,
+                t.no           AS `订单编号`,
+                t.receipt      AS `订单金额`,
+                t.refund_fee   AS `退款金额`,
+                (t.receipt - IFNULL(t.refund_fee, 0)) - ROUND((t.receipt - IFNULL(t.refund_fee, 0)) * 0.01, 2) AS `商户金额`,
+                ROUND((t.receipt - IFNULL(t.refund_fee, 0)) * 0.01, 2) AS `平台服务费`,
+                wd.created_at  AS `提款单时间`,
+                t.created_at   AS `订单时间`
+            FROM qrzd_with_draw_llpay wd
+            INNER JOIN qrzd_with_draw_llpay_trade wdt
+                ON wdt.with_draw_id = wd.id AND wdt.`status` = 0
+            INNER JOIN qrzd_trade t
+                ON t.id = wdt.trade_id AND t.`status` = 0 AND t.trade_status IN (2, 3, 4, 5, 9, 14)
+            WHERE wd.`status` = 0
+              AND wd.draw_status = 3
+              AND wd.merchant_no = %s
+              AND wd.created_at >= %s
+              AND wd.created_at < %s
+            ORDER BY wd.created_at ASC
+        """
+
+        # 退款单单独展示：全额退款(trade_status=7) + 部分退款(refund_fee>0)
+        # 注意：主明细表过滤掉了 trade_status=7 的订单，这里不限状态，专门把退款订单列出来
+        sql_llpay_refunds = """
+            SELECT
+                wd.no AS `提款单号`,
+                t.no  AS `订单编号`,
+                CASE WHEN t.trade_status = 7 THEN '全额退款' ELSE '部分退款' END AS `退款类型`,
+                t.trade_status AS `订单状态`,
+                t.receipt AS `订单金额`,
+                IFNULL(t.refund_fee, 0) AS `退款金额`,
+                ROUND((t.receipt - IFNULL(t.refund_fee, 0)) * 0.99, 2) AS `退款后净额`,
+                CASE WHEN t.trade_status IN (2, 3, 4, 5, 9, 14) THEN '是' ELSE '否' END AS `是否计入报表明细`,
+                wd.created_at AS `提款单时间`,
+                t.created_at  AS `订单时间`,
+                t.updated_at  AS `订单更新时间`
+            FROM qrzd_with_draw_llpay wd
+            INNER JOIN qrzd_with_draw_llpay_trade wdt
+                ON wdt.with_draw_id = wd.id AND wdt.`status` = 0
+            INNER JOIN qrzd_trade t
+                ON t.id = wdt.trade_id AND t.`status` = 0
+            WHERE wd.`status` = 0
+              AND wd.draw_status = 3
+              AND wd.merchant_no = %s
+              AND wd.created_at >= %s
+              AND wd.created_at < %s
+              AND (t.trade_status = 7 OR IFNULL(t.refund_fee, 0) > 0)
+            ORDER BY wd.created_at ASC, t.created_at ASC
+        """
+
+        # 提款单抬头金额，用于逐笔与报表商户金额对账
+        sql_llpay_draws = """
+            SELECT no AS `提款单号`,
+                   draw_money AS `提款单金额`,
+                   reply_draw_money AS `实际打款金额`,
+                   created_at AS `提款单时间`
+            FROM qrzd_with_draw_llpay
+            WHERE `status` = 0 AND draw_status = 3
+              AND merchant_no = %s
+              AND created_at >= %s
+              AND created_at < %s
+            ORDER BY created_at ASC
+        """
+
+        # 按实际存在的渠道计算步骤数（仅连连商户不占用农行步骤）
+        total_steps = len(targets) + sum(1 for m in targets if m.get('abc_id'))
+        step_cur = 0
+        success_files = 0
+        empty_dirs = 0
+
+        for m in targets:
+            m_name = m['merchant_name']
+            abc_id = m['abc_id']
+            llpay_id = m['llpay_id']
+            safe_name = "".join([c for c in m_name if c not in r'\/:*?"<>|'])
+
+            # ==========================
+            # 1. 农行渠道导出（无农行商户号的商户直接跳过）
+            # ==========================
+            if abc_id:
+                step_cur += 1
+                if progress_callback:
+                    progress_callback(step_cur, total_steps, f"正在处理 [农行] {m_name}")
+                log(f"[{step_cur}/{total_steps}] 正在提取 [农行] 商户数据: {m_name} ({abc_id})...")
+
+                with conn.cursor() as cur:
+                    cur.execute(sql_abc_trade, (abc_id, *to_half_open_range(start_date, end_date)))
+                    abc_trades = cur.fetchall()
+
+                if not abc_trades:
+                    # 农行无数据：按要求生成空文件夹
+                    empty_folder_name = f"农行-财务对账单-{safe_name}-{abc_id}(无数据)"
+                    empty_folder_path = os.path.join(output_dir, empty_folder_name)
+                    os.makedirs(empty_folder_path, exist_ok=True)
+                    empty_dirs += 1
+                    # 放入一个说明文本
+                    readme_path = os.path.join(empty_folder_path, "对账说明.txt")
+                    with open(readme_path, "w", encoding="utf-8") as rf:
+                        rf.write(f"商户名称: {m_name}\n渠道: 农行通道\n商户号: {abc_id}\n周期: {start_date} ~ {end_date}\n对账结果: 本期间内该商户在农行渠道暂无交易订单流水。\n")
+                    log(f"  [-] [农行] {m_name} 暂无数据，已按要求创建空文件夹: {empty_folder_name}")
+                else:
+                    out_file = os.path.join(output_dir, f"农行-财务对账单-{safe_name}-{abc_id}.xlsx")
+                    df = pd.DataFrame(abc_trades)
+                    ca = _channel_adapters()
+                    if ca.write_detail_excel(out_file, df, '订单时间', log=log,
+                                             split_by_month=split_by_month, sheet_title="订单明细",
+                                             summary_total=True):
+                        success_files += 1
+                        log(f"  [+] [农行] {m_name} 导出完成: {os.path.basename(out_file)} (共 {len(df)} 笔流水)")
+                    else:
+                        log(f"  [!] [农行] 导出商户 {m_name} 失败")
+            else:
+                log(f"  [=] [农行] {m_name} 未配置农行商户号，跳过农行渠道（仅连连）")
+
+            # ==========================
+            # 2. 连连渠道导出
+            # ==========================
+            step_cur += 1
+            if progress_callback:
+                progress_callback(step_cur, total_steps, f"正在处理 [连连] {m_name}")
+            log(f"[{step_cur}/{total_steps}] 正在提取 [连连] 商户数据: {m_name} ({llpay_id})...")
+
+            with conn.cursor() as cur:
+                cur.execute(sql_llpay_detail, (llpay_id, *to_half_open_range(start_date, end_date)))
+                ll_trades = cur.fetchall()
+
+            if not ll_trades:
+                # 连连无数据：按要求生成空文件夹
+                empty_folder_name = f"连连-财务对账单-{safe_name}-{llpay_id}(无数据)"
+                empty_folder_path = os.path.join(output_dir, empty_folder_name)
+                os.makedirs(empty_folder_path, exist_ok=True)
+                empty_dirs += 1
+                readme_path = os.path.join(empty_folder_path, "对账说明.txt")
+                with open(readme_path, "w", encoding="utf-8") as rf:
+                    rf.write(f"商户名称: {m_name}\n渠道: 连连支付通道\n商户号: {llpay_id}\n周期: {start_date} ~ {end_date}\n对账结果: 本期间内该商户在连连渠道暂无已成功提款对账明细。\n")
+                log(f"  [-] [连连] {m_name} 暂无数据，已按要求创建空文件夹: {empty_folder_name}")
+            else:
+                out_file = os.path.join(output_dir, f"连连-财务对账单-{safe_name}-{llpay_id}.xlsx")
+                df_ll = pd.DataFrame(ll_trades)
+                ca = _channel_adapters()
+
+                def _llpay_extras(writer, _conn=conn, _df=df_ll, _id=llpay_id, _name=m_name):
+                    """退款单单独展示 + 提款金额逐笔对账（作为明细/汇总之后的附表）。"""
+                    try:
+                        with _conn.cursor() as cur:
+                            q_range = to_half_open_range(start_date, end_date)
+                            cur.execute(sql_llpay_refunds, (_id, *q_range))
+                            refund_rows = cur.fetchall()
+                            cur.execute(sql_llpay_draws, (_id, *q_range))
+                            draw_rows = cur.fetchall()
+
+                        if refund_rows:
+                            pd.DataFrame(refund_rows).to_excel(writer, sheet_name="退款明细", index=False)
+                        else:
+                            pd.DataFrame([{'说明': '本期间内该商户提款单关联订单无退款记录'}]).to_excel(
+                                writer, sheet_name="退款明细", index=False)
+
+                        if draw_rows:
+                            df_draw = pd.DataFrame(draw_rows)
+                            merchant_by_bill = _df.groupby('提款单号')['商户金额'].sum().to_dict()
+                            full_refund_by_bill = {}
+                            if refund_rows:
+                                df_full = pd.DataFrame(refund_rows)
+                                df_full = df_full[df_full['退款类型'] == '全额退款']
+                                if not df_full.empty:
+                                    full_refund_by_bill = df_full.groupby('提款单号')['订单金额'].sum().to_dict()
+
+                            recon_rows = []
+                            for _, r in df_draw.iterrows():
+                                bill = r['提款单号']
+                                draw_amt = float(r['提款单金额'] or 0)
+                                reply_amt = float(r['实际打款金额'] or 0)
+                                report_amt = round(float(merchant_by_bill.get(bill, 0)), 2)
+                                full_refund_amt = round(float(full_refund_by_bill.get(bill, 0)), 2)
+                                diff_amt = round(draw_amt - report_amt, 2)
+                                # 提款单金额按 99% 折算后的净额，与当前报表净额的差额，
+                                # 扣掉全额退款订单金额后，剩余即为提款后新增的退款（推算值）
+                                after_refund = round(diff_amt / 0.99 - full_refund_amt, 2) if draw_amt else 0.0
+                                recon_rows.append({
+                                    '提款单号': bill,
+                                    '提款单时间': r['提款单时间'],
+                                    '提款单金额': draw_amt,
+                                    '实际打款金额': reply_amt,
+                                    '报表商户金额': report_amt,
+                                    '金额差额': diff_amt,
+                                    '全额退款订单金额(未计入报表)': full_refund_amt,
+                                    '提款后新增退款(推算)': after_refund,
+                                    '打款差额(提款单-实际打款)': round(draw_amt - reply_amt, 2)
+                                })
+
+                            num_cols = ['提款单金额', '实际打款金额', '报表商户金额', '金额差额',
+                                        '全额退款订单金额(未计入报表)', '提款后新增退款(推算)',
+                                        '打款差额(提款单-实际打款)']
+                            total_row = {'提款单号': '总计', '提款单时间': ''}
+                            total_row.update({c: round(sum(x[c] for x in recon_rows), 2) for c in num_cols})
+                            pd.DataFrame(recon_rows + [total_row]).to_excel(writer, sheet_name="提款金额对账", index=False)
+                    except Exception as ex:
+                        log(f"    [!] [连连] {_name} 生成退款明细/对账附表失败: {ex}")
+
+                if ca.write_detail_excel(out_file, df_ll, '提款单时间', log=log,
+                                         split_by_month=split_by_month, sheet_title="提款明细",
+                                         summary_total=True, extras=_llpay_extras):
+                    success_files += 1
+                    log(f"  [+] [连连] {m_name} 导出完成: {os.path.basename(out_file)} (共 {len(df_ll)} 笔流水)")
+                else:
+                    log(f"  [!] [连连] 导出商户 {m_name} 失败")
+
+        log(f"[SUCCESS] 财务双渠道对账导出完成！共生成 {success_files} 个对账表，创建 {empty_dirs} 个无数据归档文件夹。")
+        return True
+    finally:
+        conn.close()
+
+
+

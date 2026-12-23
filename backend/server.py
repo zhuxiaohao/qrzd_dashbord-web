@@ -1,0 +1,1395 @@
+# -*- coding: utf-8 -*-
+"""
+报税与对账管理平台 — Web 版后端服务 (FastAPI)
+
+职责：
+  1. 复用 core_service.py 中已有的全部业务逻辑（直连 MySQL、生成 CSV/Excel）。
+  2. 将三个业务模块包装成 HTTP 接口，采用「后台线程执行 + 前端轮询状态」模式。
+  3. 提供快捷周期计算、商户列表加载、输出目录浏览与文件下载。
+
+启动：
+  python web_api/server.py            # 默认 127.0.0.1:8000
+  python web_api/server.py --port 8100
+"""
+import os
+import sys
+import re
+import calendar
+import mimetypes
+import threading
+import argparse
+import subprocess
+import traceback
+import zipfile
+from datetime import datetime
+from typing import Optional
+
+# 修正 Windows 下 mimetypes 对 .js/.css 映射缺失的问题，
+# 否则 StaticFiles 返回 text/plain，浏览器会拒绝执行 ES module
+mimetypes.add_type("text/javascript", ".js")
+mimetypes.add_type("text/css", ".css")
+mimetypes.add_type("image/png", ".png")
+mimetypes.add_type("image/svg+xml", ".svg")
+mimetypes.add_type("application/json", ".json")
+
+# 新目录结构：core_service.py 与 server.py 同在 backend 目录，直接加入脚本目录
+_BACKEND_DIR = os.path.dirname(os.path.abspath(__file__))
+_DASHBOARD_ROOT = os.path.dirname(_BACKEND_DIR)  # dashbord-web 根目录
+if _BACKEND_DIR not in sys.path:
+    sys.path.insert(0, _BACKEND_DIR)
+
+import core_service  # noqa: E402
+import stats_service  # noqa: E402
+import auth_service  # noqa: E402
+import export_service  # noqa: E402
+import audit_service  # noqa: E402
+import dq as dq_mod  # noqa: E402
+import report_service  # noqa: E402
+import scheduler as scheduler_mod  # noqa: E402
+
+from fastapi import FastAPI, HTTPException, Query, Request, Response  # noqa: E402
+from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
+from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
+from pydantic import BaseModel  # noqa: E402
+from dateutil.relativedelta import relativedelta  # noqa: E402
+
+# ==============================================================================
+# 应用初始化
+# ==============================================================================
+app = FastAPI(title="征订运营数据中心-数据看板 API", version="1.0.0")
+
+# CORS 可配置：默认 *（内网/开发）；生产用环境变量 QRZD_CORS_ORIGINS 指定域名（逗号分隔）
+_CORS_ORIGINS = [o.strip() for o in os.environ.get("QRZD_CORS_ORIGINS", "*").split(",") if o.strip()]
+_ALLOW_WILDCARD = "*" in _CORS_ORIGINS
+if _ALLOW_WILDCARD:
+    print("[WARN] server: CORS 允许 *，已禁用 allow_credentials；生产环境请配置 QRZD_CORS_ORIGINS。")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_CORS_ORIGINS or ["*"],
+    allow_credentials=not _ALLOW_WILDCARD,
+    allow_methods=["*"],
+    allow_headers=["*"],
+    expose_headers=["X-New-Token"],
+)
+
+
+@app.middleware("http")
+async def no_cache_html(request, call_next):
+    """HTML 页面禁用缓存，避免重建后预览面板/浏览器仍加载旧版 JS 引用。"""
+    response = await call_next(request)
+    accept = request.headers.get("accept", "")
+    if "text/html" in accept and not request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Expires"] = "0"
+    return response
+
+
+# 无需登录即可访问的 API
+_PUBLIC_API = {"/api/health", "/api/auth/login", "/api/auth/refresh"}
+
+# 响应头返回续签后的 token（剩余有效期不足该阈值时，业务请求顺带续签）
+TOKEN_REFRESH_THRESHOLD_SECONDS = 2 * 3600
+
+
+@app.middleware("http")
+async def auth_guard(request, call_next):
+    """登录鉴权 + 角色权限拦截（OPTIONS 预检放行）。"""
+    path = request.url.path
+    if request.method == "OPTIONS":
+        return await call_next(request)
+    if not path.startswith("/api/") or path in _PUBLIC_API:
+        return await call_next(request)
+
+    token = ""
+    auth_header = request.headers.get("authorization", "")
+    if auth_header.lower().startswith("bearer "):
+        token = auth_header[7:].strip()
+    user = auth_service.verify_token(token)
+    if not user:
+        return JSONResponse(status_code=401, content={"detail": "未登录或登录已过期"})
+    if not auth_service.api_allowed(user, request.method, path):
+        return JSONResponse(status_code=403, content={"detail": "无权限访问该功能"})
+    request.state.user = user
+    response = await call_next(request)
+    # 滑动续签：token 剩余有效期不足阈值时，随响应附带新 token，前端自动替换并延长登录态
+    try:
+        if response.status_code < 400:
+            fresh = auth_service.maybe_refresh_token(token, TOKEN_REFRESH_THRESHOLD_SECONDS)
+            if fresh:
+                response.headers["X-New-Token"] = fresh
+    except Exception:
+        pass
+    return response
+
+
+@app.middleware("http")
+async def audit_guard(request, call_next):
+    """敏感操作审计留痕（导出/名单查询/目标修改/报表生成/质量校验）。"""
+    response = await call_next(request)
+    try:
+        path = request.url.path
+        if path.startswith("/api/") and audit_service.should_audit(request.method, path):
+            user = getattr(request.state, "user", None) or {}
+            audit_service.log(
+                username=user.get("username", ""),
+                role=user.get("role", ""),
+                method=request.method,
+                path=path,
+                query=str(request.url.query or "")[:500],
+                status_code=response.status_code,
+                ip=(request.client.host if request.client else ""),
+            )
+    except Exception:
+        pass
+    return response
+
+
+# 输出目录（与 core_service 探测结果一致）
+TAX_OUTPUT_DIR = core_service.TAX_OUTPUT_DIR
+DETAIL_OUTPUT_DIR = core_service.DETAIL_OUTPUT_DIR
+MERGED_SUBDIR = getattr(core_service, "MERGED_SUBDIR", "双渠道合并对账单")
+
+# ==============================================================================
+# 任务输出打包：每次执行任务后，把本次新增/更新的输出文件打包成一个 zip 方便下载
+#   存放于 <输出目录>/_packages/<模块>/，普通文件列表不展示该目录
+# ==============================================================================
+PACKAGE_DIRNAME = "_packages"
+PACKAGE_MAX_KEEP = 30  # 每个模块最多保留最近 30 个任务打包文件
+PACKAGE_MODULE_LABELS = {
+    "tax": "税局报送",
+    "detail": "商户明细对账",
+    "finance": "财务对账导出",
+}
+
+
+def _fmt_size(n):
+    n = int(n or 0)
+    if n < 1024:
+        return f"{n} B"
+    if n < 1048576:
+        return f"{n / 1024:.1f} KB"
+    return f"{n / 1048576:.1f} MB"
+
+
+def _snapshot_output_files(base_dir):
+    """扫描输出目录当前文件签名 {相对路径: (mtime_ns, size)}；排除打包目录本身。"""
+    snap = {}
+    if not base_dir or not os.path.isdir(base_dir):
+        return snap
+    for root, dirs, filenames in os.walk(base_dir):
+        dirs[:] = [d for d in dirs if d != PACKAGE_DIRNAME]
+        for fn in filenames:
+            full = os.path.join(root, fn)
+            try:
+                st = os.stat(full)
+            except OSError:
+                continue
+            rel = os.path.relpath(full, base_dir).replace("\\", "/")
+            snap[rel] = (st.st_mtime_ns, st.st_size)
+    return snap
+
+
+def _prune_packages(pkg_dir, keep=None):
+    """仅保留最近 keep 个打包文件，避免长期运行占满磁盘。"""
+    if keep is None:
+        keep = PACKAGE_MAX_KEEP
+    try:
+        zips = [os.path.join(pkg_dir, f) for f in os.listdir(pkg_dir) if f.lower().endswith(".zip")]
+        zips.sort(key=lambda p: os.path.getmtime(p), reverse=True)
+        for old in zips[keep:]:
+            try:
+                os.remove(old)
+            except OSError:
+                pass
+    except OSError:
+        pass
+
+
+def package_task_outputs(module, base_dir, before_snap, log=None):
+    """把本次任务新增/更新的输出文件打包为一个 zip。
+
+    返回打包结果 dict（name/rel_path/size/file_count/mtime/category/module）；
+    本次没有文件变更时返回 None。
+    """
+    after_snap = _snapshot_output_files(base_dir)
+    changed = sorted(rel for rel, sig in after_snap.items() if before_snap.get(rel) != sig)
+    if not changed:
+        return None
+    pkg_dir = os.path.join(base_dir, PACKAGE_DIRNAME, module)
+    os.makedirs(pkg_dir, exist_ok=True)
+    label = PACKAGE_MODULE_LABELS.get(module, module)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    name = f"{label}_{stamp}.zip"
+    zip_path = os.path.join(pkg_dir, name)
+    seq = 1
+    while os.path.exists(zip_path):
+        seq += 1
+        name = f"{label}_{stamp}_{seq}.zip"
+        zip_path = os.path.join(pkg_dir, name)
+    tmp_path = zip_path + ".part"
+    try:
+        with zipfile.ZipFile(tmp_path, "w", zipfile.ZIP_DEFLATED) as zf:
+            for rel in changed:
+                full = os.path.join(base_dir, *rel.split("/"))
+                if os.path.isfile(full):
+                    zf.write(full, rel)
+        os.replace(tmp_path, zip_path)
+    except Exception:
+        try:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+        except OSError:
+            pass
+        raise
+    st = os.stat(zip_path)
+    _prune_packages(pkg_dir)
+    info = {
+        "name": name,
+        "rel_path": f"{PACKAGE_DIRNAME}/{module}/{name}",
+        "size": st.st_size,
+        "mtime": datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
+        "file_count": len(changed),
+        "module": module,
+        "category": "tax" if module == "tax" else "detail",
+    }
+    if log:
+        log(f"[打包] 本次任务输出 {len(changed)} 个文件，已打包为 {name}（{_fmt_size(st.st_size)}），可在右侧「打包下载」中一次下载")
+    return info
+
+
+def _package_after_task(module, base_dir, before_snap):
+    """任务结束后的打包兜底：打包失败不影响任务结果与已生成文件。"""
+    try:
+        info = package_task_outputs(module, base_dir, before_snap, log=_task_log)
+        if info is None:
+            _task_log("[打包] 本次任务未产生新的输出文件，未生成打包文件")
+    except Exception as ex:
+        _task_log(f"[WARN] 输出文件打包失败（不影响已生成文件，可逐个下载）: {ex}", "WARN")
+
+
+# ==============================================================================
+# 全局任务状态（单任务互斥，前端轮询）
+# ==============================================================================
+class TaskState:
+    def __init__(self):
+        self._lock = threading.Lock()
+        self.reset()
+
+    def reset(self):
+        with self._lock:
+            self.running = False
+            self.status_text = "系统就绪，请选择业务模块开始执行"
+            self.progress = 0.0
+            self.indeterminate = False
+            self.success = None
+            self.logs = []
+            self._log_seq = 0
+
+    def start(self, status_text: str, indeterminate: bool = True):
+        with self._lock:
+            self.running = True
+            self.status_text = status_text
+            self.progress = 0.0
+            self.indeterminate = indeterminate
+            self.success = None
+            self._log_seq += 1
+
+    def finish(self, status_text: str, success: bool):
+        with self._lock:
+            self.running = False
+            self.status_text = status_text
+            self.progress = 1.0 if success else 0.0
+            self.indeterminate = False
+            self.success = success
+
+    def log(self, msg, level="INFO"):
+        with self._lock:
+            self._log_seq += 1
+            self.logs.append({
+                "id": self._log_seq,
+                "time": datetime.now().strftime("%H:%M:%S"),
+                "msg": str(msg),
+                "level": str(level).upper(),
+            })
+
+    def update_progress(self, cur, total, text):
+        with self._lock:
+            pct = round(cur / total, 2) if total and total > 0 else 0.0
+            self.progress = pct
+            self.indeterminate = False
+            self.status_text = f"{text} ({int(pct * 100)}%)"
+
+    def snapshot(self, after_id: int = 0):
+        with self._lock:
+            return {
+                "running": self.running,
+                "status_text": self.status_text,
+                "progress": self.progress,
+                "indeterminate": self.indeterminate,
+                "success": self.success,
+                "logs": [l for l in self.logs if l["id"] > after_id],
+                "log_count": len(self.logs),
+            }
+
+    def clear_logs(self):
+        with self._lock:
+            self.logs = []
+
+
+TASK = TaskState()
+
+
+def _task_log(msg, level="INFO"):
+    """传给 core_service 的 log 回调，自动识别 [SUCCESS]/[ERROR]/[WARN] 级别。"""
+    text = str(msg)
+    lvl = level
+    if "[SUCCESS]" in text or "成功" in text or "完成" in text or "完毕" in text:
+        lvl = "SUCCESS"
+    elif "[ERROR]" in text or "出错" in text or "异常" in text or "失败" in text:
+        lvl = "ERROR"
+    elif "[WARN]" in text or "警告" in text:
+        lvl = "WARN"
+    TASK.log(text, lvl)
+
+
+def _task_progress(cur, total, text):
+    TASK.update_progress(cur, total, text)
+
+
+# ==============================================================================
+# 工具：快捷周期计算（与客户端 app_flet.py 完全一致）
+# ==============================================================================
+def build_periods():
+    now = datetime.now()
+    first_curr = now.replace(day=1)
+    last_month_end = first_curr - relativedelta(days=1)
+    last_month_start = last_month_end.replace(day=1)
+
+    def label_m(s, e):
+        return f"{s.year}年 {s.month:02d}月 ({s.strftime('%m-%d')} ~ {e.strftime('%m-%d')})"
+
+    def val_m(s, e):
+        return (s.strftime("%Y-%m-%d 00:00:00"), e.strftime("%Y-%m-%d 23:59:59"))
+
+    periods = []
+    # 1. 上一个月（默认）
+    periods.append({
+        "label": label_m(last_month_start, last_month_end),
+        "start": val_m(last_month_start, last_month_end)[0],
+        "end": val_m(last_month_start, last_month_end)[1],
+        "default": True,
+    })
+
+    # 2. 上一季度 / 当前季度
+    q_ranges = {
+        1: (1, 1, 3, 31, "第一季度"),
+        2: (4, 1, 6, 30, "第二季度"),
+        3: (7, 1, 9, 30, "第三季度"),
+        4: (10, 1, 12, 31, "第四季度"),
+    }
+    curr_q = (now.month - 1) // 3 + 1
+    last_q = 4 if curr_q == 1 else curr_q - 1
+    last_q_year = now.year - 1 if curr_q == 1 else now.year
+
+    def add_quarter(year, q):
+        sm, sd, em, ed, qname = q_ranges[q]
+        lbl = f"{year}年 {qname} ({sm:02d}-{sd:02d} ~ {em:02d}-{ed:02d})"
+        periods.append({
+            "label": lbl,
+            "start": f"{year}-{sm:02d}-{sd:02d} 00:00:00",
+            "end": f"{year}-{em:02d}-{ed:02d} 23:59:59",
+            "default": False,
+        })
+
+    add_quarter(last_q_year, last_q)
+    add_quarter(now.year, curr_q)
+
+    # 3. 前推月份（上上月、上上上月等，共追加 4 个月）
+    seen = {p["label"] for p in periods}
+    for offset in range(2, 6):
+        m_start = (first_curr - relativedelta(months=offset)).replace(day=1)
+        _, max_days = calendar.monthrange(m_start.year, m_start.month)
+        m_end = m_start.replace(day=max_days)
+        lbl = label_m(m_start, m_end)
+        if lbl not in seen:
+            seen.add(lbl)
+            start, end = val_m(m_start, m_end)
+            periods.append({"label": lbl, "start": start, "end": end, "default": False})
+
+    periods.append({"label": "自定义时间范围", "start": None, "end": None, "default": False})
+    return periods
+
+
+# 渠道显示名：同一商户名称可能同时存在于农行与连连，展示商户时必须带渠道标识
+CHANNEL_LABELS = {"abc": "农行", "llpay": "连连"}
+
+
+def merchant_display_label(name, channel):
+    return f"{name}（{CHANNEL_LABELS.get(channel, channel or '未知渠道')}）"
+
+
+# 商户映射缓存：{显示标签: {'id':..., 'channel': 'abc'|'llpay', ...}}
+# 标签 = 商户名 +（渠道），避免同名商户在农行/连连互相覆盖
+_MERCHANT_CACHE_LOCK = threading.Lock()
+_MERCHANT_CACHE_TTL_SECONDS = 300
+_MERCHANT_CACHE = {
+    "abc": [], "llpay": [], "mapping": {}, "merchants": [], "items": [],
+    "counts": {"abc": 0, "llpay": 0, "total": 0}, "loaded_at": None,
+}
+
+
+def load_merchant_mapping(force=False):
+    now = datetime.now()
+    with _MERCHANT_CACHE_LOCK:
+        loaded_at = _MERCHANT_CACHE["loaded_at"]
+        if (
+            not force
+            and loaded_at is not None
+            and (now - loaded_at).total_seconds() < _MERCHANT_CACHE_TTL_SECONDS
+        ):
+            return dict(_MERCHANT_CACHE)
+    try:
+        abc = core_service.get_abc_merchants() or []
+        ll = core_service.get_llpay_merchants() or []
+    except Exception:
+        abc, ll = [], []
+    mapping = {}
+    items = []
+    by_name = {}  # 商户名 -> {'abc': id, 'llpay': id}，用于生成「双渠道」合并导出项
+    for channel, rows in (("abc", abc), ("llpay", ll)):
+        for row in rows:
+            name = (row.get("merchant_name") or "").strip()
+            mid = row.get("merchant_id")
+            if not name:
+                continue
+            by_name.setdefault(name, {})[channel] = mid
+            label = merchant_display_label(name, channel)
+            # 同一渠道内若重名（不同商户号），补上商户号避免选项冲突
+            if label in mapping:
+                label = f"{name}（{CHANNEL_LABELS[channel]}-{mid}）"
+            info = {
+                "id": mid,
+                "channel": channel,
+                "channel_label": CHANNEL_LABELS[channel],
+                "name": name,
+                "label": label,
+            }
+            mapping[label] = info
+            items.append(info)
+
+    # 同一商户名称同时存在于农行与连连时，额外提供「农行+连连」合并导出项
+    for name, ids in by_name.items():
+        if ids.get("abc") and ids.get("llpay"):
+            label = f"{name}（农行+连连）"
+            info = {
+                "id": f"{ids['abc']},{ids['llpay']}",
+                "channel": "both",
+                "channel_label": "农行+连连",
+                "name": name,
+                "label": label,
+                "ids": {"abc": ids["abc"], "llpay": ids["llpay"]},
+            }
+            mapping[label] = info
+            items.append(info)
+
+    _CHANNEL_ORDER = {"abc": 0, "llpay": 1, "both": 2}
+    items.sort(key=lambda x: (x["name"], _CHANNEL_ORDER.get(x["channel"], 9)))
+
+    with _MERCHANT_CACHE_LOCK:
+        _MERCHANT_CACHE["abc"] = abc
+        _MERCHANT_CACHE["llpay"] = ll
+        _MERCHANT_CACHE["mapping"] = mapping
+        _MERCHANT_CACHE["merchants"] = [x["label"] for x in items]
+        _MERCHANT_CACHE["items"] = items
+        _MERCHANT_CACHE["counts"] = {
+            "abc": sum(1 for x in items if x["channel"] == "abc"),
+            "llpay": sum(1 for x in items if x["channel"] == "llpay"),
+            "both": sum(1 for x in items if x["channel"] == "both"),
+            "total": len(items),
+        }
+        _MERCHANT_CACHE["loaded_at"] = datetime.now() if (abc or ll) else None
+        return dict(_MERCHANT_CACHE)
+
+
+# ==============================================================================
+# 请求模型
+# ==============================================================================
+class TaskRequest(BaseModel):
+    start_date: str
+    end_date: str
+    # 税局模块
+    mode: Optional[str] = "all"          # all | abc | ll | merge
+    # 商户明细模块
+    merchant_name: Optional[str] = None
+    merge: Optional[bool] = True
+    # 财务模块
+    finance_selection: Optional[str] = None
+    split_by_month: Optional[bool] = True
+
+
+# ==============================================================================
+# 认证接口
+# ==============================================================================
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+
+@app.post("/api/auth/login")
+def api_login(req: LoginRequest):
+    user, reason = auth_service.authenticate_detail(req.username, req.password)
+    if not user:
+        if reason == auth_service.AUTH_DISABLED:
+            raise HTTPException(status_code=403, detail="账号已被禁用，请先在征订系统中启用")
+        if reason == auth_service.AUTH_FORBIDDEN:
+            raise HTTPException(status_code=403, detail="该账号不是微校网内部账号，无运营看板访问权限")
+        if reason == auth_service.AUTH_UNAVAILABLE:
+            raise HTTPException(status_code=503, detail="认证服务暂时不可用，请稍后重试")
+        raise HTTPException(status_code=401, detail="账号或密码错误")
+    token = auth_service.create_token(user)
+    return {"ok": True, "token": token, "user": user}
+
+
+@app.get("/api/auth/me")
+def api_me(request: Request):
+    user = getattr(request.state, "user", None)
+    if not user:
+        raise HTTPException(status_code=401, detail="未登录")
+    return {"ok": True, "user": user}
+
+
+@app.post("/api/auth/logout")
+def api_logout():
+    # token 无状态，前端清除本地 token 即完成登出
+    return {"ok": True}
+
+
+@app.post("/api/auth/refresh")
+def api_refresh(request: Request):
+    """token 续签：携带当前 token（允许已过期但在宽限期内的旧 token），返回新 token 与用户信息。
+
+    token 可由 Authorization: Bearer 头或请求体 token 字段传入。
+    返回 401 表示 token 无效 / 超出宽限期 / 账号已失效，需要重新登录。
+    """
+    token = ""
+    auth_header = request.headers.get("authorization", "")
+    if auth_header.lower().startswith("bearer "):
+        token = auth_header[7:].strip()
+    if not token:
+        raise HTTPException(status_code=401, detail="缺少续签凭据")
+    new_token, reason = auth_service.refresh_token(token)
+    if not new_token:
+        raise HTTPException(status_code=401, detail="登录已过期，请重新登录")
+    user = auth_service.verify_token(new_token)
+    return {
+        "ok": True,
+        "token": new_token,
+        "expires_in": auth_service.TOKEN_TTL_SECONDS,
+        "exp": auth_service.token_exp(new_token),
+        "user": user,
+    }
+
+
+# ==============================================================================
+# 基础接口
+# ==============================================================================
+@app.get("/api/health")
+def health():
+    return {"ok": True, "time": datetime.now().isoformat()}
+
+
+@app.get("/api/periods")
+def api_periods():
+    return {"periods": build_periods()}
+
+
+@app.get("/api/config")
+def api_config():
+    return {
+        "finance_merchants": core_service.FINANCE_FIXED_MERCHANTS,
+        "tax_output_dir": TAX_OUTPUT_DIR,
+        "detail_output_dir": DETAIL_OUTPUT_DIR,
+        "merged_subdir": MERGED_SUBDIR,
+    }
+
+
+@app.get("/api/merchants")
+def api_merchants(refresh: bool = Query(False)):
+    """商户列表：按「商户名（渠道）」展示，农行与连连的同名商户分别列出"""
+    data = load_merchant_mapping(force=refresh)
+    names = data["merchants"]
+    return {
+        "ok": True,
+        "count": len(names),
+        "counts": data["counts"],
+        "merchants": names,
+        "mapping": data["mapping"],
+        "items": data["items"],
+    }
+
+
+# ==============================================================================
+# 运营数据统计接口（运营数据中心看板）
+# ==============================================================================
+@app.get("/api/stats/overview")
+def api_stats_overview():
+    """核心运营指标概览：今日/本月/累计 + 活跃用户 + 商户数 + 退款"""
+    try:
+        return {"ok": True, "data": stats_service.get_overview()}
+    except Exception as ex:
+        raise HTTPException(status_code=500, detail=f"统计查询失败: {ex}")
+
+
+@app.get("/api/stats/trend")
+def api_stats_trend(days: int = Query(30, ge=1, le=90), unit: str = Query("day", pattern="^(day|month)$")):
+    """订单趋势：按日/按月"""
+    try:
+        return {"ok": True, "data": stats_service.get_trend(days=days, unit=unit)}
+    except Exception as ex:
+        raise HTTPException(status_code=500, detail=f"趋势查询失败: {ex}")
+
+
+@app.get("/api/stats/channels")
+def api_stats_channels():
+    """渠道占比"""
+    try:
+        return {"ok": True, "data": stats_service.get_channel_distribution()}
+    except Exception as ex:
+        raise HTTPException(status_code=500, detail=f"渠道统计失败: {ex}")
+
+
+@app.get("/api/stats/top-merchants")
+def api_stats_top_merchants(limit: int = Query(10, ge=1, le=30)):
+    """商户交易排行"""
+    try:
+        return {"ok": True, "data": stats_service.get_top_merchants(limit=limit)}
+    except Exception as ex:
+        raise HTTPException(status_code=500, detail=f"商户排行查询失败: {ex}")
+
+
+@app.get("/api/stats/hourly")
+def api_stats_hourly():
+    """今日24小时订单分布"""
+    try:
+        return {"ok": True, "data": stats_service.get_hourly_distribution()}
+    except Exception as ex:
+        raise HTTPException(status_code=500, detail=f"小时分布查询失败: {ex}")
+
+
+# ==============================================================================
+# 运营分析接口（经营/商品/用户/区域/渠道/大屏）—— 运营 + 管理员
+# ==============================================================================
+@app.get("/api/analytics/business")
+def api_analytics_business(days: int = Query(180, ge=1, le=1095), start: Optional[str] = Query(None), end: Optional[str] = Query(None)):
+    try:
+        return {"ok": True, "data": stats_service.get_business_analytics(days, start=start, end=end)}
+    except Exception as ex:
+        raise HTTPException(status_code=500, detail=f"经营分析查询失败: {ex}")
+
+
+@app.get("/api/analytics/annual")
+def api_analytics_annual():
+    try:
+        return {"ok": True, "data": stats_service.get_annual_analytics()}
+    except Exception as ex:
+        raise HTTPException(status_code=500, detail=f"年度对比查询失败: {ex}")
+
+
+@app.get("/api/analytics/product")
+def api_analytics_product(days: int = Query(90, ge=1, le=1095), limit: int = Query(10, ge=1, le=50), start: Optional[str] = Query(None), end: Optional[str] = Query(None)):
+    try:
+        return {"ok": True, "data": stats_service.get_product_analytics(days, limit, start=start, end=end)}
+    except Exception as ex:
+        raise HTTPException(status_code=500, detail=f"商品分析查询失败: {ex}")
+
+
+@app.get("/api/analytics/own-magazines")
+def api_analytics_own_magazines(days: int = Query(90, ge=1, le=1095), start: Optional[str] = Query(None), end: Optional[str] = Query(None)):
+    try:
+        return {"ok": True, "data": stats_service.get_own_magazines_analytics(days, start=start, end=end)}
+    except Exception as ex:
+        raise HTTPException(status_code=500, detail=f"自研杂志统计查询失败: {ex}")
+
+
+@app.get("/api/analytics/user")
+def api_analytics_user(days: int = Query(90, ge=1, le=1095), weeks: int = Query(8, ge=1, le=12), start: Optional[str] = Query(None), end: Optional[str] = Query(None)):
+    try:
+        return {"ok": True, "data": stats_service.get_user_analytics(days, weeks, start=start, end=end)}
+    except Exception as ex:
+        raise HTTPException(status_code=500, detail=f"用户分析查询失败: {ex}")
+
+
+@app.get("/api/analytics/region")
+def api_analytics_region(days: int = Query(90, ge=1, le=1095), start: Optional[str] = Query(None), end: Optional[str] = Query(None)):
+    try:
+        return {"ok": True, "data": stats_service.get_region_analytics(days, start=start, end=end)}
+    except Exception as ex:
+        raise HTTPException(status_code=500, detail=f"区域分析查询失败: {ex}")
+
+
+@app.get("/api/analytics/region/cities")
+def api_analytics_region_cities(province_id: int = Query(...), days: int = Query(90, ge=1, le=1095), start: Optional[str] = Query(None), end: Optional[str] = Query(None)):
+    try:
+        return {"ok": True, "data": stats_service.get_region_cities(province_id, days, start=start, end=end)}
+    except Exception as ex:
+        raise HTTPException(status_code=500, detail=f"城市下钻查询失败: {ex}")
+
+
+@app.get("/api/analytics/channel")
+def api_analytics_channel(days: int = Query(90, ge=1, le=1095), start: Optional[str] = Query(None), end: Optional[str] = Query(None)):
+    try:
+        return {"ok": True, "data": stats_service.get_channel_analytics(days, start=start, end=end)}
+    except Exception as ex:
+        raise HTTPException(status_code=500, detail=f"渠道与质量查询失败: {ex}")
+
+
+@app.get("/api/analytics/screen")
+def api_analytics_screen():
+    try:
+        return {"ok": True, "data": stats_service.get_screen_data()}
+    except Exception as ex:
+        raise HTTPException(status_code=500, detail=f"大屏数据查询失败: {ex}")
+
+
+# ==============================================================================
+# 运营分析接口（P0 扩展：订阅续订 / 支付转化 / 学校）—— 运营 + 管理员
+# ==============================================================================
+@app.get("/api/analytics/subscription")
+def api_analytics_subscription(days: int = Query(365, ge=1, le=1095), start: Optional[str] = Query(None), end: Optional[str] = Query(None)):
+    """订阅到期续订（账号口径）"""
+    try:
+        return {"ok": True, "data": stats_service.get_subscription_analytics(days, start=start, end=end)}
+    except Exception as ex:
+        raise HTTPException(status_code=500, detail=f"订阅续订查询失败: {ex}")
+
+
+@app.get("/api/analytics/unrenewed")
+def api_analytics_unrenewed(month: str = Query(...), limit: int = Query(200, ge=1, le=2000)):
+    """某到期批次未续订账号名单（手机号脱敏）"""
+    try:
+        return {"ok": True, "data": stats_service.get_unrenewed_accounts(month, limit=limit)}
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
+    except Exception as ex:
+        raise HTTPException(status_code=500, detail=f"未续订名单查询失败: {ex}")
+
+
+@app.get("/api/analytics/pay")
+def api_analytics_pay(days: int = Query(90, ge=1, le=1095), start: Optional[str] = Query(None), end: Optional[str] = Query(None)):
+    """支付转化漏斗（下单口径）"""
+    try:
+        return {"ok": True, "data": stats_service.get_pay_analytics(days, start=start, end=end)}
+    except Exception as ex:
+        raise HTTPException(status_code=500, detail=f"支付转化查询失败: {ex}")
+
+
+@app.get("/api/analytics/unpaid")
+def api_analytics_unpaid(days: int = Query(90, ge=1, le=1095), limit: int = Query(30, ge=1, le=200), start: Optional[str] = Query(None), end: Optional[str] = Query(None)):
+    """未支付订单名单（手机号脱敏）"""
+    try:
+        return {"ok": True, "data": stats_service.get_unpaid_orders(days, start=start, end=end, limit=limit)}
+    except Exception as ex:
+        raise HTTPException(status_code=500, detail=f"未支付名单查询失败: {ex}")
+
+
+@app.get("/api/analytics/school")
+def api_analytics_school(days: int = Query(90, ge=1, le=1095), limit: int = Query(20, ge=1, le=50), start: Optional[str] = Query(None), end: Optional[str] = Query(None)):
+    """学校排行（学校日宽表）"""
+    try:
+        return {"ok": True, "data": stats_service.get_school_analytics(days, start=start, end=end, limit=limit)}
+    except Exception as ex:
+        raise HTTPException(status_code=500, detail=f"学校分析查询失败: {ex}")
+
+
+@app.get("/api/analytics/school/detail")
+def api_analytics_school_detail(school_id: int = Query(...), days: int = Query(90, ge=1, le=1095), start: Optional[str] = Query(None), end: Optional[str] = Query(None)):
+    """单校档案：汇总 + 日趋势 + 年级结构"""
+    try:
+        return {"ok": True, "data": stats_service.get_school_detail(school_id, days, start=start, end=end)}
+    except ValueError as ex:
+        raise HTTPException(status_code=404, detail=str(ex))
+    except Exception as ex:
+        raise HTTPException(status_code=500, detail=f"单校档案查询失败: {ex}")
+
+
+# ==============================================================================
+# 「查看更多」统一分页接口
+# ==============================================================================
+@app.get("/api/stats/merchants")
+def api_stats_merchants_page(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=200),
+    q: Optional[str] = Query(""),
+    channel: Optional[str] = Query(""),
+):
+    return {"ok": True, "data": stats_service.get_merchants_page(page=page, page_size=page_size, q=q, channel=channel)}
+
+
+@app.get("/api/stats/silent-merchants")
+def api_stats_silent_merchants(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=200),
+    q: Optional[str] = Query(""),
+    channel: Optional[str] = Query(""),
+    level: Optional[str] = Query(""),
+    min_days: int = Query(30, ge=1, le=3650),
+):
+    """沉默商户监控：按最后有订单日期分级，支持筛选与分页。"""
+    return {"ok": True, "data": stats_service.get_silent_merchants(
+        page=page, page_size=page_size, q=q, channel=channel, level=level, min_days=min_days)}
+
+
+@app.get("/api/analytics/schools")
+def api_analytics_schools_page(
+    days: int = Query(90, ge=1, le=1095),
+    start: Optional[str] = Query(None),
+    end: Optional[str] = Query(None),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=200),
+    q: Optional[str] = Query(""),
+):
+    return {"ok": True, "data": stats_service.get_schools_page(days=days, start=start, end=end, page=page, page_size=page_size, q=q)}
+
+
+@app.get("/api/analytics/product/rank")
+def api_analytics_product_rank_page(
+    dim: str = Query("pack"),
+    days: int = Query(90, ge=1, le=1095),
+    start: Optional[str] = Query(None),
+    end: Optional[str] = Query(None),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=200),
+    q: Optional[str] = Query(""),
+):
+    try:
+        return {"ok": True, "data": stats_service.get_product_rank_page(dim=dim, days=days, start=start, end=end, page=page, page_size=page_size, q=q)}
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
+
+
+@app.get("/api/analytics/region/rank")
+def api_analytics_region_rank_page(
+    level: str = Query("province"),
+    province_id: Optional[int] = Query(None),
+    days: int = Query(90, ge=1, le=1095),
+    start: Optional[str] = Query(None),
+    end: Optional[str] = Query(None),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=200),
+    q: Optional[str] = Query(""),
+):
+    return {"ok": True, "data": stats_service.get_region_page(level=level, province_id=province_id, days=days, start=start, end=end, page=page, page_size=page_size, q=q)}
+
+
+@app.get("/api/analytics/subscription/schools")
+def api_analytics_subscription_schools_page(
+    days: int = Query(365, ge=1, le=1095),
+    start: Optional[str] = Query(None),
+    end: Optional[str] = Query(None),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=200),
+    q: Optional[str] = Query(""),
+):
+    return {"ok": True, "data": stats_service.get_subscription_schools_page(days=days, start=start, end=end, page=page, page_size=page_size, q=q)}
+
+
+@app.get("/api/analytics/unpaid/page")
+def api_analytics_unpaid_page(
+    days: int = Query(90, ge=1, le=1095),
+    start: Optional[str] = Query(None),
+    end: Optional[str] = Query(None),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=200),
+    q: Optional[str] = Query(""),
+):
+    return {"ok": True, "data": stats_service.get_unpaid_orders_page(days=days, start=start, end=end, page=page, page_size=page_size, q=q)}
+
+
+@app.get("/api/analytics/unrenewed/page")
+def api_analytics_unrenewed_page(
+    month: str = Query(...),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=200),
+    q: Optional[str] = Query(""),
+):
+    try:
+        return {"ok": True, "data": stats_service.get_unrenewed_accounts_page(month=month, page=page, page_size=page_size, q=q)}
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
+
+
+# ==============================================================================
+# 明细 Excel 导出（经营/商品/用户/区域/渠道 + 订阅/支付/未支付/学校/未续订）
+# ==============================================================================
+@app.get("/api/export/{topic}")
+def api_export(topic: str, days: int = Query(90, ge=1, le=1095), start: Optional[str] = Query(None), end: Optional[str] = Query(None), month: Optional[str] = Query(None)):
+    try:
+        content, filename = export_service.build_export(topic, days=days, start=start, end=end, month=month)
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
+    except Exception as ex:
+        raise HTTPException(status_code=500, detail=f"导出失败: {ex}")
+    from urllib.parse import quote
+    headers = {"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"}
+    return Response(
+        content=content,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers=headers,
+    )
+
+
+# ==============================================================================
+# 定时任务状态（仅管理员）
+# ==============================================================================
+@app.get("/api/scheduler/status")
+def api_scheduler_status():
+    return {"ok": True, "data": scheduler_mod.status()}
+
+
+# ==============================================================================
+# 平台工程接口：数据质量 / 报表订阅 / 审计日志
+# ==============================================================================
+@app.get("/api/dq/latest")
+def api_dq_latest():
+    """最近一次数据质量校验结果（宽表 vs 明细对账）"""
+    try:
+        return {"ok": True, "data": dq_mod.latest()}
+    except Exception as ex:
+        raise HTTPException(status_code=500, detail=f"数据质量查询失败: {ex}")
+
+
+@app.post("/api/dq/run")
+def api_dq_run(day: Optional[str] = Query(None)):
+    """手动触发一次数据质量校验（默认昨日）"""
+    try:
+        return {"ok": True, "data": dq_mod.run_checks(day)}
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
+    except Exception as ex:
+        raise HTTPException(status_code=500, detail=f"数据质量校验失败: {ex}")
+
+
+class ReportRequest(BaseModel):
+    kind: Optional[str] = "weekly"  # weekly | monthly
+
+
+@app.get("/api/reports/list")
+def api_reports_list():
+    """已生成的经营周报/月报文件列表"""
+    return {"ok": True, "reports": report_service.list_reports()}
+
+
+@app.post("/api/reports/generate")
+def api_reports_generate(req: ReportRequest):
+    """手动生成经营周报/月报（Excel 多 Sheet，落盘 backend/reports/）"""
+    kind = (req.kind or "weekly").lower()
+    if kind not in ("weekly", "monthly"):
+        raise HTTPException(status_code=400, detail="kind 仅支持 weekly / monthly")
+    try:
+        return {"ok": True, "data": report_service.generate(kind)}
+    except Exception as ex:
+        raise HTTPException(status_code=500, detail=f"报表生成失败: {ex}")
+
+
+@app.get("/api/reports/download")
+def api_reports_download(file: str = Query(...)):
+    """下载已生成的经营报表"""
+    try:
+        path = report_service.report_path(file)
+    except ValueError as ex:
+        raise HTTPException(status_code=404, detail=str(ex))
+    from urllib.parse import quote
+    headers = {"Content-Disposition": f"attachment; filename*=UTF-8''{quote(os.path.basename(path))}"}
+    return FileResponse(path, headers=headers)
+
+
+@app.get("/api/audit/recent")
+def api_audit_recent(limit: int = Query(100, ge=1, le=500)):
+    """最近的敏感操作审计日志（仅管理员）"""
+    return {"ok": True, "logs": audit_service.recent(limit=limit)}
+
+
+@app.get("/api/audit/page")
+def api_audit_page(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=200),
+    q: Optional[str] = Query(""),
+):
+    """审计日志分页查询（仅管理员）"""
+    return {"ok": True, "data": audit_service.page(page_num=page, page_size=page_size, q=q)}
+
+
+# ==============================================================================
+# P1 / P2：目标管理 / 预警中心 / 销量预测 / RFM 分层
+# ==============================================================================
+@app.get("/api/targets")
+def api_targets_get(month: Optional[str] = Query(None)):
+    """月度目标完成进度（本月实际 vs 目标，含时间进度与线性预测）"""
+    try:
+        return {"ok": True, "data": stats_service.get_target_progress(month)}
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
+    except Exception as ex:
+        raise HTTPException(status_code=500, detail=f"目标进度查询失败: {ex}")
+
+
+class TargetRequest(BaseModel):
+    month: Optional[str] = None
+    orders: Optional[float] = None
+    gmv: Optional[float] = None
+
+
+@app.post("/api/targets")
+def api_targets_save(req: TargetRequest, request: Request):
+    """设置/更新某月目标（订单数 / GMV，至少一个；操作留审计）"""
+    user = getattr(request.state, "user", None) or {}
+    try:
+        data = stats_service.save_target(
+            req.month,
+            orders=req.orders,
+            gmv=req.gmv,
+            username=user.get("username", ""),
+        )
+        return {"ok": True, "data": data}
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
+    except Exception as ex:
+        raise HTTPException(status_code=500, detail=f"目标保存失败: {ex}")
+
+
+@app.get("/api/analytics/alerts")
+def api_analytics_alerts():
+    """预警中心：GMV 突变 / 转化下滑 / 退款异常 / 沉默商户 / 续订低位 / 目标落后"""
+    try:
+        return {"ok": True, "data": stats_service.get_alerts()}
+    except Exception as ex:
+        raise HTTPException(status_code=500, detail=f"预警查询失败: {ex}")
+
+
+@app.get("/api/analytics/forecast")
+def api_analytics_forecast(months: int = Query(3, ge=1, le=6)):
+    """未来 N 个月销量预测（季节性同比外推）"""
+    try:
+        return {"ok": True, "data": stats_service.get_forecast(months)}
+    except Exception as ex:
+        raise HTTPException(status_code=500, detail=f"销量预测查询失败: {ex}")
+
+
+@app.get("/api/analytics/rfm")
+def api_analytics_rfm(days: int = Query(365, ge=30, le=1095)):
+    """RFM 客户分层（近 N 天下单账号）"""
+    try:
+        return {"ok": True, "data": stats_service.get_rfm_analysis(days)}
+    except Exception as ex:
+        raise HTTPException(status_code=500, detail=f"RFM 分析查询失败: {ex}")
+
+
+# ==============================================================================
+# 任务状态接口
+# ==============================================================================
+@app.get("/api/task/status")
+def api_task_status(after_id: int = Query(0)):
+    return TASK.snapshot(after_id=after_id)
+
+
+@app.post("/api/task/clear-logs")
+def api_clear_logs():
+    TASK.clear_logs()
+    return {"ok": True}
+
+
+def _start_task(status_text, target_fn, indeterminate=True):
+    """统一任务启动器：保证同一时刻只有一个任务运行。"""
+    if TASK.running:
+        return False
+    TASK.start(status_text, indeterminate=indeterminate)
+
+    def runner():
+        try:
+            target_fn()
+        except Exception as ex:
+            _task_log(f"任务执行异常: {ex}", "ERROR")
+            _task_log(traceback.format_exc(), "ERROR")
+            TASK.finish("执行失败，请查看运行日志", False)
+
+    threading.Thread(target=runner, daemon=True).start()
+    return True
+
+
+# ---- 模块一：税局报送 -------------------------------------------------------
+@app.post("/api/task/tax")
+def api_task_tax(req: TaskRequest):
+    mode = req.mode or "all"
+
+    status_map = {
+        "all": "正在提取双渠道数据并生成税局报送表...",
+        "abc": "正在生成农行税表...",
+        "ll": "正在生成连连税表...",
+        "merge": "正在执行报表合并...",
+    }
+    success_map = {
+        "all": "税局报送表已生成并完成合并",
+        "abc": "农行税表生成完成",
+        "ll": "连连税表生成完成",
+        "merge": "报表合并完成",
+    }
+
+    def job():
+        _task_log("=" * 60)
+        _task_log(f"启动税局报送任务 | 模式: {mode} | 申报时间: {req.start_date} ~ {req.end_date}")
+        before = _snapshot_output_files(TAX_OUTPUT_DIR)
+        ok = False
+        try:
+            if mode in ("all", "abc"):
+                core_service.generate_abc_identity(req.start_date, req.end_date, log=_task_log)
+                core_service.generate_abc_income(req.start_date, req.end_date, log=_task_log)
+            if mode in ("all", "ll"):
+                core_service.generate_llpay_identity(req.start_date, req.end_date, log=_task_log)
+                core_service.generate_llpay_income(req.start_date, req.end_date, log=_task_log)
+            if mode in ("all", "merge"):
+                core_service.merge_tax_reports(log=_task_log)
+            _task_log("税局报送表处理完成", "SUCCESS")
+            ok = True
+        except Exception as ex:
+            _task_log(f"报税报表生成出错: {ex}", "ERROR")
+        finally:
+            if ok:
+                _package_after_task("tax", TAX_OUTPUT_DIR, before)
+            TASK.finish(success_map.get(mode, "执行完成") if ok else "生成失败，请查看运行日志", ok)
+
+    started = _start_task(status_map.get(mode, "正在处理税局报送..."), job)
+    if not started:
+        raise HTTPException(status_code=409, detail="已有任务正在运行，请等待完成")
+    return {"ok": True, "task": "tax", "mode": mode}
+
+
+# ---- 模块二：商户明细导出 ---------------------------------------------------
+@app.post("/api/task/detail")
+def api_task_detail(req: TaskRequest):
+    selected = (req.merchant_name or "").strip()
+    is_all = ("【全部商户】" in selected) or (not selected)
+
+    def job():
+        _task_log("=" * 60)
+        _task_log(
+            f"开始批量导出商户对账单 | 模式: 农行+连连混合渠道 | "
+            f"目标: {selected or '全部商户'} | 周期: {req.start_date} ~ {req.end_date}"
+        )
+        ok = False
+        exported_files = []
+        before = _snapshot_output_files(DETAIL_OUTPUT_DIR)
+        try:
+            mapping = load_merchant_mapping()["mapping"]
+            target_info = mapping.get(selected) if not is_all else None
+            if target_info is None and not is_all:
+                _task_log(f"[WARN] 未找到商户「{selected}」，请刷新商户列表后重试", "WARN")
+                raise ValueError(f"未知商户: {selected}")
+            ids = (target_info or {}).get("ids") or {}
+            target_channel = (target_info or {}).get("channel")
+            filter_target = ids.get("abc", "") if target_channel == "abc" else (
+                ids.get("llpay", "") if target_channel == "llpay" else (target_info or {}).get("id", "")
+            )
+            # 「农行+连连」合并项：两渠道各取自己的商户号分别导出
+            abc_filter = ids.get("abc") if target_channel == "both" else (
+                filter_target if target_channel == "abc" else ""
+            )
+            ll_filter = ids.get("llpay") if target_channel == "both" else (
+                filter_target if target_channel == "llpay" else ""
+            )
+
+            split_month = bool(req.split_by_month)
+            if is_all or target_channel in ("abc", "both"):
+                files = core_service.export_abc_order_details(
+                    req.start_date, req.end_date, split_by_month=split_month,
+                    merchant_filter=abc_filter or "", log=_task_log, progress_callback=_task_progress,
+                )
+                exported_files.extend(files or [])
+
+            if is_all or target_channel in ("llpay", "both"):
+                files = core_service.export_llpay_withdraw_details(
+                    req.start_date, req.end_date, split_by_month=split_month,
+                    merchant_filter=ll_filter or "", log=_task_log, progress_callback=_task_progress,
+                )
+                exported_files.extend(files or [])
+
+            if req.merge and exported_files:
+                core_service.merge_merchant_channel_excels(exported_files, log=_task_log)
+
+            _task_log("双渠道商户对账单导出完成", "SUCCESS")
+            ok = True
+        except Exception as ex:
+            _task_log(f"导出对账单出错: {ex}", "ERROR")
+        finally:
+            if ok:
+                _package_after_task("detail", DETAIL_OUTPUT_DIR, before)
+            TASK.finish("商户对账单导出完成" if ok else "导出失败，请查看运行日志", ok)
+
+    started = _start_task("正在导出商户对账单明细...", job)
+    if not started:
+        raise HTTPException(status_code=409, detail="已有任务正在运行，请等待完成")
+    return {"ok": True, "task": "detail"}
+
+
+# ---- 模块三：财务对账导出 ---------------------------------------------------
+@app.post("/api/task/finance")
+def api_task_finance(req: TaskRequest):
+    def job():
+        _task_log("=" * 60)
+        _task_log(
+            f"启动财务专属双渠道对账导出 | 目标: {req.finance_selection or '全部商户'} | "
+            f"周期: {req.start_date} ~ {req.end_date} | 按月拆分: {req.split_by_month}"
+        )
+        ok = False
+        before = _snapshot_output_files(DETAIL_OUTPUT_DIR)
+        try:
+            selected = req.finance_selection or ""
+            selected_name = None
+            if "贝乐" in selected:
+                selected_name = "杭州贝乐文化传播有限公司"
+            elif "经纬" in selected:
+                selected_name = "杭州经纬图书有限公司"
+            elif "微笑" in selected:
+                selected_name = "湖州微笑教育科技有限公司"
+            elif "博学好少年" in selected:
+                selected_name = "浙江博学好少年教育科技发展有限公司"
+
+            core_service.export_finance_fixed_merchants(
+                start_date=req.start_date,
+                end_date=req.end_date,
+                split_by_month=bool(req.split_by_month),
+                selected_merchant_name=selected_name,
+                log=_task_log,
+                progress_callback=_task_progress,
+            )
+            _task_log("财务双渠道账单已导出完毕！", "SUCCESS")
+            ok = True
+        except Exception as ex:
+            _task_log(f"财务对账导出异常: {ex}", "ERROR")
+        finally:
+            if ok:
+                _package_after_task("finance", DETAIL_OUTPUT_DIR, before)
+            TASK.finish("财务对账导出完成" if ok else "导出失败，请查看运行日志", ok)
+
+    started = _start_task("正在导出财务双渠道账单对账表...", job)
+    if not started:
+        raise HTTPException(status_code=409, detail="已有任务正在运行，请等待完成")
+    return {"ok": True, "task": "finance"}
+
+
+# ==============================================================================
+# 文件浏览与下载
+# ==============================================================================
+def _safe_list_dir(directory, base_label):
+    if not os.path.isdir(directory):
+        return {"ok": True, "dir": base_label, "exists": False, "files": [], "packages": []}
+    files = []
+    packages = []
+    for root, dirs, filenames in os.walk(directory):
+        # 打包目录单独汇总到 packages，不混入普通文件列表
+        rel_root = os.path.relpath(root, directory).replace("\\", "/")
+        in_package = rel_root.split("/")[0] == PACKAGE_DIRNAME
+        for fn in filenames:
+            full = os.path.join(root, fn)
+            rel = os.path.relpath(full, directory)
+            try:
+                stat = os.stat(full)
+                if in_package:
+                    if fn.lower().endswith(".zip"):
+                        parts = rel_root.split("/")
+                        file_count = None
+                        try:
+                            with zipfile.ZipFile(full) as zf:
+                                file_count = len(zf.namelist())
+                        except Exception:
+                            pass
+                        packages.append({
+                            "name": fn,
+                            "rel_path": rel.replace("\\", "/"),
+                            "size": stat.st_size,
+                            "mtime": datetime.fromtimestamp(stat.st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
+                            "category": base_label,
+                            "module": parts[1] if len(parts) > 1 else "",
+                            "module_label": PACKAGE_MODULE_LABELS.get(parts[1] if len(parts) > 1 else "", ""),
+                            "file_count": file_count,
+                        })
+                    continue
+                files.append({
+                    "name": fn,
+                    "rel_path": rel.replace("\\", "/"),
+                    "size": stat.st_size,
+                    "mtime": datetime.fromtimestamp(stat.st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
+                    "category": base_label,
+                })
+            except OSError:
+                pass
+    files.sort(key=lambda x: x["mtime"], reverse=True)
+    packages.sort(key=lambda x: x["mtime"], reverse=True)
+    return {"ok": True, "dir": base_label, "exists": True, "path": directory, "files": files, "packages": packages}
+
+
+@app.get("/api/files")
+def api_files(category: str = Query("tax")):
+    if category == "tax":
+        return _safe_list_dir(TAX_OUTPUT_DIR, "tax")
+    elif category in ("detail", "output"):
+        return _safe_list_dir(DETAIL_OUTPUT_DIR, "detail")
+    elif category == "merged":
+        return _safe_list_dir(os.path.join(DETAIL_OUTPUT_DIR, MERGED_SUBDIR), "merged")
+    else:
+        raise HTTPException(status_code=400, detail="未知的文件分类")
+
+
+@app.get("/api/download")
+def api_download(category: str = Query("tax"), rel_path: str = Query(...)):
+    base = TAX_OUTPUT_DIR if category == "tax" else DETAIL_OUTPUT_DIR
+    full = os.path.abspath(os.path.join(base, rel_path))
+    # 路径穿越防护
+    if not full.startswith(os.path.abspath(base)):
+        raise HTTPException(status_code=400, detail="非法路径")
+    if not os.path.isfile(full):
+        raise HTTPException(status_code=404, detail="文件不存在")
+    return FileResponse(full, filename=os.path.basename(full))
+
+
+@app.post("/api/open-dir")
+def api_open_dir(category: str = Query("tax")):
+    directory = TAX_OUTPUT_DIR if category == "tax" else DETAIL_OUTPUT_DIR
+    if not os.path.isdir(directory):
+        return {"ok": False, "msg": "目标目录尚未生成"}
+    try:
+        os.startfile(directory)  # Windows 打开资源管理器
+        return {"ok": True, "msg": "已打开目录"}
+    except Exception as ex:
+        return {"ok": False, "msg": f"打开失败: {ex}"}
+
+
+# ==============================================================================
+# 静态前端托管（构建后的 dist 目录）
+# ==============================================================================
+# 静态前端托管（构建后的 dist 目录）
+# ==============================================================================
+# 新目录结构：前端 dist 位于 dashbord-web/frontend/dist
+_FRONTEND_DIST = os.path.join(_DASHBOARD_ROOT, "frontend", "dist")
+if os.path.isdir(_FRONTEND_DIST):
+    from fastapi.staticfiles import StaticFiles  # noqa: E402
+    app.mount("/", StaticFiles(directory=_FRONTEND_DIST, html=True), name="frontend")
+
+
+if __name__ == "__main__":
+    import uvicorn
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8000)
+    args = parser.parse_args()
+    print(f"报税与对账管理平台 API 启动: http://{args.host}:{args.port}")
+    print(f"税表输出目录: {TAX_OUTPUT_DIR}")
+    print(f"对账输出目录: {DETAIL_OUTPUT_DIR}")
+    # 定时任务：每日 02:00 昨日增量 + 每 30 分钟当日补刷
+    # P7：docker-compose 中 web 设 QRZD_RUN_SCHEDULER=0，由独立 qrzd-worker 容器独占调度
+    sched = scheduler_mod.start()
+    if sched is not None:
+        print("APScheduler 已启动: 每日 02:00 昨日增量 / 每 30 分钟当日补刷")
+    else:
+        print("APScheduler 未在 web 进程内启动（QRZD_RUN_SCHEDULER=0，由独立 worker 负责）")
+    uvicorn.run(app, host=args.host, port=args.port)

@@ -1,0 +1,127 @@
+<script setup>
+import { ref, computed } from 'vue'
+import * as api from '../api'
+import Icon from '../components/Icon.vue'
+import EChart from '../components/EChart.vue'
+import DataDrawer from '../components/DataDrawer.vue'
+import AnalyticsRange from '../components/AnalyticsRange.vue'
+import { fmtNum, fmtMoney } from '../utils/format'
+import { CHART_COLORS, hbarRankOption, columnOption } from '../utils/chartTheme'
+import { useAnalytics } from '../composables/useAnalytics'
+
+const { range, data, loading, error, onRangeChange, exportExcel } = useAnalytics(
+  'product',
+  (days, start, end) => api.getProductAnalytics(days, 10, start, end)
+)
+
+const packsOption = computed(() => hbarRankOption(
+  (data.value?.packs || []).map(x => ({ name: x.title, value: x.orders })),
+  { seriesName: '订单数', valueFmt: fmtMoney }
+))
+
+const magazinesOption = computed(() => hbarRankOption(
+  (data.value?.magazines || []).map(x => ({ name: x.name, value: x.quantity })),
+  { seriesName: '销量(册)', valueFmt: fmtNum }
+))
+
+const publishersOption = computed(() => hbarRankOption(
+  (data.value?.publishers || []).map(x => ({ name: x.press, value: x.quantity })),
+  { seriesName: '销量(册)', color: CHART_COLORS.slateDark, valueFmt: fmtNum }
+))
+
+const refundOption = computed(() => hbarRankOption(
+  (data.value?.refund_top || []).map(x => ({ name: x.name, value: x.refund_amount })),
+  { seriesName: '退款金额', color: CHART_COLORS.danger, valueFmt: v => '¥' + fmtMoney(v) }
+))
+
+const gradeOption = computed(() => {
+  const g = data.value?.grades || []
+  return columnOption(
+    g.map(x => x.grade_name),
+    g.map(x => x.orders),
+    { valueFmt: fmtMoney, barMaxWidth: 32, top: 20 }
+  )
+})
+
+const DIM_META = {
+  pack: { title: '套餐销量排行（全量）', cols: [{ key: 'rank', label: '#', align: 'right', mono: true }, { key: 'name', label: '套餐名称' }, { key: 'orders', label: '订单数', align: 'right', mono: true, format: fmtNum }, { key: 'gmv', label: 'GMV', align: 'right', mono: true, format: v => '¥' + fmtMoney(v) }] },
+  magazine: { title: '杂志销量排行（全量）', cols: [{ key: 'rank', label: '#', align: 'right', mono: true }, { key: 'name', label: '杂志名称' }, { key: 'press', label: '出版社' }, { key: 'quantity', label: '销量(册)', align: 'right', mono: true, format: fmtNum }, { key: 'orders', label: '明细行数', align: 'right', mono: true, format: fmtNum }, { key: 'gmv', label: '销售额', align: 'right', mono: true, format: v => '¥' + fmtMoney(v) }] },
+  publisher: { title: '出版社排行（全量）', cols: [{ key: 'rank', label: '#', align: 'right', mono: true }, { key: 'name', label: '出版社' }, { key: 'quantity', label: '销量(册)', align: 'right', mono: true, format: fmtNum }, { key: 'orders', label: '明细行数', align: 'right', mono: true, format: fmtNum }, { key: 'gmv', label: '销售额', align: 'right', mono: true, format: v => '¥' + fmtMoney(v) }] },
+  refund: { title: '退款商品排行（全量）', cols: [{ key: 'rank', label: '#', align: 'right', mono: true }, { key: 'name', label: '商品名称' }, { key: 'refund_orders', label: '退款订单', align: 'right', mono: true, format: fmtNum }, { key: 'refund_amount', label: '退款金额', align: 'right', mono: true, format: v => '¥' + fmtMoney(v) }] }
+}
+const drawer = ref({ open: false, dim: 'pack', loading: false, rows: [], total: 0, page: 1, pageSize: 20, q: '' })
+const drawerMeta = computed(() => DIM_META[drawer.value.dim] || DIM_META.pack)
+async function loadRankDrawer() {
+  drawer.value.loading = true
+  try {
+    const r = await api.getProductRankPage(drawer.value.dim, range.value.days, range.value.start, range.value.end, drawer.value.page, drawer.value.pageSize, drawer.value.q)
+    drawer.value.rows = r.data.rows || []
+    drawer.value.total = r.data.total || 0
+  } finally {
+    drawer.value.loading = false
+  }
+}
+function openRankDrawer(dim) {
+  drawer.value.dim = dim
+  drawer.value.q = ''
+  drawer.value.page = 1
+  drawer.value.open = true
+  loadRankDrawer()
+}
+</script>
+
+<template>
+  <div class="analytics-page">
+    <div v-if="error" class="error-banner">{{ error }}</div>
+
+    <AnalyticsRange :initial-days="90" initial-key="90d" @change="onRangeChange">
+      <template #actions>
+        <button class="btn-outline" @click="exportExcel">导出明细 Excel</button>
+      </template>
+    </AnalyticsRange>
+
+    <div v-if="!data && loading" class="card" style="padding:24px;color:var(--text-muted)">加载中...</div>
+
+    <template v-if="data">
+      <div class="chart-grid-2">
+        <div class="card chart-card">
+          <div class="card-title"><Icon name="file" />套餐销量 TOP 10<button class="btn-more" @click="openRankDrawer('pack')">查看更多 <Icon name="chevron" :size="13" /></button></div>
+          <EChart :option="packsOption" height="300px" name="商品分析-套餐" />
+        </div>
+        <div class="card chart-card">
+          <div class="card-title"><Icon name="file" />杂志销量 TOP 10<button class="btn-more" @click="openRankDrawer('magazine')">查看更多 <Icon name="chevron" :size="13" /></button></div>
+          <EChart :option="magazinesOption" height="300px" name="商品分析-杂志" />
+        </div>
+        <div class="card chart-card">
+          <div class="card-title"><Icon name="chart" />出版社排行 TOP 10<button class="btn-more" @click="openRankDrawer('publisher')">查看更多 <Icon name="chevron" :size="13" /></button></div>
+          <EChart :option="publishersOption" height="300px" name="商品分析-出版社" />
+        </div>
+        <div class="card chart-card">
+          <div class="card-title"><Icon name="receipt" />退款商品 TOP 10<button class="btn-more" @click="openRankDrawer('refund')">查看更多 <Icon name="chevron" :size="13" /></button></div>
+          <EChart :option="refundOption" height="300px" name="商品分析-退款商品" />
+        </div>
+      </div>
+
+      <div class="card chart-card">
+        <div class="card-title"><Icon name="chart" />年级分布（订单数）</div>
+        <EChart :option="gradeOption" height="280px" name="商品分析-年级" />
+      </div>
+    </template>
+
+    <DataDrawer
+      :open="drawer.open"
+      :title="drawerMeta.title"
+      :columns="drawerMeta.cols"
+      :rows="drawer.rows"
+      :total="drawer.total"
+      :page="drawer.page"
+      :page-size="drawer.pageSize"
+      :loading="drawer.loading"
+      search-placeholder="搜索名称或出版社"
+      @close="drawer.open = false"
+      @update:page="p => { drawer.page = p; loadRankDrawer() }"
+      @update:page-size="s => { drawer.pageSize = s; drawer.page = 1; loadRankDrawer() }"
+      @search="kw => { drawer.q = kw; drawer.page = 1; loadRankDrawer() }"
+    />
+  </div>
+</template>

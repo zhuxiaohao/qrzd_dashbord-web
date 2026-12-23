@@ -1,0 +1,32 @@
+# 构建上下文排除项（不进入 docker build 上下文，减少上传体积）
+.git
+.gitignore
+.workbuddy
+.env
+.env.*
+*.log
+*.tgz
+
+# 前端依赖与本地构建产物（镜像内重新构建）
+frontend/node_modules
+frontend/dist
+frontend/dev-dist
+
+# 后端运行时数据（通过 volume 持久化，不进镜像）
+data
+backend/__pycache__
+backend/**/__pycache__
+backend/*.pyc
+backend/*.log
+backend/output
+backend/报税报表
+backend/reports
+
+# 部署脚本与文档（不需要进镜像）
+deploy
+scripts
+.deploy.json
+Dockerfile
+docker-compose.yml
+DEPLOY.md
+*.md

@@ -1,0 +1,3127 @@
+# -*- coding: utf-8 -*-
+"""
+运营数据统计服务（方案 C：混合）
+
+- 历史数据查统计宽表（qrzd_stats_daily / merchant_daily / hourly / pack_daily / region_daily）
+- 今日数据实时查询 qrzd_trade（走联合索引，限定当天范围）
+- 进程内 TTL 缓存（今日 30s / 历史 5~10min / MAU、用户去重 10min）
+- 统一口径：status = 0 AND trade_status IN (2,3,4,5,9,14)
+"""
+import copy
+import re
+import threading
+import time
+from collections import OrderedDict
+from datetime import date, timedelta, datetime
+from decimal import Decimal
+
+import core_service
+
+DB_CONFIG = core_service.DB_CONFIG
+
+# 有效交易状态（与 core_service / sql 保持一致）
+STATUS_SQL = "(2,3,4,5,9,14)"
+
+# 缓存 TTL（秒）与容量上限
+TTL_TODAY = 30       # 今日实时指标
+TTL_HISTORY = 600    # 历史宽表
+TTL_HEAVY = 600      # 需要去重的重查询（用户/留存等）
+TTL_SCREEN = 60      # 大屏
+CACHE_MAX_SIZE = 256
+
+_cache_lock = threading.Lock()
+_cache_store = OrderedDict()
+_inflight_locks = {}
+
+
+def clear_cache():
+    """清空进程内缓存（定时刷新完成后调用）。"""
+    with _cache_lock:
+        _cache_store.clear()
+
+
+def _cache(key, ttl, fn):
+    """Single-Flight + 有界 LRU + TTL 缓存，返回深拷贝防止调用方污染。"""
+    now = time.time()
+    with _cache_lock:
+        item = _cache_store.get(key)
+        if item is not None and item[0] > now:
+            _cache_store.move_to_end(key)
+            return copy.deepcopy(item[1])
+        key_lock = _inflight_locks.get(key)
+        if key_lock is None:
+            key_lock = threading.Lock()
+            _inflight_locks[key] = key_lock
+
+    with key_lock:
+        now = time.time()
+        with _cache_lock:
+            item = _cache_store.get(key)
+            if item is not None and item[0] > now:
+                _cache_store.move_to_end(key)
+                return copy.deepcopy(item[1])
+        try:
+            val = fn()
+            with _cache_lock:
+                _cache_store[key] = (time.time() + ttl, copy.deepcopy(val))
+                _cache_store.move_to_end(key)
+                while len(_cache_store) > CACHE_MAX_SIZE:
+                    _cache_store.popitem(last=False)
+            return copy.deepcopy(val)
+        finally:
+            with _cache_lock:
+                if _inflight_locks.get(key) is key_lock and not key_lock.locked():
+                    _inflight_locks.pop(key, None)
+
+
+def _conn():
+    return core_service.get_db_connection(DB_CONFIG)
+
+
+def _query(sql, args=None):
+    conn = _conn()
+    try:
+        cur = conn.cursor()
+        if args is None:
+            cur.execute(sql)
+        else:
+            cur.execute(sql, args)
+        return cur.fetchall()
+    finally:
+        conn.close()
+
+
+def _one(sql, args=None):
+    rows = _query(sql, args)
+    return rows[0] if rows else {}
+
+
+def _num(v, default=0):
+    if v is None:
+        return default
+    if isinstance(v, Decimal):
+        if v == v.to_integral_value():
+            return int(v)
+        return float(v)
+    return v
+
+
+# ==============================================================================
+# 预聚合表（P2/P3/P4）：读优先，表缺失/为空/过期时自动回退实时查询
+#   qrzd_user_month        月度活跃用户(MAU)      ← 16_preg_aggregate.sql / 17,18 刷新
+#   qrzd_stats_retention_weekly 周留存物化         ← 16 / 17 刷新
+#   qrzd_stats_rfm_snapshot RFM 每日快照           ← 每日 02:00 scheduler 写入
+# ==============================================================================
+PREG_USER_MONTH = "qrzd_stats_user_month"
+PREG_RETENTION = "qrzd_stats_retention_weekly"
+PREG_RFM = "qrzd_stats_rfm_snapshot"
+RFM_DEFAULT_DAYS = 365
+RFM_SNAPSHOT_MAX_AGE_DAYS = 7
+
+
+def _active_users_by_month():
+    """月度活跃用户映射 {YYYY-MM: users}：历史月读预聚合表，当月实时（约 0.1s，保证当日准确）。
+
+    预聚合表缺失/为空时回退全量实时统计（原实现）。
+    """
+    def compute():
+        cur_month = date.today().strftime("%Y-%m")
+        try:
+            rows = _query(f"SELECT period_month, active_users FROM {PREG_USER_MONTH}")
+        except Exception:
+            rows = []
+        months = {r["period_month"]: _num(r["active_users"]) for r in rows}
+        if not months:
+            try:
+                rows = _query(f"""
+                    SELECT DATE_FORMAT(created_at, '%Y-%m') AS label, COUNT(DISTINCT uid) AS users
+                    FROM qrzd_trade
+                    WHERE status = 0 AND trade_status IN {STATUS_SQL}
+                    GROUP BY DATE_FORMAT(created_at, '%Y-%m')
+                    ORDER BY label
+                """)
+                months = {r["label"]: _num(r["users"]) for r in rows}
+            except Exception:
+                months = {}
+        months[cur_month] = _month_users_live()
+        return months
+
+    return _cache("mau_map", TTL_HEAVY, compute)
+
+
+def _month_users_live():
+    """本月至今去重活跃用户（走联合索引，单条 ~0.1s）。"""
+    return _cache("month_users", TTL_HEAVY, lambda: _num(_one(f"""
+        SELECT COUNT(DISTINCT uid) AS c
+        FROM qrzd_trade
+        WHERE status = 0 AND trade_status IN {STATUS_SQL}
+          AND created_at >= DATE_FORMAT(CURDATE(), '%Y-%m-01')
+          AND created_at <  DATE_ADD(CURDATE(), INTERVAL 1 DAY)
+    """).get("c")))
+
+
+# ==============================================================================
+# 今日实时（不走宽表）
+# ==============================================================================
+def _today_raw():
+    return _cache("today_raw", TTL_TODAY, _today_raw_uncached)
+
+
+def _today_raw_uncached():
+    r = _one(f"""
+        SELECT
+            COUNT(*)                                                AS orders,
+            COALESCE(SUM(receipt), 0)                               AS gmv,
+            COUNT(DISTINCT uid)                                     AS active_users,
+            SUM(CASE WHEN refund_fee > 0 THEN 1 ELSE 0 END)         AS refund_orders,
+            COALESCE(SUM(refund_fee), 0)                            AS refund_amount
+        FROM qrzd_trade
+        WHERE status = 0
+          AND trade_status IN {STATUS_SQL}
+          AND created_at >= CURDATE()
+          AND created_at <  DATE_ADD(CURDATE(), INTERVAL 1 DAY)
+    """)
+    return {
+        "orders": _num(r.get("orders")),
+        "gmv": _num(r.get("gmv")),
+        "active_users": _num(r.get("active_users")),
+        "refund_orders": _num(r.get("refund_orders")),
+        "refund_amount": _num(r.get("refund_amount")),
+    }
+
+
+# ==============================================================================
+# 一、运营概览
+# ==============================================================================
+def get_overview():
+    """核心运营指标：今日 / 本月 / 累计 + 活跃用户 + 商户数 + 退款"""
+    today = _today_raw()
+
+    def hist():
+        daily = _one("""
+            SELECT COALESCE(SUM(orders), 0)        AS orders,
+                   COALESCE(SUM(gmv), 0)           AS gmv,
+                   COALESCE(SUM(refund_orders), 0) AS refund_orders,
+                   COALESCE(SUM(refund_amount), 0) AS refund_amount
+            FROM qrzd_stats_daily
+            WHERE channel = 0 AND stat_date < CURDATE()
+        """)
+        month = _one("""
+            SELECT COALESCE(SUM(orders), 0) AS orders,
+                   COALESCE(SUM(gmv), 0)    AS gmv
+            FROM qrzd_stats_daily
+            WHERE channel = 0
+              AND stat_date >= DATE_FORMAT(CURDATE(), '%Y-%m-01')
+              AND stat_date <  CURDATE()
+        """)
+        users = _one("SELECT COUNT(*) AS c FROM qrzd_stats_user_first_order")
+        # 商户数按渠道分别统计（同一商户名称可能在农行、连连各有一条，不能按名称去重）
+        abc_cnt = _one(
+            "SELECT COUNT(DISTINCT sub_mer_id) AS c FROM qrzd_merchant_info "
+            "WHERE status = 0 AND is_passed = 1 AND sub_mer_id IS NOT NULL AND sub_mer_id != ''"
+        )
+        ll_cnt = _one(
+            "SELECT COUNT(DISTINCT merchant_no) AS c FROM qrzd_with_draw_llpay "
+            "WHERE status = 0 AND draw_status = 3 AND merchant_no IS NOT NULL AND merchant_no != ''"
+        )
+        abc_n = _num(abc_cnt.get("c"))
+        ll_n = _num(ll_cnt.get("c"))
+        return {
+            "orders": _num(daily.get("orders")),
+            "gmv": _num(daily.get("gmv")),
+            "refund_orders": _num(daily.get("refund_orders")),
+            "refund_amount": _num(daily.get("refund_amount")),
+            "month_orders": _num(month.get("orders")),
+            "month_gmv": _num(month.get("gmv")),
+            "users": _num(users.get("c")),
+            "merchants": abc_n + ll_n,
+            "merchants_abc": abc_n,
+            "merchants_llpay": ll_n,
+        }
+
+    h = _cache("overview_hist", TTL_HISTORY, hist)
+    month_users = _month_users_live()
+
+    return {
+        "today": {
+            "orders": today["orders"],
+            "gmv": today["gmv"],
+            "active_users": today["active_users"],
+        },
+        "month": {
+            "orders": h["month_orders"] + today["orders"],
+            "gmv": round(h["month_gmv"] + today["gmv"], 2),
+            "active_users": month_users,
+        },
+        "total": {
+            "orders": h["orders"] + today["orders"],
+            "gmv": round(h["gmv"] + today["gmv"], 2),
+            "users": h["users"],
+            "merchants": h["merchants"],
+            "merchants_abc": h.get("merchants_abc", 0),
+            "merchants_llpay": h.get("merchants_llpay", 0),
+        },
+        "refund": {
+            "orders": h["refund_orders"] + today["refund_orders"],
+            "amount": round(h["refund_amount"] + today["refund_amount"], 2),
+        },
+        "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    }
+
+
+# ==============================================================================
+# 二、订单趋势 / 渠道 / 商户排行 / 小时分布
+# ==============================================================================
+def get_trend(days=30, unit="day"):
+    days = max(1, min(int(days), 1095))
+    if unit == "month":
+        return _cache("trend_month", TTL_HEAVY, _trend_month)
+    return _trend_day(days)
+
+
+def _trend_day(days):
+    days = max(1, min(int(days), 1095))
+    hist_days = max(0, days - 1)
+
+    def hist():
+        if hist_days == 0:
+            return []
+        rows = _query("""
+            SELECT stat_date AS label, orders, active_users AS users, gmv
+            FROM qrzd_stats_daily
+            WHERE channel = 0
+              AND stat_date >= DATE_SUB(CURDATE(), INTERVAL %s DAY)
+              AND stat_date <  CURDATE()
+            ORDER BY stat_date
+        """, (hist_days,))
+        return [{
+            "label": r["label"].strftime("%Y-%m-%d") if hasattr(r["label"], "strftime") else str(r["label"]),
+            "orders": _num(r["orders"]),
+            "users": _num(r["users"]),
+            "gmv": _num(r["gmv"]),
+        } for r in rows]
+
+    out = list(_cache(f"trend_day:{days}", TTL_HISTORY, hist))
+    t = _today_raw()
+    today_label = date.today().strftime("%Y-%m-%d")
+    today_row = {
+        "label": today_label,
+        "orders": t["orders"],
+        "users": t["active_users"],
+        "gmv": t["gmv"],
+    }
+    if out and out[-1]["label"] == today_label:
+        out[-1] = today_row
+    else:
+        out.append(today_row)
+    return out
+
+
+def _trend_daily_rows(start, hist_end):
+    rows = _query("""
+        SELECT stat_date AS label, orders, active_users AS users, gmv
+        FROM qrzd_stats_daily
+        WHERE channel = 0 AND stat_date BETWEEN %s AND %s
+        ORDER BY stat_date
+    """, (start, hist_end))
+    return [{
+        "label": r["label"].strftime("%Y-%m-%d") if hasattr(r["label"], "strftime") else str(r["label"]),
+        "orders": _num(r["orders"]),
+        "users": _num(r["users"]),
+        "gmv": _num(r["gmv"]),
+    } for r in rows]
+
+
+def _trend_range(start, end):
+    today = date.today()
+    hist_end = min(end, today - timedelta(days=1))
+    if hist_end >= start:
+        out = list(_cache(f"trend_range:{start}:{hist_end}", TTL_HISTORY,
+                          lambda: _trend_daily_rows(start, hist_end)))
+    else:
+        out = []
+    if start <= today <= end:
+        t = _today_raw()
+        today_label = today.strftime("%Y-%m-%d")
+        today_row = {
+            "label": today_label,
+            "orders": t["orders"],
+            "users": t["active_users"],
+            "gmv": t["gmv"],
+        }
+        if out and out[-1]["label"] == today_label:
+            out[-1] = today_row
+        else:
+            out.append(today_row)
+    return out
+
+
+def _trend_month():
+    hist_orders = _query("""
+        SELECT DATE_FORMAT(stat_date, '%Y-%m') AS label, SUM(orders) orders, SUM(gmv) gmv
+        FROM qrzd_stats_daily
+        WHERE channel = 0
+        GROUP BY DATE_FORMAT(stat_date, '%Y-%m')
+        ORDER BY label
+    """)
+    umap = _active_users_by_month()
+    out = []
+    for r in hist_orders:
+        out.append({
+            "label": r["label"],
+            "orders": _num(r["orders"]),
+            "gmv": _num(r["gmv"]),
+            "users": umap.get(r["label"], 0),
+        })
+    return out
+
+
+def get_channel_distribution():
+    hist = _cache("channels_hist", TTL_HISTORY, lambda: _query("""
+        SELECT channel, SUM(orders) AS orders, SUM(gmv) AS gmv
+        FROM qrzd_stats_daily
+        WHERE channel IN (1, 2) AND stat_date < CURDATE()
+        GROUP BY channel
+    """))
+    t = _cache("today_channel", TTL_TODAY, lambda: _query(f"""
+        SELECT payment_channel AS channel, COUNT(*) AS orders, COALESCE(SUM(receipt), 0) AS gmv
+        FROM qrzd_trade
+        WHERE status = 0 AND trade_status IN {STATUS_SQL}
+          AND created_at >= CURDATE()
+          AND created_at <  DATE_ADD(CURDATE(), INTERVAL 1 DAY)
+        GROUP BY payment_channel
+    """))
+    acc = {}
+    for r in hist:
+        acc[r["channel"]] = {"orders": _num(r["orders"]), "gmv": _num(r["gmv"])}
+    for r in t:
+        c = r["channel"]
+        if c not in acc:
+            acc[c] = {"orders": 0, "gmv": 0}
+        acc[c]["orders"] += _num(r["orders"])
+        acc[c]["gmv"] += _num(r["gmv"])
+    names = {1: "农行支付", 2: "连连支付"}
+    out = [{
+        "channel": c,
+        "name": names.get(c, f"渠道{c}"),
+        "orders": v["orders"],
+        "gmv": round(v["gmv"], 2),
+    } for c, v in acc.items()]
+    out.sort(key=lambda x: x["orders"], reverse=True)
+    return out
+
+
+# 渠道名称（与 qrzd_stats_daily.channel / 导出模块保持一致）
+CHANNEL_NAMES = {"abc": "农行", "llpay": "连连"}
+
+
+def _merchant_channel_map():
+    """商户号 -> 渠道（abc / llpay）映射。
+    同一商户名称可能同时存在于农行与连连，只按名称无法区分，必须用商户号判定渠道。
+    """
+    def build():
+        mapping = {}
+        try:
+            for row in core_service.get_abc_merchants() or []:
+                mid = row.get("merchant_id")
+                if mid:
+                    mapping[str(mid)] = "abc"
+        except Exception:
+            pass
+        try:
+            for row in core_service.get_llpay_merchants() or []:
+                mid = row.get("merchant_id")
+                if mid and str(mid) not in mapping:
+                    mapping[str(mid)] = "llpay"
+        except Exception:
+            pass
+        return mapping
+
+    return _cache("merchant_channel_map", TTL_HEAVY, build)
+
+
+def merchant_channel(merchant_no):
+    return _merchant_channel_map().get(str(merchant_no or ""), "")
+
+
+def merchant_display_name(name, merchant_no):
+    """商户展示名：名称（渠道），无渠道信息时退回名称或商户号。"""
+    base = name or merchant_no
+    ch = merchant_channel(merchant_no)
+    if ch:
+        return f"{base}（{CHANNEL_NAMES.get(ch, ch)}）"
+    return base
+
+
+def get_top_merchants(limit=10):
+    limit = max(1, min(int(limit), 50))
+
+    def compute():
+        rows = _query("""
+            SELECT merchant_no,
+                   COALESCE(MAX(merchant_name), merchant_no) AS merchant_name,
+                   SUM(orders) AS orders,
+                   SUM(gmv) AS gmv
+            FROM qrzd_stats_merchant_daily
+            GROUP BY merchant_no
+            ORDER BY gmv DESC
+            LIMIT %s
+        """, (limit,))
+        out = []
+        for r in rows:
+            ch = merchant_channel(r["merchant_no"])
+            raw_name = r["merchant_name"] or r["merchant_no"]
+            out.append({
+                "merchant_no": r["merchant_no"],
+                "name": raw_name,
+                "channel": ch,
+                "channel_label": CHANNEL_NAMES.get(ch, ""),
+                "display_name": merchant_display_name(raw_name, r["merchant_no"]),
+                "orders": _num(r["orders"]),
+                "gmv": _num(r["gmv"]),
+            })
+        return out
+
+    return _cache(f"top_merchants:{limit}", TTL_HISTORY, compute)
+
+
+def get_hourly_distribution():
+    def compute():
+        rows = _query(f"""
+            SELECT HOUR(created_at) AS hour, COUNT(*) AS orders, COUNT(DISTINCT uid) AS users
+            FROM qrzd_trade
+            WHERE status = 0 AND trade_status IN {STATUS_SQL}
+              AND created_at >= CURDATE()
+              AND created_at <  DATE_ADD(CURDATE(), INTERVAL 1 DAY)
+            GROUP BY HOUR(created_at)
+        """)
+        data = {int(r["hour"]): (_num(r["orders"]), _num(r["users"])) for r in rows}
+        return [{"hour": h, "orders": data.get(h, (0, 0))[0], "users": data.get(h, (0, 0))[1]} for h in range(24)]
+
+    return _cache("hourly_today", TTL_TODAY, compute)
+
+
+# ==============================================================================
+# 三、公共区间汇总工具
+# ==============================================================================
+def _range_from_days(days):
+    days = max(1, min(int(days), 1095))
+    end = date.today()
+    start = end - timedelta(days=days - 1)
+    return start, end
+
+
+def _resolve_range(days, start=None, end=None):
+    """优先使用显式 start/end（YYYY-MM-DD），否则按 days 取近 N 天（含今日）。"""
+    if start and end:
+        try:
+            s = date.fromisoformat(str(start)[:10])
+            e = date.fromisoformat(str(end)[:10])
+            if s > e:
+                s, e = e, s
+            # 限制最大跨度 1095 天（3 年）
+            if (e - s).days > 1095:
+                s = e - timedelta(days=1095)
+            return s, e
+        except Exception:
+            pass
+    return _range_from_days(days)
+
+
+def _wide_sum(start, end):
+    """宽表 channel=0 区间汇总（用于历史日期）"""
+    r = _one("""
+        SELECT COALESCE(SUM(orders), 0)        AS orders,
+               COALESCE(SUM(gmv), 0)           AS gmv,
+               COALESCE(SUM(refund_orders), 0) AS refund_orders,
+               COALESCE(SUM(refund_amount), 0) AS refund_amount
+        FROM qrzd_stats_daily
+        WHERE channel = 0 AND stat_date BETWEEN %s AND %s
+    """, (start, end))
+    return {k: _num(r.get(k)) for k in ("orders", "gmv", "refund_orders", "refund_amount")}
+
+
+def _range_users(start, end):
+    def compute():
+        r = _one(f"""
+            SELECT COUNT(DISTINCT uid) AS c
+            FROM qrzd_trade
+            WHERE status = 0 AND trade_status IN {STATUS_SQL}
+              AND created_at >= %s
+              AND created_at <  %s
+        """, (start.strftime("%Y-%m-%d"), (end + timedelta(days=1)).strftime("%Y-%m-%d")))
+        return _num(r.get("c"))
+
+    return _cache(f"range_users:{start}:{end}", TTL_HEAVY, compute)
+
+
+def _summary(start, end):
+    today = date.today()
+    hist_end = min(end, today - timedelta(days=1))
+    if hist_end >= start:
+        hist = _wide_sum(start, hist_end)
+    else:
+        hist = {"orders": 0, "gmv": 0, "refund_orders": 0, "refund_amount": 0}
+    tp = {"orders": 0, "gmv": 0, "refund_orders": 0, "refund_amount": 0}
+    if start <= today <= end:
+        t = _today_raw()
+        tp = {k: t[k] for k in ("orders", "gmv", "refund_orders", "refund_amount")}
+    orders = hist["orders"] + tp["orders"]
+    gmv = round(hist["gmv"] + tp["gmv"], 2)
+    ro = hist["refund_orders"] + tp["refund_orders"]
+    ra = round(hist["refund_amount"] + tp["refund_amount"], 2)
+    users = _range_users(start, end)
+    return {
+        "orders": orders,
+        "gmv": gmv,
+        "users": users,
+        "refund_orders": ro,
+        "refund_amount": ra,
+        "refund_rate": round(ro / orders * 100, 2) if orders else 0,
+        "orders_per_user": round(orders / users, 2) if users else 0,
+        "avg_order_value": round(gmv / orders, 2) if orders else 0,
+    }
+
+
+def _growth(cur, prev, key):
+    c = cur.get(key) or 0
+    p = prev.get(key) or 0
+    if not p:
+        return None
+    return round((c - p) / p * 100, 1)
+
+
+# ==============================================================================
+# 四、经营分析
+# ==============================================================================
+def _monthly_heatmap():
+    rows = _query("""
+        SELECT YEAR(stat_date) AS y, MONTH(stat_date) AS m,
+               SUM(orders) AS orders, SUM(gmv) AS gmv
+        FROM qrzd_stats_daily
+        WHERE channel = 0
+        GROUP BY YEAR(stat_date), MONTH(stat_date)
+        ORDER BY y, m
+    """)
+    return [{"y": int(r["y"]), "m": int(r["m"]), "orders": _num(r["orders"]), "gmv": _num(r["gmv"])} for r in rows]
+
+
+def _quarterly():
+    rows = _query("""
+        SELECT YEAR(stat_date) AS y, QUARTER(stat_date) AS q,
+               SUM(orders) AS orders, SUM(gmv) AS gmv
+        FROM qrzd_stats_daily
+        WHERE channel = 0
+        GROUP BY YEAR(stat_date), QUARTER(stat_date)
+        ORDER BY y, q
+    """)
+    return [{"y": int(r["y"]), "q": int(r["q"]), "orders": _num(r["orders"]), "gmv": _num(r["gmv"])} for r in rows]
+
+
+def _semester():
+    rows = _query("""
+        SELECT
+            CASE
+                WHEN MONTH(stat_date) BETWEEN 2 AND 7 THEN CONCAT(YEAR(stat_date), ' 春季')
+                WHEN MONTH(stat_date) = 1             THEN CONCAT(YEAR(stat_date) - 1, ' 秋季')
+                ELSE CONCAT(YEAR(stat_date), ' 秋季')
+            END AS semester,
+            SUM(orders) AS orders,
+            SUM(gmv) AS gmv
+        FROM qrzd_stats_daily
+        WHERE channel = 0
+        GROUP BY semester
+        ORDER BY semester
+    """)
+    return [{"semester": r["semester"], "orders": _num(r["orders"]), "gmv": _num(r["gmv"])} for r in rows]
+
+
+def _weekday():
+    rows = _query("""
+        SELECT DAYOFWEEK(stat_date) AS dow, SUM(orders) AS orders, SUM(gmv) AS gmv
+        FROM qrzd_stats_daily
+        WHERE channel = 0
+        GROUP BY DAYOFWEEK(stat_date)
+    """)
+    names = {1: "周日", 2: "周一", 3: "周二", 4: "周三", 5: "周四", 6: "周五", 7: "周六"}
+    data = {int(r["dow"]): r for r in rows}
+    out = []
+    for dow in (2, 3, 4, 5, 6, 7, 1):
+        r = data.get(dow, {})
+        out.append({
+            "weekday": dow,
+            "label": names[dow],
+            "orders": _num(r.get("orders")),
+            "gmv": _num(r.get("gmv")),
+        })
+    return out
+
+
+def _hourly_business(days=90):
+    days = max(1, min(int(days), 90))
+    rows = _query("""
+        SELECT HOUR(stat_hour) AS h, COALESCE(SUM(orders), 0) AS orders
+        FROM qrzd_stats_hourly
+        WHERE stat_hour >= DATE_SUB(CURDATE(), INTERVAL %s DAY)
+        GROUP BY HOUR(stat_hour)
+        ORDER BY h
+    """, (days,))
+    data = {int(r["h"]): _num(r["orders"]) for r in rows}
+    return [{"hour": h, "orders": data.get(h, 0)} for h in range(24)]
+
+
+def get_business_analytics(days=180, start=None, end=None):
+    days = max(1, min(int(days), 1095))
+    start, end = _resolve_range(days, start, end)
+    span = (end - start).days + 1
+    prev_start = start - timedelta(days=span)
+    prev_end = start - timedelta(days=1)
+
+    cur = _summary(start, end)
+    prev = _summary(prev_start, prev_end)
+    compare = {k: _growth(cur, prev, k) for k in
+               ("orders", "gmv", "users", "avg_order_value", "orders_per_user", "refund_rate")}
+
+    return {
+        "period": {"days": span, "start": start.isoformat(), "end": end.isoformat()},
+        "summary": cur,
+        "prev_summary": prev,
+        "compare": compare,
+        "trend_daily": _trend_range(start, end),
+        "monthly_heatmap": _cache("monthly_heatmap", TTL_HISTORY, _monthly_heatmap),
+        "quarterly": _cache("quarterly", TTL_HISTORY, _quarterly),
+        "semester": _cache("semester", TTL_HISTORY, _semester),
+        "weekday": _cache("weekday", TTL_HISTORY, _weekday),
+        "hourly": _cache("hourly_business", TTL_HISTORY, lambda: _hourly_business(90)),
+        "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    }
+
+
+# ==============================================================================
+# 四-2、年度对比（历年订单/GMV + 同比 + 月度环比）
+#   数据口径：qrzd_stats_daily channel=0（全渠道，2023-03 起回填），今日用实时值补当前月
+# ==============================================================================
+def _annual_month_map():
+    """按月（年,月）聚合历史宽表订单/GMV/退款（不含今日，今日由调用方并入）。"""
+    rows = _query("""
+        SELECT YEAR(stat_date) AS y, MONTH(stat_date) AS m,
+               COALESCE(SUM(orders), 0)         AS orders,
+               COALESCE(SUM(gmv), 0)            AS gmv,
+               COALESCE(SUM(refund_orders), 0)  AS refund_orders,
+               COALESCE(SUM(refund_amount), 0)  AS refund_amount
+        FROM qrzd_stats_daily
+        WHERE channel = 0 AND stat_date < CURDATE()
+        GROUP BY YEAR(stat_date), MONTH(stat_date)
+        ORDER BY y, m
+    """)
+    out = {}
+    for r in rows:
+        out[(int(r["y"]), int(r["m"]))] = {
+            "orders": int(_num(r.get("orders"))),
+            "gmv": round(float(_num(r.get("gmv"))), 2),
+            "refund_orders": int(_num(r.get("refund_orders"))),
+            "refund_amount": round(float(_num(r.get("refund_amount"))), 2),
+        }
+    return out
+
+
+def _pct_change(cur, prev):
+    """增长率（%）：上期为 0/缺失时返回 None，避免除零与无穷。"""
+    if not prev:
+        return None
+    return round((cur - prev) / prev * 100, 1)
+
+
+def _avg_order_value(gmv, orders):
+    return round(gmv / orders, 2) if orders else 0
+
+
+def get_annual_analytics():
+    """历年对比：每年订单/GMV/客单价/退款率 + 同比（当年为同期、往年比全年）
+    + 各年逐月 GMV/订单 + 当月环比/同比。"""
+    today = date.today()
+    ty, tm, td = today.year, today.month, today.day
+
+    month_map = _cache("annual_month_map", TTL_HISTORY, _annual_month_map)
+
+    # 今日实时并入当前月（宽表今日行由 30 分钟补刷，不用以避免与实时口径重复）
+    t = _today_raw()
+    cur_month = month_map.setdefault((ty, tm), {"orders": 0, "gmv": 0.0, "refund_orders": 0, "refund_amount": 0.0})
+    cur_month["orders"] += int(t["orders"])
+    cur_month["gmv"] = round(cur_month["gmv"] + float(t["gmv"]), 2)
+    cur_month["refund_orders"] += int(t["refund_orders"])
+    cur_month["refund_amount"] = round(cur_month["refund_amount"] + float(t["refund_amount"]), 2)
+
+    years = sorted({y for (y, _m) in month_map})
+
+    # 各年起步月份（用于识别回填不完整的年份，如 2023 从 3 月开始）
+    const_start = {}
+    for y in years:
+        ms = [m for (yy, m) in month_map if yy == y]
+        const_start[y] = min(ms) if ms else 1
+
+    # 年度合计
+    totals = {}
+    for y in years:
+        agg = {"orders": 0, "gmv": 0.0, "refund_orders": 0, "refund_amount": 0.0}
+        for m in range(1, 13):
+            v = month_map.get((y, m))
+            if v:
+                agg["orders"] += v["orders"]
+                agg["gmv"] += v["gmv"]
+                agg["refund_orders"] += v["refund_orders"]
+                agg["refund_amount"] += v["refund_amount"]
+        agg["gmv"] = round(agg["gmv"], 2)
+        agg["avg_order_value"] = _avg_order_value(agg["gmv"], agg["orders"])
+        agg["refund_rate"] = round(agg["refund_orders"] / agg["orders"] * 100, 2) if agg["orders"] else 0
+        totals[y] = agg
+
+    year_rows = []
+    for i, y in enumerate(years):
+        agg = totals[y]
+        is_cur = (y == ty)
+        sm = const_start.get(y, 1)
+        period_start = date(y, sm, 1)
+        period_end = today if is_cur else date(y, 12, 31)
+
+        # 同比基数：当年 = 上年同期（1-1 ~ 同月同日）；往年 = 上年全年
+        base = None
+        base_label = "无上年数据"
+        if is_cur:
+            prev_y = y - 1
+            try:
+                base_end = date(prev_y, tm, td)
+            except ValueError:  # 2-29 -> 2-28
+                base_end = date(prev_y, 2, 28)
+            if prev_y in totals:
+                b = _wide_sum(date(prev_y, 1, 1), base_end)
+                base = {
+                    "orders": int(b["orders"]),
+                    "gmv": round(float(b["gmv"]), 2),
+                }
+                base["avg_order_value"] = _avg_order_value(base["gmv"], base["orders"])
+                base_label = f"vs {prev_y}年同期（至{base_end.strftime('%m-%d')}）"
+        else:
+            prev_y = y - 1
+            if prev_y in totals:
+                b = totals[prev_y]
+                base = {
+                    "orders": b["orders"],
+                    "gmv": b["gmv"],
+                    "avg_order_value": b["avg_order_value"],
+                }
+                b_sm = const_start.get(prev_y, 1)
+                suffix = "全年" if b_sm == 1 else f"全年（数据自{b_sm}月起）"
+                base_label = f"vs {prev_y}年{suffix}"
+
+        if base:
+            yoy = {
+                "orders": _pct_change(agg["orders"], base["orders"]),
+                "gmv": _pct_change(agg["gmv"], base["gmv"]),
+                "avg_order_value": _pct_change(agg["avg_order_value"], base["avg_order_value"]),
+            }
+        else:
+            yoy = {"orders": None, "gmv": None, "avg_order_value": None}
+
+        note = ""
+        if is_cur:
+            note = f"截至 {today.strftime('%m-%d')}，同比按上年同期"
+        if sm > 1:
+            note = (note + "；" if note else "") + f"数据自 {sm} 月起（回填不完整）"
+        if i == 0 and base is None:
+            note = (note + "；" if note else "") + "无上年可比数据"
+
+        year_rows.append({
+            "year": y,
+            "orders": agg["orders"],
+            "gmv": agg["gmv"],
+            "avg_order_value": agg["avg_order_value"],
+            "refund_rate": agg["refund_rate"],
+            "complete": not is_cur,
+            "period": f"{period_start.isoformat()} ~ {period_end.isoformat()}",
+            "yoy": yoy,
+            "yoy_base": base,
+            "yoy_label": base_label,
+            "note": note,
+        })
+
+    # 月度序列（1-12月；回填之前或未来月份为 null，方便前端画断线）
+    first_year = years[0] if years else ty
+    first_start = const_start.get(first_year, 1)
+
+    def _month_has_data(y, m):
+        if y < first_year or y > ty:
+            return False
+        if y == first_year and m < first_start:
+            return False
+        if y == ty and m > tm:
+            return False
+        return True
+
+    monthly = []
+    for y in years:
+        ms = []
+        for m in range(1, 13):
+            if not _month_has_data(y, m):
+                ms.append({
+                    "m": m, "orders": None, "gmv": None,
+                    "orders_yoy": None, "gmv_yoy": None,
+                    "orders_mom": None, "gmv_mom": None,
+                })
+                continue
+            v = month_map.get((y, m)) or {"orders": 0, "gmv": 0.0}
+            if _month_has_data(y - 1, m):
+                base_m = month_map.get((y - 1, m)) or {"orders": 0, "gmv": 0.0}
+                yoy_o = _pct_change(v["orders"], base_m["orders"])
+                yoy_g = _pct_change(v["gmv"], base_m["gmv"])
+            else:
+                yoy_o = yoy_g = None
+            pm_y, pm_m = (y, m - 1) if m > 1 else (y - 1, 12)
+            if _month_has_data(pm_y, pm_m):
+                prev_m = month_map.get((pm_y, pm_m)) or {"orders": 0, "gmv": 0.0}
+                mom_o = _pct_change(v["orders"], prev_m["orders"])
+                mom_g = _pct_change(v["gmv"], prev_m["gmv"])
+            else:
+                mom_o = mom_g = None
+            ms.append({
+                "m": m,
+                "orders": v["orders"],
+                "gmv": round(float(v["gmv"]), 2),
+                "orders_yoy": yoy_o,
+                "gmv_yoy": yoy_g,
+                "orders_mom": mom_o,
+                "gmv_mom": mom_g,
+            })
+        monthly.append({"year": y, "months": ms})
+
+    cur_row = next((r for r in year_rows if r["year"] == ty), None)
+    latest = month_map.get((ty, tm)) or {"orders": 0, "gmv": 0.0}
+    prev_m_key = (ty, tm - 1) if tm > 1 else (ty - 1, 12)
+    prev_m = month_map.get(prev_m_key)
+    prev_y_m = month_map.get((ty - 1, tm))
+    latest_month = {
+        "year": ty,
+        "month": tm,
+        "orders": int(latest["orders"]),
+        "gmv": round(float(latest["gmv"]), 2),
+        "orders_mom": _pct_change(latest["orders"], prev_m["orders"]) if prev_m else None,
+        "gmv_mom": _pct_change(latest["gmv"], prev_m["gmv"]) if prev_m else None,
+        "orders_yoy": _pct_change(latest["orders"], prev_y_m["orders"]) if prev_y_m else None,
+        "gmv_yoy": _pct_change(latest["gmv"], prev_y_m["gmv"]) if prev_y_m else None,
+    }
+
+    return {
+        "as_of": today.isoformat(),
+        "data_start": f"{first_year}-{first_start:02d}",
+        "years": year_rows,
+        "monthly": monthly,
+        "ytd": {
+            "year": ty,
+            "orders": cur_row["orders"] if cur_row else 0,
+            "gmv": cur_row["gmv"] if cur_row else 0,
+            "avg_order_value": cur_row["avg_order_value"] if cur_row else 0,
+            "refund_rate": cur_row["refund_rate"] if cur_row else 0,
+            "yoy": cur_row["yoy"] if cur_row else {"orders": None, "gmv": None, "avg_order_value": None},
+            "yoy_label": cur_row["yoy_label"] if cur_row else "",
+        },
+        "latest_month": latest_month,
+        "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    }
+
+
+# ==============================================================================
+# 五、商品分析
+# ==============================================================================
+def _pack_ranking(start, end, limit=10):
+    rows = _query("""
+        SELECT item_pack_id,
+               COALESCE(MAX(title), CONCAT('套餐#', item_pack_id)) AS title,
+               SUM(orders) AS orders,
+               SUM(gmv) AS gmv
+        FROM qrzd_stats_pack_daily
+        WHERE stat_date BETWEEN %s AND %s
+        GROUP BY item_pack_id
+        ORDER BY orders DESC
+        LIMIT %s
+    """, (start, end, limit))
+    return [{
+        "item_pack_id": r["item_pack_id"],
+        "title": r["title"],
+        "orders": _num(r["orders"]),
+        "gmv": _num(r["gmv"]),
+    } for r in rows]
+
+
+ITEM_SALES_DAILY_TABLE = "qrzd_stats_item_sales_daily"
+
+
+def _item_sales_raw(start, end, name_filter=None):
+    """订单明细口径的商品销量原始数据：历史读宽表、当日实时读明细。
+
+    返回 [(stat_date, name, press, orders, quantity, gmv), ...]。
+    绝不可用 qrzd_item_pack_detail 按套餐展开——一个套餐含几十个商品会把订单/GMV 重复放大。
+    """
+    today = date.today()
+    raw = []
+    hist_end = min(end, today - timedelta(days=1))
+    where_name = ""
+    args_name = ()
+    if name_filter:
+        where_name = " AND (" + " OR ".join(["d.name LIKE %s"] * len(name_filter)) + ")"
+        args_name = tuple(name_filter)
+
+    if start <= hist_end:
+        hist_where = ""
+        hist_args = ()
+        if name_filter:
+            hist_where = " AND (" + " OR ".join(["name LIKE %s"] * len(name_filter)) + ")"
+            hist_args = tuple(name_filter)
+        raw.extend(_query(f"""
+            SELECT stat_date, name, press, orders, quantity, gmv
+            FROM {ITEM_SALES_DAILY_TABLE}
+            WHERE stat_date BETWEEN %s AND %s {hist_where}
+        """, (start, hist_end, *hist_args)))
+
+    if end >= today:
+        day_start = today.strftime("%Y-%m-%d 00:00:00")
+        day_end = (today + timedelta(days=1)).strftime("%Y-%m-%d 00:00:00")
+        raw.extend(_query(f"""
+            SELECT DATE(d.created_at) AS stat_date, d.name,
+                   (SELECT MAX(i.press) FROM qrzd_item i
+                    WHERE i.name = d.name AND i.press IS NOT NULL AND i.press <> '') AS press,
+                   COUNT(*) AS orders, SUM(d.quantity) AS quantity,
+                   SUM(d.fee * d.quantity) AS gmv
+            FROM qrzd_trade_detail d
+            WHERE d.status = 0
+              AND d.trade_status IN {STATUS_SQL}
+              AND d.created_at >= %s AND d.created_at < %s
+              {where_name}
+            GROUP BY DATE(d.created_at), d.name
+        """, (day_start, day_end, *args_name)))
+
+    return raw
+
+
+def _item_refund_raw(start, end):
+    """订单明细口径的退款商品原始数据：退款明细 JOIN 商品明细，按 fee × 退款数量计金额。"""
+    today = date.today()
+    s_dt = start.strftime("%Y-%m-%d 00:00:00")
+    e_dt = (end + timedelta(days=1)).strftime("%Y-%m-%d 00:00:00")
+    rows = _query(f"""
+        SELECT d.name,
+               COUNT(*) AS refund_orders,
+               SUM(COALESCE(d.fee, 0) * COALESCE(rd.trade_detail_refund_quantity, 0)) AS refund_amount
+        FROM qrzd_trade_refund_detail rd
+        JOIN qrzd_trade_detail d ON d.id = rd.tradedetailid
+        WHERE rd.status = 0
+          AND d.created_at >= %s AND d.created_at < %s
+        GROUP BY d.name
+        ORDER BY refund_amount DESC
+    """, (s_dt, e_dt))
+    return rows
+
+
+def get_product_analytics(days=90, limit=10, start=None, end=None):
+    days = max(1, min(int(days), 1095))
+    limit = max(1, min(int(limit), 50))
+    start, end = _resolve_range(days, start, end)
+    span = (end - start).days + 1
+    s_dt = start.strftime("%Y-%m-%d 00:00:00")
+    e_dt = (end + timedelta(days=1)).strftime("%Y-%m-%d 00:00:00")
+
+    # 商品维度统一走订单明细口径（qrzd_trade_detail），不可用套餐展开，
+    # 否则一个套餐含几十个商品会把订单/GMV 重复放大几十倍。
+    def _aggregate_by(key_fn):
+        acc = {}
+        for r in _item_sales_raw(start, end):
+            key = key_fn(r)
+            if key is None:
+                continue
+            slot = acc.setdefault(key, {"orders": 0.0, "quantity": 0.0, "gmv": 0.0})
+            slot["orders"] += float(_num(r["orders"]))
+            slot["quantity"] += float(_num(r["quantity"]))
+            slot["gmv"] += float(_num(r["gmv"]))
+        return acc
+
+    def magazines():
+        acc = _aggregate_by(lambda r: r["name"])
+        rows = sorted(acc.items(), key=lambda kv: -kv[1]["quantity"])[:limit]
+        return [{
+            "name": name,
+            "orders": round(v["orders"]), "quantity": round(v["quantity"]),
+            "gmv": round(v["gmv"], 2),
+        } for name, v in rows]
+
+    def publishers():
+        acc = _aggregate_by(lambda r: r["press"] if r["press"] else None)
+        rows = sorted(acc.items(), key=lambda kv: -kv[1]["quantity"])[:limit]
+        return [{
+            "press": press,
+            "orders": round(v["orders"]), "quantity": round(v["quantity"]),
+            "gmv": round(v["gmv"], 2),
+        } for press, v in rows]
+
+    def grades():
+        rows = _query(f"""
+            SELECT t.grade_name,
+                   COUNT(*) AS orders,
+                   COUNT(DISTINCT t.uid) AS users,
+                   COALESCE(SUM(t.receipt), 0) AS gmv
+            FROM qrzd_trade t
+            WHERE t.status = 0
+              AND t.trade_status IN {STATUS_SQL}
+              AND t.created_at >= %s
+              AND t.created_at <  %s
+              AND t.grade_name IS NOT NULL AND t.grade_name <> ''
+            GROUP BY t.grade_name
+            ORDER BY orders DESC
+        """, (s_dt, e_dt))
+        return [{
+            "grade_name": r["grade_name"], "orders": _num(r["orders"]),
+            "users": _num(r["users"]), "gmv": _num(r["gmv"])
+        } for r in rows]
+
+    def refund_top():
+        rows = _item_refund_raw(start, end)[:limit]
+        return [{
+            "name": r["name"],
+            "refund_orders": _num(r["refund_orders"]),
+            "refund_amount": round(float(_num(r["refund_amount"])), 2),
+        } for r in rows]
+
+    key = f"{start}:{end}:{limit}"
+    return {
+        "period": {"days": span, "start": start.isoformat(), "end": end.isoformat()},
+        "packs": _cache(f"packs:{key}", TTL_HISTORY, lambda: _pack_ranking(start, end, limit)),
+        "magazines": _cache(f"magazines:{key}", TTL_HEAVY, magazines),
+        "publishers": _cache(f"publishers:{key}", TTL_HEAVY, publishers),
+        "grades": _cache(f"grades:{key}", TTL_HEAVY, grades),
+        "refund_top": _cache(f"refund_top:{key}", TTL_HEAVY, refund_top),
+        "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    }
+
+
+# ==============================================================================
+# 六、用户分析
+# ==============================================================================
+def _user_period_metrics(start, end):
+    sdt = start.strftime("%Y-%m-%d 00:00:00")
+    edt = (end + timedelta(days=1)).strftime("%Y-%m-%d 00:00:00")
+
+    def compute():
+        # 新客：首单时间落在区间内的用户（首单必然在本区间内，直接按 first_order_at 范围统计，快）
+        new_u = _one("""
+            SELECT COUNT(*) AS c
+            FROM qrzd_stats_user_first_order
+            WHERE first_order_at >= %s AND first_order_at < %s
+        """, (sdt, edt))
+        period_users = _range_users(start, end)
+        rp = _one(f"""
+            SELECT COUNT(*) AS users,
+                   SUM(CASE WHEN cnt >= 2 THEN 1 ELSE 0 END) AS repeat_users
+            FROM (
+                SELECT uid, COUNT(*) AS cnt
+                FROM qrzd_trade
+                WHERE status = 0
+                  AND trade_status IN {STATUS_SQL}
+                  AND created_at >= %s
+                  AND created_at <  %s
+                  AND uid IS NOT NULL
+                GROUP BY uid
+            ) x
+        """, (sdt, edt))
+        new_users = _num(new_u.get("c"))
+        return {
+            "period_users": period_users,
+            "new_users": new_users,
+            "old_users": max(0, period_users - new_users),
+            "repeat_users": _num(rp.get("repeat_users")),
+        }
+
+    return _cache(f"user_metrics:{start}:{end}", TTL_HEAVY, compute)
+
+
+def _retention_weekly_preagg(base_mon, weeks):
+    """读周留存物化表（P3）。返回 (by_week, ok)：
+    by_week = {week_start(YYYY-MM-DD): {"week_users": n, "retained_users": m}}。
+    覆盖不足（少任意一周 / 缺最早一周）时返回 ok=False，由调用方回退实时计算。
+    """
+    try:
+        rows = _query(f"""
+            SELECT week_start, week_users, retained_users
+            FROM {PREG_RETENTION}
+            WHERE week_start >= %s AND week_start <= %s
+        """, (base_mon.strftime("%Y-%m-%d"),
+              (base_mon + timedelta(weeks=weeks)).strftime("%Y-%m-%d")))
+    except Exception:
+        return {}, False
+    by_week = {}
+    for r in rows:
+        ws = r["week_start"]
+        ws = ws.strftime("%Y-%m-%d") if hasattr(ws, "strftime") else str(ws)
+        by_week[ws] = {
+            "week_users": _num(r["week_users"]),
+            "retained_users": _num(r["retained_users"]),
+        }
+    # 必须有完整的 weeks+1 周（含最新一周）才认为可用
+    need = [(base_mon + timedelta(weeks=i)).strftime("%Y-%m-%d") for i in range(weeks + 1)]
+    if not all(w in by_week for w in need):
+        return {}, False
+    return by_week, True
+
+
+def _retention_live(base_mon, weeks):
+    """实时计算周留存（原实现，容斥 |A∩B| = |A| + |B| - |A∪B|）。
+    预聚合表缺失（例如未执行 16_preg_aggregate.sql）时兜底使用。
+    """
+    today = date.today()
+    this_mon = today - timedelta(days=today.weekday())
+    base_s = base_mon.strftime("%Y-%m-%d")
+    end_s = (this_mon + timedelta(weeks=1)).strftime("%Y-%m-%d")
+
+    rows = _query(f"""
+        SELECT DATE_SUB(DATE(created_at), INTERVAL WEEKDAY(created_at) DAY) AS wk,
+               COUNT(DISTINCT uid) AS users
+        FROM qrzd_trade
+        WHERE status = 0
+          AND trade_status IN {STATUS_SQL}
+          AND created_at >= %s AND created_at < %s
+          AND uid IS NOT NULL
+        GROUP BY wk
+    """, (base_s, end_s))
+    week_users = {}
+    for r in rows:
+        wk = r["wk"]
+        if hasattr(wk, "strftime"):
+            wk = wk.strftime("%Y-%m-%d")
+        week_users[wk] = _num(r["users"])
+
+    out = []
+    for i in range(weeks):
+        w1 = base_mon + timedelta(weeks=i)
+        w2 = base_mon + timedelta(weeks=i + 1)
+        w2_end = base_mon + timedelta(weeks=i + 2)
+        w1_s, w2_s = w1.strftime("%Y-%m-%d"), w2.strftime("%Y-%m-%d")
+        a = week_users.get(w1_s, 0)
+        b = week_users.get(w2_s, 0)
+        has_next = w2_s in week_users
+        if has_next and a:
+            u = _one(f"""
+                SELECT COUNT(DISTINCT uid) AS c
+                FROM qrzd_trade
+                WHERE status = 0
+                  AND trade_status IN {STATUS_SQL}
+                  AND created_at >= %s AND created_at < %s
+                  AND uid IS NOT NULL
+            """, (w1_s, w2_end.strftime("%Y-%m-%d")))
+            union = _num(u.get("c"))
+            retained = max(0, a + b - union)
+            rate = round(retained / a * 100, 2)
+        else:
+            retained = 0
+            rate = None
+        out.append({
+            "week_start": w1_s,
+            "week_users": a,
+            "retained_users": retained,
+            "retention_rate": rate,
+        })
+    return out
+
+
+def _retention(weeks=8):
+    weeks = max(1, min(int(weeks), 12))
+
+    def compute():
+        today = date.today()
+        this_mon = today - timedelta(days=today.weekday())
+        base_mon = this_mon - timedelta(weeks=weeks)
+
+        by_week, ok = _retention_weekly_preagg(base_mon, weeks)
+        if not ok:
+            return _retention_live(base_mon, weeks)
+
+        # 最新一周（本周）的 retained_users 需与「下周」比较，尚无下周数据 => 0 / rate None，
+        # 与实时实现一致；其余行直接取物化值。
+        out = []
+        for i in range(weeks):
+            w1 = base_mon + timedelta(weeks=i)
+            w1_s = w1.strftime("%Y-%m-%d")
+            a = by_week[w1_s]["week_users"]
+            has_next = (w1 + timedelta(weeks=1)).strftime("%Y-%m-%d") in by_week
+            if has_next and a:
+                retained = by_week[w1_s]["retained_users"]
+                rate = round(retained / a * 100, 2)
+            else:
+                retained = 0
+                rate = None
+            out.append({
+                "week_start": w1_s,
+                "week_users": a,
+                "retained_users": retained,
+                "retention_rate": rate,
+            })
+        return out
+
+    return _cache(f"retention:{weeks}", TTL_HEAVY, compute)
+
+
+def get_user_analytics(days=90, weeks=8, start=None, end=None):
+    days = max(1, min(int(days), 1095))
+    weeks = max(1, min(int(weeks), 12))
+    start, end = _resolve_range(days, start, end)
+    span = (end - start).days + 1
+    prev_start = start - timedelta(days=span)
+    prev_end = start - timedelta(days=1)
+
+    cur_u = _user_period_metrics(start, end)
+    prev_u = _user_period_metrics(prev_start, prev_end)
+    summ = _summary(start, end)
+    prev_summ = _summary(prev_start, prev_end)
+
+    def rate(u):
+        return round(u["repeat_users"] / u["period_users"] * 100, 2) if u["period_users"] else 0
+
+    summary = {
+        "period_users": cur_u["period_users"],
+        "new_users": cur_u["new_users"],
+        "old_users": cur_u["old_users"],
+        "repeat_users": cur_u["repeat_users"],
+        "repurchase_rate": rate(cur_u),
+        "orders": summ["orders"],
+        "gmv": summ["gmv"],
+        "orders_per_user": summ["orders_per_user"],
+        "avg_order_value": summ["avg_order_value"],
+    }
+    compare = {
+        "period_users": _growth(cur_u, prev_u, "period_users"),
+        "new_users": _growth(cur_u, prev_u, "new_users"),
+        "old_users": _growth(cur_u, prev_u, "old_users"),
+        "repurchase_rate": _growth(
+            {"v": rate(cur_u)}, {"v": rate(prev_u)}, "v"
+        ),
+        "avg_order_value": _growth(summ, prev_summ, "avg_order_value"),
+    }
+
+    def new_user_trend():
+        s_dt = start.strftime("%Y-%m-%d 00:00:00")
+        e_dt = (end + timedelta(days=1)).strftime("%Y-%m-%d 00:00:00")
+        rows = _query("""
+            SELECT DATE(first_order_at) AS d, COUNT(*) AS c
+            FROM qrzd_stats_user_first_order
+            WHERE first_order_at >= %s AND first_order_at < %s
+            GROUP BY DATE(first_order_at)
+            ORDER BY d
+        """, (s_dt, e_dt))
+        return [{
+            "date": r["d"].strftime("%Y-%m-%d") if hasattr(r["d"], "strftime") else str(r["d"]),
+            "new_users": _num(r["c"]),
+        } for r in rows]
+
+    return {
+        "period": {"days": span, "start": start.isoformat(), "end": end.isoformat()},
+        "summary": summary,
+        "compare": compare,
+        "new_user_trend": _cache(f"new_user_trend:{start}:{end}", TTL_HISTORY, new_user_trend),
+        "retention": _retention(weeks),
+        "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    }
+
+
+# ==============================================================================
+# 七、区域分析
+# ==============================================================================
+def _province_ranking(start, end):
+    rows = _query("""
+        SELECT province_id,
+               COALESCE(MAX(province_name), '') AS province_name,
+               SUM(orders) AS orders,
+               SUM(gmv) AS gmv
+        FROM qrzd_stats_region_daily
+        WHERE stat_date BETWEEN %s AND %s
+          AND province_id <> 0
+        GROUP BY province_id
+        ORDER BY gmv DESC
+    """, (start, end))
+    total = sum(float(r["gmv"] or 0) for r in rows) or 1
+    return [{
+        "province_id": r["province_id"],
+        "province_name": r["province_name"] or "",
+        "orders": _num(r["orders"]),
+        "gmv": _num(r["gmv"]),
+        "share": round(float(r["gmv"] or 0) / total * 100, 1),
+    } for r in rows]
+
+
+def get_region_analytics(days=90, start=None, end=None):
+    days = max(1, min(int(days), 1095))
+    start, end = _resolve_range(days, start, end)
+    span = (end - start).days + 1
+
+    def top_cities():
+        rows = _query("""
+            SELECT city_id,
+                   COALESCE(MAX(city_name), '') AS city_name,
+                   COALESCE(MAX(province_name), '') AS province_name,
+                   SUM(orders) AS orders,
+                   SUM(gmv) AS gmv
+            FROM qrzd_stats_region_daily
+            WHERE stat_date BETWEEN %s AND %s
+              AND city_id <> 0
+            GROUP BY city_id
+            ORDER BY gmv DESC
+            LIMIT 15
+        """, (start, end))
+        return [{
+            "city_id": r["city_id"], "city_name": r["city_name"] or "",
+            "province_name": r["province_name"] or "",
+            "orders": _num(r["orders"]), "gmv": _num(r["gmv"])
+        } for r in rows]
+
+    provinces = _cache(f"province_rank:{start}:{end}", TTL_HISTORY, lambda: _province_ranking(start, end))
+    return {
+        "period": {"days": span, "start": start.isoformat(), "end": end.isoformat()},
+        "provinces": provinces,
+        "top_cities": _cache(f"top_cities:{start}:{end}", TTL_HISTORY, top_cities),
+        "province_count": len(provinces),
+        "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    }
+
+
+def get_region_cities(province_id, days=90, start=None, end=None):
+    days = max(1, min(int(days), 1095))
+    start, end = _resolve_range(days, start, end)
+
+    def compute():
+        rows = _query("""
+            SELECT city_id,
+                   COALESCE(MAX(city_name), '') AS city_name,
+                   SUM(orders) AS orders,
+                   SUM(gmv) AS gmv
+            FROM qrzd_stats_region_daily
+            WHERE stat_date BETWEEN %s AND %s
+              AND province_id = %s
+              AND city_id <> 0
+            GROUP BY city_id
+            ORDER BY gmv DESC
+        """, (start, end, int(province_id)))
+        return [{
+            "city_id": r["city_id"], "city_name": r["city_name"] or "",
+            "orders": _num(r["orders"]), "gmv": _num(r["gmv"])
+        } for r in rows]
+
+    return _cache(f"province_cities:{province_id}:{start}:{end}", TTL_HISTORY, compute)
+
+
+# ==============================================================================
+# 八、渠道与质量
+# ==============================================================================
+def get_channel_analytics(days=90, start=None, end=None):
+    days = max(1, min(int(days), 1095))
+    start, end = _resolve_range(days, start, end)
+    span = (end - start).days + 1
+
+    def channels():
+        rows = _query("""
+            SELECT channel, SUM(orders) AS orders, SUM(gmv) AS gmv
+            FROM qrzd_stats_daily
+            WHERE channel IN (1, 2) AND stat_date BETWEEN %s AND %s
+            GROUP BY channel
+        """, (start, end))
+        names = {1: "农行支付", 2: "连连支付"}
+        total_orders = sum(float(r["orders"] or 0) for r in rows) or 1
+        total_gmv = sum(float(r["gmv"] or 0) for r in rows) or 1
+        out = [{
+            "channel": r["channel"],
+            "name": names.get(r["channel"], f"渠道{r['channel']}"),
+            "orders": _num(r["orders"]),
+            "gmv": _num(r["gmv"]),
+            "share_orders": round(float(r["orders"] or 0) / total_orders * 100, 1),
+            "share_gmv": round(float(r["gmv"] or 0) / total_gmv * 100, 1),
+            "aov": round(float(r["gmv"] or 0) / float(r["orders"] or 1), 2),
+        } for r in rows]
+        out.sort(key=lambda x: x["orders"], reverse=True)
+        return out
+
+    def refund_trend():
+        rows = _query("""
+            SELECT stat_date,
+                   SUM(orders) AS orders,
+                   SUM(refund_orders) AS refund_orders,
+                   SUM(refund_amount) AS refund_amount
+            FROM qrzd_stats_daily
+            WHERE channel = 0 AND stat_date BETWEEN %s AND %s
+            GROUP BY stat_date
+            ORDER BY stat_date
+        """, (start, end))
+        return [{
+            "date": r["stat_date"].strftime("%Y-%m-%d") if hasattr(r["stat_date"], "strftime") else str(r["stat_date"]),
+            "orders": _num(r["orders"]),
+            "refund_orders": _num(r["refund_orders"]),
+            "refund_amount": _num(r["refund_amount"]),
+            "refund_rate": round(float(r["refund_orders"] or 0) / float(r["orders"] or 1) * 100, 2),
+        } for r in rows]
+
+    def refund_summary():
+        r = _one("""
+            SELECT COALESCE(SUM(orders), 0) AS orders,
+                   COALESCE(SUM(refund_orders), 0) AS refund_orders,
+                   COALESCE(SUM(refund_amount), 0) AS refund_amount
+            FROM qrzd_stats_daily
+            WHERE channel = 0 AND stat_date BETWEEN %s AND %s
+        """, (start, end))
+        orders = _num(r.get("orders"))
+        ro = _num(r.get("refund_orders"))
+        return {
+            "orders": orders,
+            "refund_orders": ro,
+            "refund_amount": _num(r.get("refund_amount")),
+            "refund_rate": round(ro / orders * 100, 2) if orders else 0,
+        }
+
+    return {
+        "period": {"days": span, "start": start.isoformat(), "end": end.isoformat()},
+        "channels": _cache(f"channel_compare:{start}:{end}", TTL_HISTORY, channels),
+        "refund_trend": _cache(f"refund_trend:{start}:{end}", TTL_HISTORY, refund_trend),
+        "refund_summary": _cache(f"refund_summary:{start}:{end}", TTL_HISTORY, refund_summary),
+        "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    }
+
+
+# ==============================================================================
+# 九、深色运营大屏（综合数据）
+# ==============================================================================
+def get_screen_data():
+    def build():
+        today = date.today()
+        start90 = today - timedelta(days=89)
+        return {
+            "overview": get_overview(),
+            "trend": get_trend(30, "day"),
+            "channels": get_channel_distribution(),
+            "heatmap": _cache("monthly_heatmap", TTL_HISTORY, _monthly_heatmap),
+            "top_merchants": get_top_merchants(6),
+            "top_packs": _cache(f"packs:{start90}:{today}:6", TTL_HISTORY, lambda: _pack_ranking(start90, today, 6)),
+            "provinces": _cache(f"province_rank:{start90}:{today}", TTL_HISTORY, lambda: _province_ranking(start90, today))[:8],
+            "hourly": get_hourly_distribution(),
+            "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        }
+
+    return _cache("screen_data", TTL_SCREEN, build)
+
+
+# ==============================================================================
+# 六、订阅到期续订（账号 uid 口径）
+#   - 到期批次 = 有效订单中存在 provide_end_time 的账号，按 到期月 归批
+#   - 续订     = 该账号在本批最后下单之后、且不晚于 到期日 + 90 天内又有有效订单
+#   - 说明: child_id 在 2025 年后基本每单唯一，不作为续订标识，统一用 uid
+# ==============================================================================
+SUB_RENEW_WINDOW_DAYS = 90
+_CHANNEL_NAMES = {1: "农行支付", 2: "连连支付"}
+
+
+def _month_end(m_str):
+    y, m = int(m_str[:4]), int(m_str[5:7])
+    nxt = date(y + 1, 1, 1) if m == 12 else date(y, m + 1, 1)
+    return nxt - timedelta(days=1)
+
+
+def _sub_mature(m_str):
+    """到期后 90 天续订窗口是否已走完（走完的批次续订率才最终确定）"""
+    return date.today() > _month_end(m_str) + timedelta(days=SUB_RENEW_WINDOW_DAYS)
+
+
+def _term_of_month(m_str):
+    y, m = int(m_str[:4]), int(m_str[5:7])
+    return f"{y}年春季学期" if m <= 6 else f"{y}年秋季学期"
+
+
+def _rate(a, b):
+    return round(a / b * 100, 2) if b else 0
+
+
+def _mask_mobile(v):
+    """手机号脱敏（幂等，防止明文 11 位连续数字泄漏）。"""
+    s = str(v or "").strip()
+    if not s or "****" in s:
+        return s if s else "****"
+    if len(s) < 7:
+        return "****"
+    masked = re.sub(r'\d{11,}', lambda m: m.group(0)[:3] + '****' + m.group(0)[-4:], s)
+    if masked != s:
+        return masked
+    return s[:3] + "****" + s[-4:]
+
+
+def get_subscription_analytics(days=365, start=None, end=None):
+    """订阅续订分析：按到期月 / 年级 / 学校聚合。"""
+    days = max(1, min(int(days), 1095))
+    start, end = _resolve_range(days, start, end)
+    s_m, e_m = start.strftime("%Y-%m"), end.strftime("%Y-%m")
+
+    def compute():
+        rows = _query("""
+            SELECT expire_month,
+                   COALESCE(SUM(expired_users), 0) AS expired_users,
+                   COALESCE(SUM(renewed_users), 0) AS renewed_users
+            FROM qrzd_stats_subscription
+            WHERE expire_month >= %s AND expire_month <= %s
+            GROUP BY expire_month
+            ORDER BY expire_month
+        """, (s_m, e_m))
+        monthly = []
+        for r in rows:
+            ex, rn = _num(r["expired_users"]), _num(r["renewed_users"])
+            monthly.append({
+                "month": r["expire_month"],
+                "term": _term_of_month(r["expire_month"]),
+                "expired_users": ex,
+                "renewed_users": rn,
+                "renewal_rate": _rate(rn, ex),
+                "mature": _sub_mature(r["expire_month"]),
+            })
+
+        mature = [m for m in monthly if m["mature"]]
+        total_ex = sum(m["expired_users"] for m in monthly)
+        total_rn = sum(m["renewed_users"] for m in monthly)
+        mat_ex = sum(m["expired_users"] for m in mature)
+        mat_rn = sum(m["renewed_users"] for m in mature)
+
+        g_rows = _query("""
+            SELECT grade_name,
+                   COALESCE(SUM(expired_users), 0) AS expired_users,
+                   COALESCE(SUM(renewed_users), 0) AS renewed_users
+            FROM qrzd_stats_subscription
+            WHERE expire_month >= %s AND expire_month <= %s
+            GROUP BY grade_name
+            ORDER BY expired_users DESC
+            LIMIT 15
+        """, (s_m, e_m))
+        by_grade = [{
+            "grade_name": r["grade_name"] or "未填写",
+            "expired_users": _num(r["expired_users"]),
+            "renewed_users": _num(r["renewed_users"]),
+            "renewal_rate": _rate(_num(r["renewed_users"]), _num(r["expired_users"])),
+        } for r in g_rows if _num(r["expired_users"]) > 0]
+
+        sc_rows = _query("""
+            SELECT d.school_id,
+                   s.name AS school_name, s.province_name, s.city_name,
+                   SUM(d.expired_users) AS expired_users,
+                   SUM(d.renewed_users) AS renewed_users
+            FROM qrzd_stats_subscription d
+            LEFT JOIN qrzd_school s ON s.id = d.school_id
+            WHERE d.expire_month >= %s AND d.expire_month <= %s
+            GROUP BY d.school_id, s.name, s.province_name, s.city_name
+            ORDER BY expired_users DESC
+            LIMIT 15
+        """, (s_m, e_m))
+        by_school = [{
+            "school_id": r["school_id"],
+            "school_name": r["school_name"] or f"学校#{r['school_id']}",
+            "province_name": r["province_name"] or "",
+            "city_name": r["city_name"] or "",
+            "expired_users": _num(r["expired_users"]),
+            "renewed_users": _num(r["renewed_users"]),
+            "renewal_rate": _rate(_num(r["renewed_users"]), _num(r["expired_users"])),
+        } for r in sc_rows if _num(r["expired_users"]) > 0]
+
+        tm_rows = _query("""
+            SELECT bucket, COALESCE(SUM(users), 0) AS users
+            FROM qrzd_stats_subscription_timing
+            WHERE expire_month >= %s AND expire_month <= %s
+            GROUP BY bucket
+        """, (s_m, e_m))
+        tmap = {0: "到期前（提前续订）", 1: "到期后1-30天", 2: "到期后31-60天", 3: "到期后61-90天"}
+        tm_total = sum(_num(r["users"]) for r in tm_rows)
+        timing = sorted([{
+            "bucket": r["bucket"],
+            "label": tmap.get(r["bucket"], f"分桶{r['bucket']}"),
+            "users": _num(r["users"]),
+            "share": _rate(_num(r["users"]), tm_total),
+        } for r in tm_rows], key=lambda x: x["bucket"])
+
+        return {
+            "period": {"days": days, "start": start.isoformat(), "end": end.isoformat()},
+            "window_days": SUB_RENEW_WINDOW_DAYS,
+            "summary": {
+                "expired_users": total_ex,
+                "renewed_users": total_rn,
+                "renewal_rate": _rate(total_rn, total_ex),
+                "mature_expired_users": mat_ex,
+                "mature_renewed_users": mat_rn,
+                "mature_renewal_rate": _rate(mat_rn, mat_ex),
+                "mature_month_count": len(mature),
+                "immature_month_count": len(monthly) - len(mature),
+            },
+            "monthly": monthly,
+            "by_grade": by_grade,
+            "by_school": by_school,
+            "timing": timing,
+            "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        }
+
+    return _cache(f"sub_ana:{start}:{end}", TTL_HISTORY, compute)
+
+
+def get_unrenewed_accounts(month, limit=200):
+    """某到期批次（YYYY-MM）中未续订的账号名单（手机号脱敏，取前 limit 条）。"""
+    try:
+        m0 = date.fromisoformat(str(month)[:7] + "-01")
+    except Exception:
+        raise ValueError("month 参数格式应为 YYYY-MM")
+    m_str = m0.strftime("%Y-%m")
+    limit = max(1, min(int(limit), 5000))
+    nxt = date(m0.year + 1, 1, 1) if m0.month == 12 else date(m0.year, m0.month + 1, 1)
+
+    def compute():
+        rows = _query(f"""
+            SELECT e.uid, e.school_id, e.grade_name, e.expire_end,
+                   e.mobile, s.name AS school_name, s.province_name, s.city_name
+            FROM (
+              SELECT uid,
+                     MAX(provide_end_time)         AS expire_end,
+                     MAX(created_at)               AS last_created,
+                     MAX(school_id)                AS school_id,
+                     COALESCE(MAX(grade_name), '') AS grade_name,
+                     MAX(child_mobile)             AS mobile
+              FROM qrzd_trade
+              WHERE status = 0
+                AND trade_status IN {STATUS_SQL}
+                AND provide_end_time IS NOT NULL
+                AND uid IS NOT NULL
+                AND provide_end_time >= %s
+                AND provide_end_time <  %s
+              GROUP BY uid
+            ) e
+            LEFT JOIN qrzd_school s ON s.id = e.school_id
+            WHERE NOT EXISTS (
+              SELECT 1 FROM qrzd_trade r
+              WHERE r.uid = e.uid
+                AND r.status = 0
+                AND r.trade_status IN {STATUS_SQL}
+                AND r.created_at > e.last_created
+                AND r.created_at <= DATE_ADD(e.expire_end, INTERVAL {SUB_RENEW_WINDOW_DAYS} DAY)
+            )
+            ORDER BY e.expire_end ASC, e.uid ASC
+            LIMIT %s
+        """, (m0.isoformat(), nxt.isoformat(), limit))
+        out = []
+        for r in rows:
+            out.append({
+                "uid": r["uid"],
+                "school_id": r["school_id"],
+                "school_name": r["school_name"] or f"学校#{r['school_id']}",
+                "province_name": r["province_name"] or "",
+                "city_name": r["city_name"] or "",
+                "grade_name": r["grade_name"] or "",
+                "expire_end": r["expire_end"].strftime("%Y-%m-%d") if hasattr(r["expire_end"], "strftime") else str(r["expire_end"])[:10],
+                "mobile": _mask_mobile(r["mobile"]),
+            })
+        return {
+            "month": m_str,
+            "mature": _sub_mature(m_str),
+            "window_days": SUB_RENEW_WINDOW_DAYS,
+            "limit": limit,
+            "count": len(out),
+            "rows": out,
+        }
+
+    return _cache(f"unrenewed:{m_str}:{limit}", TTL_HEAVY, compute)
+
+
+# ==============================================================================
+# 七、支付转化漏斗（下单口径）
+# ==============================================================================
+def get_pay_analytics(days=90, start=None, end=None):
+    """支付转化：KPI / 日趋势 / 分渠道（宽表 qrzd_stats_pay_funnel）。"""
+    days = max(1, min(int(days), 1095))
+    start, end = _resolve_range(days, start, end)
+
+    def compute():
+        t_rows = _query("""
+            SELECT stat_date, orders_total, orders_paid, orders_unpaid, gmv_paid, avg_pay_minutes
+            FROM qrzd_stats_pay_funnel
+            WHERE channel = 0 AND stat_date BETWEEN %s AND %s
+            ORDER BY stat_date
+        """, (start, end))
+        trend = []
+        for r in t_rows:
+            tot, paid, unpaid = _num(r["orders_total"]), _num(r["orders_paid"]), _num(r["orders_unpaid"])
+            trend.append({
+                "date": r["stat_date"].strftime("%Y-%m-%d") if hasattr(r["stat_date"], "strftime") else str(r["stat_date"]),
+                "orders_total": tot,
+                "orders_paid": paid,
+                "orders_unpaid": unpaid,
+                "conv_rate": _rate(paid, tot),
+                "gmv_paid": _num(r["gmv_paid"]),
+            })
+        tot = sum(x["orders_total"] for x in trend)
+        paid = sum(x["orders_paid"] for x in trend)
+        unpaid = sum(x["orders_unpaid"] for x in trend)
+        gmv = sum(x["gmv_paid"] for x in trend)
+        wsum, wcnt = 0.0, 0
+        for r in t_rows:
+            m, p = r.get("avg_pay_minutes"), _num(r["orders_paid"])
+            if m is not None and p:
+                wsum += float(m) * p
+                wcnt += p
+        avg_min = round(wsum / wcnt, 2) if wcnt else None
+
+        c_rows = _query("""
+            SELECT channel,
+                   COALESCE(SUM(orders_total), 0)  AS orders_total,
+                   COALESCE(SUM(orders_paid), 0)   AS orders_paid,
+                   COALESCE(SUM(orders_unpaid), 0) AS orders_unpaid,
+                   COALESCE(SUM(gmv_paid), 0)      AS gmv_paid
+            FROM qrzd_stats_pay_funnel
+            WHERE channel IN (1, 2) AND stat_date BETWEEN %s AND %s
+            GROUP BY channel
+        """, (start, end))
+        channels = []
+        for r in c_rows:
+            c_tot, c_paid, c_unpaid = _num(r["orders_total"]), _num(r["orders_paid"]), _num(r["orders_unpaid"])
+            channels.append({
+                "channel": r["channel"],
+                "name": _CHANNEL_NAMES.get(r["channel"], f"渠道{r['channel']}"),
+                "orders_total": c_tot,
+                "orders_paid": c_paid,
+                "orders_unpaid": c_unpaid,
+                "conv_rate": _rate(c_paid, c_tot),
+                "gmv_paid": _num(r["gmv_paid"]),
+                "share_orders": _rate(c_tot, tot),
+            })
+        channels.sort(key=lambda x: x["orders_total"], reverse=True)
+
+        return {
+            "period": {"days": days, "start": start.isoformat(), "end": end.isoformat()},
+            "summary": {
+                "orders_total": tot,
+                "orders_paid": paid,
+                "orders_unpaid": unpaid,
+                "conv_rate": _rate(paid, tot),
+                "gmv_paid": round(gmv, 2),
+                "avg_pay_minutes": avg_min,
+            },
+            "channels": channels,
+            "trend": trend,
+            "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        }
+
+    return _cache(f"pay_ana:{start}:{end}", TTL_HISTORY, compute)
+
+
+def get_unpaid_orders(days=90, start=None, end=None, limit=30):
+    """未支付订单名单（手机号脱敏），按时间倒序，取前 limit 条。"""
+    days = max(1, min(int(days), 1095))
+    start, end = _resolve_range(days, start, end)
+    limit = max(1, min(int(limit), 5000))
+
+    def compute():
+        s_dt = start.strftime("%Y-%m-%d 00:00:00")
+        e_dt = (end + timedelta(days=1)).strftime("%Y-%m-%d 00:00:00")
+        rows = _query("""
+            SELECT t.no, t.created_at, t.total_fee, t.payment_channel, t.grade_name,
+                   t.school_id, s.name AS school_name, p.title AS pack_title,
+                   t.child_mobile, t.consignee_mobile
+            FROM qrzd_trade t
+            LEFT JOIN qrzd_school s ON s.id = t.school_id
+            LEFT JOIN qrzd_item_pack p ON p.id = t.item_pack_id
+            WHERE t.status = 0
+              AND t.pay_status = 1
+              AND t.created_at >= %s
+              AND t.created_at <  %s
+            ORDER BY t.created_at DESC
+            LIMIT %s
+        """, (s_dt, e_dt, limit))
+        out = []
+        for r in rows:
+            out.append({
+                "order_no": r["no"],
+                "created_at": r["created_at"].strftime("%Y-%m-%d %H:%M:%S") if hasattr(r["created_at"], "strftime") else str(r["created_at"]),
+                "amount": _num(r["total_fee"]),
+                "channel": _CHANNEL_NAMES.get(r["payment_channel"], "—"),
+                "school_name": r["school_name"] or "",
+                "grade_name": r["grade_name"] or "",
+                "pack_title": r["pack_title"] or "",
+                "mobile": _mask_mobile(r["child_mobile"] or r["consignee_mobile"]),
+            })
+        return {"limit": limit, "count": len(out), "rows": out}
+
+    return _cache(f"unpaid:{start}:{end}:{limit}", TTL_HISTORY, compute)
+
+
+# ==============================================================================
+# 八、学校维度（学校日宽表 + qrzd_school）
+# ==============================================================================
+def get_school_analytics(days=90, start=None, end=None, limit=20):
+    days = max(1, min(int(days), 1095))
+    start, end = _resolve_range(days, start, end)
+    limit = max(1, min(int(limit), 50))
+
+    def compute():
+        tot = _one("""
+            SELECT COUNT(DISTINCT d.school_id)        AS schools_with_orders,
+                   COALESCE(SUM(d.orders), 0)         AS orders,
+                   COALESCE(SUM(d.gmv), 0)            AS gmv,
+                   COALESCE(SUM(d.refund_orders), 0)  AS refund_orders,
+                   COALESCE(SUM(d.refund_amount), 0)  AS refund_amount
+            FROM qrzd_stats_school_daily d
+            WHERE d.stat_date BETWEEN %s AND %s
+        """, (start, end))
+        total_schools = _num(_cache("school_total", TTL_HISTORY, lambda: _one(
+            "SELECT COUNT(DISTINCT school_id) AS c FROM qrzd_stats_school_daily").get("c")))
+
+        raw = _query("""
+            SELECT d.school_id, s.name AS school_name,
+                   s.province_name, s.city_name, s.promotion_type,
+                   SUM(d.orders)         AS orders,
+                   SUM(d.gmv)            AS gmv,
+                   SUM(d.refund_orders)  AS refund_orders,
+                   SUM(d.refund_amount)  AS refund_amount
+            FROM qrzd_stats_school_daily d
+            LEFT JOIN qrzd_school s ON s.id = d.school_id
+            WHERE d.stat_date BETWEEN %s AND %s
+            GROUP BY d.school_id, s.name, s.province_name, s.city_name, s.promotion_type
+            ORDER BY gmv DESC
+            LIMIT %s
+        """, (start, end, limit))
+        total_gmv = _num(tot.get("gmv"))
+        schools = []
+        for i, r in enumerate(raw):
+            g = _num(r["gmv"])
+            o = _num(r["orders"])
+            schools.append({
+                "rank": i + 1,
+                "school_id": r["school_id"],
+                "school_name": r["school_name"] or f"学校#{r['school_id']}",
+                "province_name": r["province_name"] or "",
+                "city_name": r["city_name"] or "",
+                "orders": o,
+                "gmv": round(g, 2),
+                "share_gmv": _rate(g, total_gmv),
+                "refund_orders": _num(r["refund_orders"]),
+                "refund_rate": _rate(_num(r["refund_orders"]), o),
+            })
+        schools_total_n = _num(tot.get("schools_with_orders"))
+        orders = _num(tot.get("orders"))
+        return {
+            "period": {"days": days, "start": start.isoformat(), "end": end.isoformat()},
+            "summary": {
+                "schools_with_orders": schools_total_n,
+                "total_schools": total_schools,
+                "coverage_rate": _rate(schools_total_n, total_schools),
+                "orders": orders,
+                "gmv": round(total_gmv, 2),
+                "avg_gmv_per_school": round(total_gmv / schools_total_n, 2) if schools_total_n else 0,
+                "refund_orders": _num(tot.get("refund_orders")),
+                "refund_rate": _rate(_num(tot.get("refund_orders")), orders),
+            },
+            "schools": schools,
+            "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        }
+
+    return _cache(f"school_ana:{start}:{end}:{limit}", TTL_HISTORY, compute)
+
+
+def get_school_detail(school_id, days=90, start=None, end=None):
+    """单校档案：汇总 + 日趋势 + 年级结构。"""
+    days = max(1, min(int(days), 1095))
+    start, end = _resolve_range(days, start, end)
+    school_id = int(school_id)
+
+    def compute():
+        info = _one("""
+            SELECT id, name, name_short, province_name, city_name, region_name,
+                   promotion_type, promotion_space
+            FROM qrzd_school WHERE id = %s
+        """, (school_id,))
+        if not info:
+            raise ValueError(f"学校不存在: {school_id}")
+        tot = _one("""
+            SELECT COALESCE(SUM(orders), 0)        AS orders,
+                   COALESCE(SUM(gmv), 0)           AS gmv,
+                   COALESCE(SUM(refund_orders), 0) AS refund_orders
+            FROM qrzd_stats_school_daily
+            WHERE school_id = %s AND stat_date BETWEEN %s AND %s
+        """, (school_id, start, end))
+        t_rows = _query("""
+            SELECT stat_date, orders, gmv
+            FROM qrzd_stats_school_daily
+            WHERE school_id = %s AND stat_date BETWEEN %s AND %s
+            ORDER BY stat_date
+        """, (school_id, start, end))
+        trend = [{
+            "date": r["stat_date"].strftime("%Y-%m-%d") if hasattr(r["stat_date"], "strftime") else str(r["stat_date"]),
+            "orders": _num(r["orders"]),
+            "gmv": _num(r["gmv"]),
+        } for r in t_rows]
+
+        s_dt = start.strftime("%Y-%m-%d 00:00:00")
+        e_dt = (end + timedelta(days=1)).strftime("%Y-%m-%d 00:00:00")
+        acc = _one(f"""
+            SELECT COUNT(DISTINCT uid) AS accounts
+            FROM qrzd_trade
+            WHERE school_id = %s AND status = 0
+              AND trade_status IN {STATUS_SQL}
+              AND created_at >= %s AND created_at < %s
+        """, (school_id, s_dt, e_dt))
+        g_rows = _query(f"""
+            SELECT COALESCE(grade_name, '') AS grade_name,
+                   COUNT(*)                 AS orders,
+                   COALESCE(SUM(receipt), 0) AS gmv,
+                   COUNT(DISTINCT uid)      AS accounts
+            FROM qrzd_trade
+            WHERE school_id = %s AND status = 0
+              AND trade_status IN {STATUS_SQL}
+              AND created_at >= %s AND created_at < %s
+            GROUP BY COALESCE(grade_name, '')
+            ORDER BY orders DESC
+            LIMIT 12
+        """, (school_id, s_dt, e_dt))
+        grades = [{
+            "grade_name": r["grade_name"] or "未填写",
+            "orders": _num(r["orders"]),
+            "gmv": round(_num(r["gmv"]), 2),
+            "accounts": _num(r["accounts"]),
+        } for r in g_rows]
+
+        orders = _num(tot.get("orders"))
+        gmv = _num(tot.get("gmv"))
+        return {
+            "school": {
+                "school_id": school_id,
+                "school_name": info["name"] or f"学校#{school_id}",
+                "province_name": info["province_name"] or "",
+                "city_name": info["city_name"] or "",
+                "region_name": info["region_name"] or "",
+                "promotion_type": info["promotion_type"] or "",
+            },
+            "period": {"days": days, "start": start.isoformat(), "end": end.isoformat()},
+            "summary": {
+                "orders": orders,
+                "gmv": round(gmv, 2),
+                "accounts": _num(acc.get("accounts")),
+                "refund_orders": _num(tot.get("refund_orders")),
+                "refund_rate": _rate(_num(tot.get("refund_orders")), orders),
+                "aov": round(gmv / orders, 2) if orders else 0,
+            },
+            "trend": trend,
+            "grades": grades,
+            "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        }
+
+    return _cache(f"school_detail:{school_id}:{start}:{end}", TTL_HISTORY, compute)
+
+
+# ==============================================================================
+# 九、销量预测 / 目标管理 / 预警中心 / RFM 分层（P1 / P2）
+# ==============================================================================
+def get_forecast(months=3):
+    """未来 N 个月销量预测：季节性同比外推（去年同期 × 近 3 个完整月同比增长）。"""
+    months = max(1, min(int(months), 6))
+
+    def compute():
+        rows = _query("""
+            SELECT DATE_FORMAT(stat_date, '%Y-%m') AS m,
+                   SUM(orders) AS orders,
+                   SUM(gmv)    AS gmv
+            FROM qrzd_stats_daily
+            WHERE channel = 0
+            GROUP BY DATE_FORMAT(stat_date, '%Y-%m')
+            ORDER BY m
+        """)
+        hist = [{"month": r["m"], "orders": _num(r["orders"]), "gmv": float(_num(r["gmv"]))} for r in rows]
+        today = date.today()
+        cur_m = today.strftime("%Y-%m")
+        full = [h for h in hist if h["month"] < cur_m]
+        by_month = {h["month"]: h for h in full}
+
+        def prev_year_month(m_str):
+            return f"{int(m_str[:4]) - 1:04d}-{m_str[5:7]}"
+
+        factor_o, factor_g = 1.0, 1.0
+        if len(full) >= 3:
+            last3 = full[-3:]
+            prev = [by_month.get(prev_year_month(x["month"])) for x in last3]
+            if all(prev):
+                po = sum(x["orders"] for x in prev)
+                pg = sum(x["gmv"] for x in prev)
+                if po:
+                    factor_o = sum(x["orders"] for x in last3) / po
+                if pg:
+                    factor_g = sum(x["gmv"] for x in last3) / pg
+
+        forecasts = []
+        y, m = today.year, today.month
+        for _ in range(months):
+            m += 1
+            if m > 12:
+                m = 1
+                y += 1
+            fm = f"{y:04d}-{m:02d}"
+            base = by_month.get(prev_year_month(fm))
+            if base:
+                fo = int(round(base["orders"] * factor_o))
+                fg = round(base["gmv"] * factor_g, 2)
+                basis = f"去年同期({prev_year_month(fm)}) × 同比系数 {factor_o:.2f}"
+            else:
+                r3 = full[-3:] if full else []
+                fo = int(round(sum(x["orders"] for x in r3) / len(r3))) if r3 else 0
+                fg = round(sum(x["gmv"] for x in r3) / len(r3), 2) if r3 else 0
+                basis = "无去年同期数据，按近3个月均值估算"
+            forecasts.append({
+                "month": fm,
+                "orders": fo,
+                "gmv": round(fg, 2),
+                "base_month": prev_year_month(fm) if base else None,
+                "base_orders": base["orders"] if base else None,
+                "basis": basis,
+            })
+
+        return {
+            "method": "季节性同比外推：去年同期值 × 近 3 个完整月同比",
+            "yoy_orders_pct": round((factor_o - 1) * 100, 1),
+            "yoy_gmv_pct": round((factor_g - 1) * 100, 1),
+            "history": full[-6:],
+            "forecast": forecasts,
+            "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        }
+
+    return _cache(f"forecast:{months}:{date.today()}", TTL_HISTORY, compute)
+
+
+def _target_month_range(month=None):
+    today = date.today()
+    if month:
+        try:
+            m0 = date.fromisoformat(str(month)[:7] + "-01")
+        except Exception:
+            raise ValueError("month 参数格式应为 YYYY-MM")
+    else:
+        m0 = today.replace(day=1)
+    m_str = m0.strftime("%Y-%m")
+    nxt = date(m0.year + 1, 1, 1) if m0.month == 12 else date(m0.year, m0.month + 1, 1)
+    return today, m0, nxt, m_str
+
+
+def get_target_progress(month=None):
+    """目标完成情况：本月实际（至今日）vs 目标，含时间进度、缺口、线性预测。"""
+    today, m0, nxt, m_str = _target_month_range(month)
+    days_in_month = (nxt - m0).days
+    is_current = (m_str == today.strftime("%Y-%m"))
+    end = min(today, nxt - timedelta(days=1))
+    elapsed = (end - m0).days + 1
+
+    def compute():
+        trows = _query(
+            "SELECT metric, target_value, updated_by, updated_at FROM qrzd_stats_target WHERE period_month = %s",
+            (m_str,),
+        )
+        tmap = {r["metric"]: r for r in trows}
+        act = _summary(m0, end)
+
+        def item(metric, actual, label):
+            t = tmap.get(metric)
+            tv = float(t["target_value"]) if t else 0.0
+            comp = round(actual / tv * 100, 2) if tv else None
+            gap = round(tv - actual, 2) if tv else None
+            projected = round(actual / elapsed * days_in_month, 2) if elapsed else None
+            ua = ""
+            if t and t.get("updated_at"):
+                ua = t["updated_at"].strftime("%Y-%m-%d %H:%M") if hasattr(t["updated_at"], "strftime") else str(t["updated_at"])
+            return {
+                "key": metric,
+                "label": label,
+                "actual": round(actual, 2),
+                "target": round(tv, 2),
+                "has_target": bool(t),
+                "completion": comp,
+                "gap": gap,
+                "projected": projected,
+                "updated_by": t["updated_by"] if t else "",
+                "updated_at": ua,
+            }
+
+        return {
+            "month": m_str,
+            "is_current": is_current,
+            "days_in_month": days_in_month,
+            "elapsed_days": elapsed,
+            "time_progress": round(elapsed / days_in_month * 100, 2),
+            "orders": item("orders", act["orders"], "订单数"),
+            "gmv": item("gmv", act["gmv"], "销售额 (GMV)"),
+            "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        }
+
+    return _cache(f"target:{m_str}:{end}", 120, compute)
+
+
+def save_target(month, orders=None, gmv=None, username=""):
+    """设置/更新某月目标（orders / gmv 至少一个）。"""
+    _today, _m0, _nxt, m_str = _target_month_range(month)
+    vals = []
+    if orders is not None:
+        vals.append(("orders", float(orders)))
+    if gmv is not None:
+        vals.append(("gmv", float(gmv)))
+    if not vals:
+        raise ValueError("至少提供一个目标值（orders 或 gmv）")
+    for _metric, v in vals:
+        if v < 0:
+            raise ValueError("目标值不能为负数")
+
+    conn = _conn()
+    try:
+        cur = conn.cursor()
+        for metric, v in vals:
+            cur.execute(
+                "INSERT INTO qrzd_stats_target (period_month, metric, target_value, updated_by, updated_at) "
+                "VALUES (%s, %s, %s, %s, NOW()) "
+                "ON DUPLICATE KEY UPDATE target_value = VALUES(target_value), "
+                "updated_by = VALUES(updated_by), updated_at = NOW()",
+                (m_str, metric, v, username or ""),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+    clear_cache()
+    return get_target_progress(m_str)
+
+
+def get_alerts():
+    """预警中心：基于宽表 + 订阅 + 目标的规则预警（无需人工配置，10 分钟缓存）。"""
+
+    def build():
+        today = date.today()
+        y = today - timedelta(days=1)
+        alerts = []
+
+        # 1) 昨日 GMV 异动：对比前 7 日均值
+        rows = _query(
+            "SELECT stat_date, orders, gmv FROM qrzd_stats_daily WHERE channel = 0 AND stat_date BETWEEN %s AND %s ORDER BY stat_date",
+            (y - timedelta(days=7), y),
+        )
+        yrow = next((r for r in rows if r["stat_date"] == y), None)
+        prev = [r for r in rows if r["stat_date"] < y]
+        if yrow and len(prev) >= 3:
+            avg = sum(float(_num(r["gmv"])) for r in prev) / len(prev)
+            if avg > 0:
+                diff = (float(_num(yrow["gmv"])) - avg) / avg * 100
+                if diff <= -30:
+                    alerts.append({
+                        "level": "danger", "category": "销售",
+                        "title": f"昨日 GMV 较前7日均值下降 {abs(round(diff, 1))}%",
+                        "detail": f"昨日 GMV ¥{int(_num(yrow['gmv'])):,}，前7日均值 ¥{int(avg):,}",
+                        "link": "/business",
+                    })
+                elif diff >= 80:
+                    alerts.append({
+                        "level": "info", "category": "销售",
+                        "title": f"昨日 GMV 较前7日均值增长 {round(diff, 1)}%",
+                        "detail": f"昨日 GMV ¥{int(_num(yrow['gmv'])):,}，前7日均值 ¥{int(avg):,}",
+                        "link": "/business",
+                    })
+
+        # 2) 支付转化率：近 7 日 vs 前 30 日
+        r7 = _one(
+            "SELECT SUM(orders_total) t, SUM(orders_paid) p FROM qrzd_stats_pay_funnel WHERE channel = 0 AND stat_date BETWEEN %s AND %s",
+            (y - timedelta(days=6), y),
+        )
+        r30 = _one(
+            "SELECT SUM(orders_total) t, SUM(orders_paid) p FROM qrzd_stats_pay_funnel WHERE channel = 0 AND stat_date BETWEEN %s AND %s",
+            (y - timedelta(days=36), y - timedelta(days=7)),
+        )
+        t7, t30 = _num(r7.get("t")), _num(r30.get("t"))
+        if t7 and t30:
+            c7 = _num(r7.get("p")) / t7 * 100
+            c30 = _num(r30.get("p")) / t30 * 100
+            if c7 < c30 - 1.5:
+                alerts.append({
+                    "level": "warn", "category": "支付",
+                    "title": f"近7日支付转化率 {c7:.2f}%，低于前30日 {c30:.2f}%",
+                    "detail": f"近7日下单 {int(t7):,} 单，未支付 {int(t7 - _num(r7.get('p'))):,} 单",
+                    "link": "/pay",
+                })
+
+        # 3) 退款率异常：近 7 日 vs 前 90 日
+        rr7 = _one(
+            "SELECT SUM(orders) o, SUM(refund_orders) ro FROM qrzd_stats_daily WHERE channel = 0 AND stat_date BETWEEN %s AND %s",
+            (y - timedelta(days=6), y),
+        )
+        rr90 = _one(
+            "SELECT SUM(orders) o, SUM(refund_orders) ro FROM qrzd_stats_daily WHERE channel = 0 AND stat_date BETWEEN %s AND %s",
+            (y - timedelta(days=96), y - timedelta(days=7)),
+        )
+        o7, o90 = _num(rr7.get("o")), _num(rr90.get("o"))
+        if o7 and o90:
+            rate7 = _num(rr7.get("ro")) / o7 * 100
+            rate90 = _num(rr90.get("ro")) / o90 * 100
+            if rate7 > max(0.5, rate90 * 1.5):
+                alerts.append({
+                    "level": "warn", "category": "退款",
+                    "title": f"近7日退款率 {rate7:.2f}%，明显高于前90日 {rate90:.2f}%",
+                    "detail": f"近7日退款 {int(_num(rr7.get('ro'))):,} 单",
+                    "link": "/channel",
+                })
+
+        # 4) 沉默商户：近 90 天 TOP20 商户中，近 30 天无订单
+        top = _query(
+            "SELECT merchant_no, MAX(merchant_name) AS name, SUM(gmv) AS gmv FROM qrzd_stats_merchant_daily "
+            "WHERE stat_date BETWEEN %s AND %s GROUP BY merchant_no ORDER BY gmv DESC LIMIT 20",
+            (today - timedelta(days=90), today - timedelta(days=31)),
+        )
+        active = {
+            r["merchant_no"] for r in _query(
+                "SELECT DISTINCT merchant_no FROM qrzd_stats_merchant_daily WHERE stat_date BETWEEN %s AND %s",
+                (today - timedelta(days=30), y),
+            )
+        }
+        silent = [r for r in top if r["merchant_no"] not in active]
+        if silent:
+            def _short_label(r):
+                # 优先截断商户名、保留末尾「（渠道）」后缀，避免同名商户无法区分
+                ch = merchant_channel(r["merchant_no"])
+                base = (r["name"] or r["merchant_no"])
+                if ch:
+                    short = base[:12] + "…" if len(base) > 12 else base
+                    return f"{short}（{CHANNEL_NAMES.get(ch, ch)}）"
+                return base[:14]
+
+            names = "、".join(_short_label(r) for r in silent[:3])
+            alerts.append({
+                "level": "warn", "category": "商户",
+                "title": f"{len(silent)} 家近90天TOP商户近30天无订单",
+                "detail": "含：" + names + (" 等" if len(silent) > 3 else ""),
+                "link": "",
+            })
+
+        # 5) 续订率低位：最近一个已成熟批次
+        mrows = _query(
+            "SELECT expire_month, SUM(expired_users) AS ex, SUM(renewed_users) AS rn "
+            "FROM qrzd_stats_subscription GROUP BY expire_month ORDER BY expire_month DESC LIMIT 18"
+        )
+        lm = next((r for r in mrows if _num(r["ex"]) >= 1000 and _sub_mature(r["expire_month"])), None)
+        if lm:
+            rate = _num(lm["rn"]) / _num(lm["ex"]) * 100
+            if rate < 25:
+                alerts.append({
+                    "level": "warn", "category": "续订",
+                    "title": f"{lm['expire_month']} 到期批次续订率 {rate:.2f}% 偏低",
+                    "detail": f"到期 {int(_num(lm['ex'])):,} 户，续订 {int(_num(lm['rn'])):,} 户（历史水平约 30%）",
+                    "link": "/subscription",
+                })
+
+        # 6) 目标进度落后
+        tg = get_target_progress()
+        if tg.get("is_current") and tg["gmv"].get("has_target") and tg["gmv"].get("completion") is not None:
+            comp, tp = tg["gmv"]["completion"], tg["time_progress"]
+            if comp + 12 < tp:
+                alerts.append({
+                    "level": "warn", "category": "目标",
+                    "title": f"本月 GMV 目标完成 {comp:.1f}%，落后时间进度 {tp:.1f}%",
+                    "detail": f"已完成 ¥{int(tg['gmv']['actual']):,} / 目标 ¥{int(tg['gmv']['target']):,}，按当前节奏预计 ¥{int(tg['gmv'].get('projected') or 0):,}",
+                    "link": "/workbench",
+                })
+
+        return {"alerts": alerts, "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S")}
+
+    return _cache("alerts", 600, build)
+
+
+def _rfm_segment_names():
+    return {
+        (True, True, True): "重要价值客户",
+        (True, False, True): "重要发展客户",
+        (False, True, True): "重要保持客户",
+        (False, False, True): "重要挽留客户",
+        (True, True, False): "一般价值客户",
+        (True, False, False): "一般发展客户",
+        (False, True, False): "一般保持客户",
+        (False, False, False): "一般挽留客户",
+    }
+
+
+def _rfm_snapshot_read(days):
+    """读 RFM 每日快照（P4）。返回快照 dict 或 None（快照缺失/窗口不匹配/过期）。"""
+    try:
+        row = _one(f"""
+            SELECT MAX(snapshot_date) AS d
+            FROM {PREG_RFM}
+            WHERE window_days = %s
+        """, (days,))
+    except Exception:
+        return None
+    if not row or not row.get("d"):
+        return None
+    snap_date = row["d"]
+    if isinstance(snap_date, datetime):
+        snap_date = snap_date.date()
+    if (date.today() - snap_date).days > RFM_SNAPSHOT_MAX_AGE_DAYS:
+        return None
+    rows = _query(f"""
+        SELECT segment, users, gmv, users_total, gmv_total,
+               r25, r50, r75, f25, f50, f75, a25, a50, a75, updated_at
+        FROM {PREG_RFM}
+        WHERE snapshot_date = %s AND window_days = %s
+        ORDER BY gmv DESC
+    """, (snap_date, days))
+    if not rows:
+        return None
+    first = rows[0]
+    total_users = _num(first.get("users_total"))
+    total_gmv = _num(first.get("gmv_total"))
+    total_amt = float(total_gmv or 0)
+    segments = []
+    for r in rows:
+        users = _num(r.get("users"))
+        gmv = float(_num(r.get("gmv")) or 0)
+        segments.append({
+            "segment": r["segment"],
+            "users": users,
+            "gmv": round(gmv, 2),
+            "share_users": round(users / total_users * 100, 2) if total_users else 0,
+            "share_gmv": round(gmv / total_amt * 100, 2) if total_amt else 0,
+            "avg_amount": round(gmv / users, 2) if users else 0,
+        })
+    segments.sort(key=lambda x: x["gmv"], reverse=True)
+    upd = first.get("updated_at")
+    return {
+        "days": days,
+        "users": total_users,
+        "total_gmv": round(total_amt, 2),
+        "thresholds": {
+            "recency_days": [_num(first.get("r25")), _num(first.get("r50")), _num(first.get("r75"))],
+            "freq": [_num(first.get("f25")), _num(first.get("f50")), _num(first.get("f75"))],
+            "amount": [round(float(_num(first.get("a25")) or 0)),
+                       round(float(_num(first.get("a50")) or 0)),
+                       round(float(_num(first.get("a75")) or 0))],
+        },
+        "segments": segments,
+        "updated_at": upd.strftime("%Y-%m-%d %H:%M:%S") if hasattr(upd, "strftime") else str(upd or ""),
+        "source": "snapshot",
+    }
+
+
+def _rfm_compute_live(days):
+    """实时计算 RFM（原实现，流式拉全量 uid 到 Python 排序取四分位）。"""
+    start = date.today() - timedelta(days=days - 1)
+    import pymysql as _pm
+    conn = _conn()
+    recs = []
+    try:
+        cur = conn.cursor(_pm.cursors.SSDictCursor)
+        cur.execute(
+            f"SELECT uid, MAX(created_at) AS last_at, COUNT(*) AS freq, COALESCE(SUM(receipt), 0) AS amount "
+            f"FROM qrzd_trade WHERE status = 0 AND trade_status IN {STATUS_SQL} AND uid IS NOT NULL AND created_at >= %s "
+            f"GROUP BY uid",
+            (start.strftime("%Y-%m-%d 00:00:00"),),
+        )
+        today = date.today()
+        for row in cur:
+            la = row["last_at"]
+            r_days = (today - (la.date() if hasattr(la, "date") else la)).days
+            recs.append((r_days, int(row["freq"]), float(row["amount"] or 0)))
+        cur.close()
+    finally:
+        conn.close()
+    st = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    if not recs:
+        return {
+            "days": days, "users": 0, "total_gmv": 0, "segments": [],
+            "thresholds": {"recency_days": [0, 0, 0], "freq": [0, 0, 0], "amount": [0, 0, 0]},
+            "updated_at": st, "source": "live",
+        }
+
+    r_vals = sorted(x[0] for x in recs)
+    f_vals = sorted(x[1] for x in recs)
+    a_vals = sorted(x[2] for x in recs)
+
+    def q(arr, p):
+        return arr[min(len(arr) - 1, int(len(arr) * p))]
+
+    r25, r50, r75 = q(r_vals, .25), q(r_vals, .5), q(r_vals, .75)
+    f25, f50, f75 = q(f_vals, .25), q(f_vals, .5), q(f_vals, .75)
+    a25, a50, a75 = q(a_vals, .25), q(a_vals, .5), q(a_vals, .75)
+
+    names = _rfm_segment_names()
+    seg = {}
+    total_amt = 0.0
+    for r_days, f, a in recs:
+        r_sc = 4 if r_days <= r25 else 3 if r_days <= r50 else 2 if r_days <= r75 else 1
+        f_sc = 4 if f >= f75 else 3 if f >= f50 else 2 if f >= f25 else 1
+        a_sc = 4 if a >= a75 else 3 if a >= a50 else 2 if a >= a25 else 1
+        nm = names[(r_sc >= 3, f_sc >= 3, a_sc >= 3)]
+        d = seg.setdefault(nm, {"segment": nm, "users": 0, "gmv": 0.0})
+        d["users"] += 1
+        d["gmv"] += a
+        total_amt += a
+
+    total_users = len(recs)
+    segments = []
+    for d in seg.values():
+        d["gmv"] = round(d["gmv"], 2)
+        d["share_users"] = round(d["users"] / total_users * 100, 2)
+        d["share_gmv"] = round(d["gmv"] / total_amt * 100, 2) if total_amt else 0
+        d["avg_amount"] = round(d["gmv"] / d["users"], 2) if d["users"] else 0
+        segments.append(d)
+    segments.sort(key=lambda x: x["gmv"], reverse=True)
+    return {
+        "days": days,
+        "users": total_users,
+        "total_gmv": round(total_amt, 2),
+        "thresholds": {
+            "recency_days": [r25, r50, r75],
+            "freq": [f25, f50, f75],
+            "amount": [round(a25), round(a50), round(a75)],
+        },
+        "segments": segments,
+        "updated_at": st,
+        "source": "live",
+    }
+
+
+def get_rfm_analysis(days=RFM_DEFAULT_DAYS):
+    """RFM 分层（近 N 天的下单账号：R=最近一次下单距今天数, F=下单次数, M=金额）。
+
+    P4：默认窗口(365) 优先读每日 02:00 写入的快照 qrzd_stats_rfm_snapshot；
+    其他窗口或快照缺失/过期时回退实时计算。
+    """
+    days = max(30, min(int(days), 1095))
+
+    def compute():
+        if days == RFM_DEFAULT_DAYS:
+            snap = _rfm_snapshot_read(days)
+            if snap is not None:
+                return snap
+        return _rfm_compute_live(days)
+
+    return _cache(f"rfm:{days}", TTL_HEAVY, compute)
+
+
+def write_rfm_snapshot(days_list=(RFM_DEFAULT_DAYS,)):
+    """计算指定窗口 RFM 并写入 qrzd_stats_rfm_snapshot（每日 02:00 调度调用）。
+
+    默认只写前端使用的 365 天窗口（单窗口约 30s；更长窗口全量流式会超出 60s
+    读超时，故其余窗口仍按需实时计算）。写入：每窗口每分层一行，冗余总用户数、
+    总 GMV 与 R/F/M 四分位阈值。
+    """
+    today_s = date.today().strftime("%Y-%m-%d")
+    written = 0
+    for days in days_list:
+        data = _rfm_compute_live(days)
+        th = data.get("thresholds") or {}
+        rec = th.get("recency_days") or [0, 0, 0]
+        fr = th.get("freq") or [0, 0, 0]
+        am = th.get("amount") or [0, 0, 0]
+        conn = _conn()
+        try:
+            cur = conn.cursor()
+            cur.execute(
+                f"DELETE FROM {PREG_RFM} WHERE snapshot_date = %s AND window_days = %s",
+                (today_s, days),
+            )
+            for s in data.get("segments") or []:
+                cur.execute(
+                    f"INSERT INTO {PREG_RFM} "
+                    "(snapshot_date, window_days, segment, users, gmv, users_total, gmv_total, "
+                    " r25, r50, r75, f25, f50, f75, a25, a50, a75, updated_at) "
+                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW())",
+                    (
+                        today_s, days, s["segment"], s["users"], s["gmv"],
+                        data["users"], data["total_gmv"],
+                        int(rec[0]), int(rec[1]), int(rec[2]),
+                        int(fr[0]), int(fr[1]), int(fr[2]),
+                        float(am[0]), float(am[1]), float(am[2]),
+                    ),
+                )
+            conn.commit()
+            written += len(data.get("segments") or [])
+        finally:
+            conn.close()
+    clear_cache()
+    return written
+
+
+# ==============================================================================
+# 九、统一「查看更多」分页查询接口
+# ==============================================================================
+def _paginate_list(rows, page=1, page_size=20):
+    page = max(1, int(page or 1))
+    page_size = max(1, min(int(page_size or 20), 200))
+    total = len(rows)
+    start_idx = (page - 1) * page_size
+    return {
+        "rows": rows[start_idx:start_idx + page_size],
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+    }
+
+
+def get_merchants_page(page=1, page_size=20, q="", channel=""):
+    """全量商户交易排行（支持名称/商户号搜索、渠道筛选、分页）。"""
+    def load_all():
+        rows = _query("""
+            SELECT merchant_no,
+                   COALESCE(MAX(merchant_name), merchant_no) AS merchant_name,
+                   SUM(orders) AS orders,
+                   SUM(gmv) AS gmv
+            FROM qrzd_stats_merchant_daily
+            GROUP BY merchant_no
+            ORDER BY gmv DESC
+        """)
+        out = []
+        for idx, r in enumerate(rows, 1):
+            ch = merchant_channel(r["merchant_no"])
+            raw_name = r["merchant_name"] or r["merchant_no"]
+            out.append({
+                "rank": idx,
+                "merchant_no": r["merchant_no"],
+                "name": raw_name,
+                "channel": ch,
+                "channel_label": CHANNEL_NAMES.get(ch, "—"),
+                "orders": _num(r["orders"]),
+                "gmv": round(float(_num(r["gmv"])), 2),
+            })
+        return out
+
+    rows = _cache("all_merchants_rank", TTL_HISTORY, load_all)
+    ch_f = (channel or "").strip().lower()
+    if ch_f in ("abc", "llpay"):
+        rows = [r for r in rows if r["channel"] == ch_f]
+    kw = (q or "").strip().lower()
+    if kw:
+        rows = [r for r in rows if kw in str(r["name"]).lower() or kw in str(r["merchant_no"]).lower()]
+    return _paginate_list(rows, page, page_size)
+
+
+def get_schools_page(days=90, start=None, end=None, page=1, page_size=20, q=""):
+    """全量学校排行（支持学校/省/市搜索、分页）。"""
+    days = max(1, min(int(days), 1095))
+    start, end = _resolve_range(days, start, end)
+
+    def load_all():
+        tot = _one("""
+            SELECT COALESCE(SUM(gmv), 0) AS gmv
+            FROM qrzd_stats_school_daily
+            WHERE stat_date BETWEEN %s AND %s
+        """, (start, end))
+        total_gmv = _num(tot.get("gmv"))
+        raw = _query("""
+            SELECT d.school_id, s.name AS school_name,
+                   s.province_name, s.city_name,
+                   SUM(d.orders) AS orders,
+                   SUM(d.gmv) AS gmv,
+                   SUM(d.refund_orders) AS refund_orders
+            FROM qrzd_stats_school_daily d
+            LEFT JOIN qrzd_school s ON s.id = d.school_id
+            WHERE d.stat_date BETWEEN %s AND %s
+            GROUP BY d.school_id, s.name, s.province_name, s.city_name
+            ORDER BY gmv DESC
+        """, (start, end))
+        out = []
+        for idx, r in enumerate(raw, 1):
+            g = _num(r["gmv"])
+            o = _num(r["orders"])
+            ro = _num(r["refund_orders"])
+            out.append({
+                "rank": idx,
+                "school_id": r["school_id"],
+                "school_name": r["school_name"] or f"学校#{r['school_id']}",
+                "province_name": r["province_name"] or "",
+                "city_name": r["city_name"] or "",
+                "orders": o,
+                "gmv": round(float(g), 2),
+                "share_gmv": _rate(g, total_gmv),
+                "refund_rate": _rate(ro, o),
+            })
+        return out
+
+    rows = _cache(f"all_schools_rank:{start}:{end}", TTL_HISTORY, load_all)
+    kw = (q or "").strip().lower()
+    if kw:
+        rows = [
+            r for r in rows
+            if kw in r["school_name"].lower()
+            or kw in r["province_name"].lower()
+            or kw in r["city_name"].lower()
+        ]
+    return _paginate_list(rows, page, page_size)
+
+
+def get_product_rank_page(dim="pack", days=90, start=None, end=None, page=1, page_size=20, q=""):
+    """商品维度全量排行分页（dim: pack | magazine | publisher | refund）。"""
+    dim = (dim or "pack").lower()
+    if dim not in ("pack", "magazine", "publisher", "refund"):
+        raise ValueError("dim 仅支持 pack / magazine / publisher / refund")
+    days = max(1, min(int(days), 1095))
+    start, end = _resolve_range(days, start, end)
+    s_dt = start.strftime("%Y-%m-%d 00:00:00")
+    e_dt = (end + timedelta(days=1)).strftime("%Y-%m-%d 00:00:00")
+
+    def load_all():
+        if dim == "pack":
+            raw = _query("""
+                SELECT item_pack_id,
+                       COALESCE(MAX(title), CONCAT('套餐#', item_pack_id)) AS name,
+                       SUM(orders) AS orders, SUM(gmv) AS gmv
+                FROM qrzd_stats_pack_daily
+                WHERE stat_date BETWEEN %s AND %s
+                GROUP BY item_pack_id ORDER BY orders DESC
+            """, (start, end))
+            return [{
+                "rank": i + 1, "name": r["name"],
+                "orders": _num(r["orders"]), "gmv": round(float(_num(r["gmv"])), 2),
+            } for i, r in enumerate(raw)]
+        if dim == "magazine":
+            acc = {}
+            for r in _item_sales_raw(start, end):
+                name = r["name"]
+                slot = acc.setdefault(name, {"orders": 0.0, "quantity": 0.0, "gmv": 0.0, "press": r["press"] or ""})
+                slot["orders"] += float(_num(r["orders"]))
+                slot["quantity"] += float(_num(r["quantity"]))
+                slot["gmv"] += float(_num(r["gmv"]))
+            rows = sorted(acc.items(), key=lambda kv: -kv[1]["quantity"])
+            return [{
+                "rank": i + 1, "name": name, "press": v["press"],
+                "orders": round(v["orders"]), "quantity": round(v["quantity"]),
+                "gmv": round(v["gmv"], 2),
+            } for i, (name, v) in enumerate(rows)]
+        if dim == "publisher":
+            acc = {}
+            for r in _item_sales_raw(start, end):
+                press = r["press"]
+                if not press:
+                    continue
+                slot = acc.setdefault(press, {"orders": 0.0, "quantity": 0.0, "gmv": 0.0})
+                slot["orders"] += float(_num(r["orders"]))
+                slot["quantity"] += float(_num(r["quantity"]))
+                slot["gmv"] += float(_num(r["gmv"]))
+            rows = sorted(acc.items(), key=lambda kv: -kv[1]["quantity"])
+            return [{
+                "rank": i + 1, "name": press,
+                "orders": round(v["orders"]), "quantity": round(v["quantity"]),
+                "gmv": round(v["gmv"], 2),
+            } for i, (press, v) in enumerate(rows)]
+        rows = _item_refund_raw(start, end)
+        return [{
+            "rank": i + 1, "name": r["name"],
+            "refund_orders": _num(r["refund_orders"]),
+            "refund_amount": round(float(_num(r["refund_amount"])), 2),
+        } for i, r in enumerate(rows)]
+
+    rows = _cache(f"product_rank_all:{dim}:{start}:{end}", TTL_HEAVY, load_all)
+    kw = (q or "").strip().lower()
+    if kw:
+        rows = [
+            r for r in rows
+            if kw in str(r.get("name", "")).lower() or kw in str(r.get("press", "")).lower()
+        ]
+    return _paginate_list(rows, page, page_size)
+
+
+# ==============================================================================
+# 公司自研杂志专项统计（按商品名归类，互斥匹配，顺序即优先级）
+# 说明：库内同一杂志名下会有大量期号/版本 item，且「看图说话」实际库名为「看图说画」，
+#       故按名称归类而非 item_id；顺序保证「兴趣英语基础版/提升版」不被「兴趣英语」重复计入。
+# ==============================================================================
+# 注意：订单明细里「漫画国学」实际写作「漫话国学」，两者都归入用户口径的「漫画国学」。
+OWN_MAGAZINE_GROUPS = [
+    ("manhua_guoxue", "漫画国学", lambda n: "漫画国学" in n or "漫话国学" in n),
+    ("xihuan_xiezuowen", "喜欢写作文", lambda n: "喜欢写作文" in n),
+    ("youmo_dashi", "幽默大师", lambda n: "幽默大师" in n),
+    ("kantu_shuohua", "看图说话", lambda n: "看图说画" in n or "看图说话" in n),
+    ("nailong_lailai", "奶龙来了", lambda n: "奶龙来了" in n),
+    ("xingqu_basic", "兴趣英语基础版", lambda n: "兴趣英语" in n and ("基础版" in n or "1-3" in n)),
+    ("xingqu_advanced", "兴趣英语提升版", lambda n: "兴趣英语" in n and ("提升版" in n or "4-6" in n)),
+    ("xingqu_yingyu", "兴趣英语", lambda n: "兴趣英语" in n),
+]
+OWN_MAGAZINE_LIKE = (
+    "%漫画国学%", "%漫话国学%", "%喜欢写作文%", "%幽默大师%",
+    "%看图说画%", "%看图说话%", "%奶龙来了%", "%兴趣英语%",
+)
+OWN_MAGAZINE_DAILY_TABLE = "qrzd_stats_own_magazine_daily"
+
+
+def _own_magazine_group(name):
+    n = str(name or "").strip()
+    for key, label, match in OWN_MAGAZINE_GROUPS:
+        if match(n):
+            return key, label
+    return None, None
+
+
+def get_own_magazines_analytics(days=90, start=None, end=None):
+    """公司自研 8 个杂志系列的真实销量 / 销售额 / 占比 / 每日趋势 / 商品名明细。
+
+    数据源：订单明细 qrzd_trade_detail（每行=订单内一个商品），口径与全站一致
+    （status=0 AND trade_status IN (2,3,4,5,9,14)）。历史读预聚合日宽表
+    qrzd_stats_own_magazine_daily（19/20 号 SQL 维护），当日实时读明细表。
+    严禁使用 qrzd_item_pack_detail 按套餐展开，否则一个套餐含几十个商品会把订单和
+    GMV 重复放大几十倍。
+    """
+    days = max(1, min(int(days), 1095))
+    s, e = _resolve_range(days, start, end)
+    cache_key = f"own_magazines:v2:{s}:{e}"
+    today = date.today()
+
+    def load():
+        raw = []
+        # 历史（截至昨日）走预聚合日宽表
+        hist_end = min(e, today - timedelta(days=1))
+        if s <= hist_end:
+            raw.extend(_query(f"""
+                SELECT stat_date, name, orders, quantity, gmv
+                FROM {OWN_MAGAZINE_DAILY_TABLE}
+                WHERE stat_date BETWEEN %s AND %s
+            """, (s, hist_end)))
+        # 当日走订单明细实时查询（当天数据量小，保证不延迟）
+        if e >= today:
+            day_start = today.strftime("%Y-%m-%d 00:00:00")
+            day_end = (today + timedelta(days=1)).strftime("%Y-%m-%d 00:00:00")
+            like_sql = " OR ".join(["d.name LIKE %s"] * len(OWN_MAGAZINE_LIKE))
+            raw.extend(_query(f"""
+                SELECT DATE(d.created_at) AS stat_date, d.name,
+                       COUNT(*) AS orders,
+                       SUM(d.quantity) AS quantity,
+                       SUM(d.fee * d.quantity) AS gmv
+                FROM qrzd_trade_detail d
+                WHERE d.status = 0
+                  AND d.trade_status IN {STATUS_SQL}
+                  AND d.created_at >= %s
+                  AND d.created_at <  %s
+                  AND ({like_sql})
+                GROUP BY DATE(d.created_at), d.name
+            """, (day_start, day_end, *OWN_MAGAZINE_LIKE)))
+
+        groups = {
+            key: {"key": key, "label": label, "orders": 0.0, "quantity": 0.0, "gmv": 0.0, "names": set()}
+            for key, label, _ in OWN_MAGAZINE_GROUPS
+        }
+        daily = {}
+        breakdown = {}
+
+        for r in raw:
+            gk, _gl = _own_magazine_group(r["name"])
+            if not gk:
+                continue
+            orders = float(_num(r["orders"]))
+            quantity = float(_num(r["quantity"]))
+            gmv = float(_num(r["gmv"]))
+            name = str(r["name"] or "").strip()
+            day = str(r["stat_date"])[:10]
+
+            groups[gk]["orders"] += orders
+            groups[gk]["quantity"] += quantity
+            groups[gk]["gmv"] += gmv
+            groups[gk]["names"].add(name)
+
+            d_slot = daily.setdefault(day, {"orders": 0.0, "quantity": 0.0, "gmv": 0.0})
+            d_slot["orders"] += orders
+            d_slot["quantity"] += quantity
+            d_slot["gmv"] += gmv
+
+            b_slot = breakdown.setdefault(name, {
+                "name": name, "group": gk, "orders": 0.0, "quantity": 0.0, "gmv": 0.0
+            })
+            b_slot["orders"] += orders
+            b_slot["quantity"] += quantity
+            b_slot["gmv"] += gmv
+
+        total_orders = sum(g["orders"] for g in groups.values())
+        total_qty = sum(g["quantity"] for g in groups.values())
+        total_gmv = sum(g["gmv"] for g in groups.values())
+
+        items = []
+        for g in groups.values():
+            g["orders"] = round(g["orders"])
+            g["quantity"] = round(g["quantity"])
+            g["gmv"] = round(g["gmv"], 2)
+            g["order_share"] = round(g["orders"] / total_orders * 100, 2) if total_orders else 0.0
+            g["gmv_share"] = round(g["gmv"] / total_gmv * 100, 2) if total_gmv else 0.0
+            g["names"] = sorted(g["names"])
+            items.append(g)
+        items.sort(key=lambda x: -x["quantity"])
+
+        trend = []
+        cur = s
+        while cur <= e:
+            slot = daily.get(str(cur), {"orders": 0.0, "quantity": 0.0, "gmv": 0.0})
+            trend.append({
+                "date": str(cur),
+                "orders": round(slot["orders"]),
+                "quantity": round(slot["quantity"]),
+                "gmv": round(slot["gmv"], 2),
+            })
+            cur += timedelta(days=1)
+
+        names = sorted(breakdown.values(), key=lambda x: -x["quantity"])
+        for b in names:
+            b["orders"] = round(b["orders"])
+            b["quantity"] = round(b["quantity"])
+            b["gmv"] = round(b["gmv"], 2)
+
+        return {
+            "range": {"start": str(s), "end": str(e), "days": (e - s).days + 1},
+            "total": {
+                "orders": round(total_orders),
+                "quantity": round(total_qty),
+                "gmv": round(total_gmv, 2),
+                "group_count": len(items),
+                "name_count": len(names),
+            },
+            "items": items,
+            "trend": trend,
+            "breakdown": names,
+            "note": "口径：订单明细（每个商品单独计销量/销售额），与全站有效交易状态一致；库内「漫话国学」归入漫画国学、「看图说画」归入看图说话（含注音版与组合包）。",
+        }
+
+    return _cache(cache_key, TTL_TODAY, load)
+
+
+def get_region_page(level="province", province_id=None, days=90, start=None, end=None, page=1, page_size=20, q=""):
+    """区域全量排行分页（province | city）。"""
+    days = max(1, min(int(days), 1095))
+    start, end = _resolve_range(days, start, end)
+
+    def load_all():
+        if level == "province":
+            rows = _province_ranking(start, end)
+            return [{"rank": i + 1, **r} for i, r in enumerate(rows)]
+        if province_id:
+            raw = _query("""
+                SELECT city_id, COALESCE(MAX(city_name), '') AS city_name,
+                       COALESCE(MAX(province_name), '') AS province_name,
+                       SUM(orders) AS orders, SUM(gmv) AS gmv
+                FROM qrzd_stats_region_daily
+                WHERE stat_date BETWEEN %s AND %s AND province_id = %s AND city_id <> 0
+                GROUP BY city_id ORDER BY gmv DESC
+            """, (start, end, int(province_id)))
+        else:
+            raw = _query("""
+                SELECT city_id, COALESCE(MAX(city_name), '') AS city_name,
+                       COALESCE(MAX(province_name), '') AS province_name,
+                       SUM(orders) AS orders, SUM(gmv) AS gmv
+                FROM qrzd_stats_region_daily
+                WHERE stat_date BETWEEN %s AND %s AND city_id <> 0
+                GROUP BY city_id ORDER BY gmv DESC
+            """, (start, end))
+        return [{
+            "rank": i + 1,
+            "city_id": r["city_id"],
+            "city_name": r["city_name"] or "",
+            "province_name": r["province_name"] or "",
+            "orders": _num(r["orders"]),
+            "gmv": round(float(_num(r["gmv"])), 2),
+        } for i, r in enumerate(raw)]
+
+    rows = _cache(f"region_all:{level}:{province_id or 0}:{start}:{end}", TTL_HISTORY, load_all)
+    kw = (q or "").strip().lower()
+    if kw:
+        rows = [
+            r for r in rows
+            if kw in str(r.get("province_name", "")).lower() or kw in str(r.get("city_name", "")).lower()
+        ]
+    return _paginate_list(rows, page, page_size)
+
+
+def get_subscription_schools_page(days=365, start=None, end=None, page=1, page_size=20, q=""):
+    """订阅到期账号学校全量排行（支持搜索与分页）。"""
+    days = max(1, min(int(days), 1095))
+    start, end = _resolve_range(days, start, end)
+    s_m, e_m = start.strftime("%Y-%m"), end.strftime("%Y-%m")
+
+    def load_all():
+        raw = _query("""
+            SELECT sub.school_id, s.name AS school_name, s.province_name, s.city_name,
+                   SUM(sub.expired_users) AS expired_users,
+                   SUM(sub.renewed_users) AS renewed_users
+            FROM qrzd_stats_subscription sub
+            LEFT JOIN qrzd_school s ON s.id = sub.school_id
+            WHERE sub.expire_month BETWEEN %s AND %s
+            GROUP BY sub.school_id, s.name, s.province_name, s.city_name
+            ORDER BY expired_users DESC
+        """, (s_m, e_m))
+        out = []
+        for idx, r in enumerate(raw, 1):
+            ex = _num(r["expired_users"])
+            rn = _num(r["renewed_users"])
+            out.append({
+                "rank": idx,
+                "school_id": r["school_id"],
+                "school_name": r["school_name"] or f"学校#{r['school_id']}",
+                "province_name": r["province_name"] or "",
+                "city_name": r["city_name"] or "",
+                "expired_users": ex,
+                "renewed_users": rn,
+                "renewal_rate": _rate(rn, ex),
+            })
+        return out
+
+    rows = _cache(f"sub_schools_all:{s_m}:{e_m}", TTL_HISTORY, load_all)
+    kw = (q or "").strip().lower()
+    if kw:
+        rows = [
+            r for r in rows
+            if kw in r["school_name"].lower() or kw in r["province_name"].lower() or kw in r["city_name"].lower()
+        ]
+    return _paginate_list(rows, page, page_size)
+
+
+def get_unpaid_orders_page(days=90, start=None, end=None, page=1, page_size=20, q=""):
+    """未支付订单名单分页查询（手机号脱敏，支持订单号/学校搜索）。"""
+    days = max(1, min(int(days), 1095))
+    start, end = _resolve_range(days, start, end)
+    page = max(1, int(page or 1))
+    page_size = max(1, min(int(page_size or 20), 200))
+    offset = (page - 1) * page_size
+    s_dt = start.strftime("%Y-%m-%d 00:00:00")
+    e_dt = (end + timedelta(days=1)).strftime("%Y-%m-%d 00:00:00")
+    kw = (q or "").strip()
+
+    where_kw = ""
+    params = [s_dt, e_dt]
+    if kw:
+        where_kw = " AND (t.no LIKE %s OR s.name LIKE %s OR p.title LIKE %s)"
+        like = f"%{kw}%"
+        params.extend([like, like, like])
+
+    total_row = _one(f"""
+        SELECT COUNT(*) AS c
+        FROM qrzd_trade t
+        LEFT JOIN qrzd_school s ON s.id = t.school_id
+        LEFT JOIN qrzd_item_pack p ON p.id = t.item_pack_id
+        WHERE t.status = 0 AND t.pay_status = 1
+          AND t.created_at >= %s AND t.created_at < %s {where_kw}
+    """, tuple(params))
+    rows = _query(f"""
+        SELECT t.no, t.created_at, t.total_fee, t.payment_channel, t.grade_name,
+               s.name AS school_name, p.title AS pack_title,
+               t.child_mobile, t.consignee_mobile
+        FROM qrzd_trade t
+        LEFT JOIN qrzd_school s ON s.id = t.school_id
+        LEFT JOIN qrzd_item_pack p ON p.id = t.item_pack_id
+        WHERE t.status = 0 AND t.pay_status = 1
+          AND t.created_at >= %s AND t.created_at < %s {where_kw}
+        ORDER BY t.created_at DESC
+        LIMIT %s OFFSET %s
+    """, tuple(params + [page_size, offset]))
+    out = [{
+        "order_no": r["no"],
+        "created_at": r["created_at"].strftime("%Y-%m-%d %H:%M:%S") if hasattr(r["created_at"], "strftime") else str(r["created_at"]),
+        "amount": _num(r["total_fee"]),
+        "channel": _CHANNEL_NAMES.get(r["payment_channel"], "—"),
+        "school_name": r["school_name"] or "",
+        "grade_name": r["grade_name"] or "",
+        "pack_title": r["pack_title"] or "",
+        "mobile": _mask_mobile(r["child_mobile"] or r["consignee_mobile"]),
+    } for r in rows]
+    return {"rows": out, "total": _num(total_row.get("c")), "page": page, "page_size": page_size}
+
+
+def get_unrenewed_accounts_page(month, page=1, page_size=20, q=""):
+    """到期未续订名单分页查询（手机号脱敏，支持学校/年级/UID 搜索）。"""
+    data = get_unrenewed_accounts(month, limit=5000)
+    rows = data.get("rows", [])
+    kw = (q or "").strip().lower()
+    if kw:
+        rows = [
+            r for r in rows
+            if kw in str(r.get("school_name", "")).lower()
+            or kw in str(r.get("grade_name", "")).lower()
+            or kw in str(r.get("uid", "")).lower()
+        ]
+    paged = _paginate_list(rows, page, page_size)
+    paged["month"] = data.get("month")
+    return paged
+
+
+
+# ==============================================================================
+# 沉默商户监控（独立模块）
+# 商户长期无订单可能被渠道暂停交易，按最后有订单日期分级：
+#   30~59 天 = 提醒(warn)，60~89 天 = 重点关注(high)，>=90 天 = 高风险(danger)
+# 数据源：qrzd_stats_merchant_daily（按 merchant_no 聚合的每日订单），渠道复用 _merchant_channel_map。
+# ==============================================================================
+SILENT_LEVELS = [
+    (30, 60, "warn", "提醒"),
+    (60, 90, "high", "重点关注"),
+    (90, 10000, "danger", "高风险"),
+]
+
+
+def _silent_level(days):
+    for lo, hi, key, label in SILENT_LEVELS:
+        if lo <= days < hi:
+            return key, label
+    return ("", "") if days < 30 else ("danger", "高风险")
+
+
+def get_silent_merchants(page=1, page_size=20, q="", channel="", level="", min_days=30):
+    """沉默商户列表：按最后有订单日期算沉默天数，支持分级/渠道/名称筛选与分页。"""
+    min_days = max(1, min(int(min_days), 3650))
+
+    def load_all():
+        today = date.today()
+        # 每个商户的最后有订单日期 + 近 90 天订单/GMV
+        cutoff90 = today - timedelta(days=90)
+        rows = _query("""
+            SELECT merchant_no,
+                   COALESCE(MAX(merchant_name), merchant_no) AS name,
+                   MAX(stat_date) AS last_date,
+                   SUM(CASE WHEN stat_date >= %s THEN orders ELSE 0 END) AS orders90,
+                   SUM(CASE WHEN stat_date >= %s THEN gmv ELSE 0 END) AS gmv90,
+                   SUM(orders) AS orders_all,
+                   SUM(gmv) AS gmv_all
+            FROM qrzd_stats_merchant_daily
+            GROUP BY merchant_no
+        """, (cutoff90, cutoff90))
+        out = []
+        for r in rows:
+            last = r["last_date"]
+            if not last:
+                continue
+            days = (today - last).days
+            if days < min_days:
+                continue
+            lv, lv_label = _silent_level(days)
+            ch = merchant_channel(r["merchant_no"])
+            out.append({
+                "merchant_no": r["merchant_no"],
+                "name": r["name"] or r["merchant_no"],
+                "channel": ch,
+                "channel_label": CHANNEL_NAMES.get(ch, "—"),
+                "last_order_date": str(last),
+                "silent_days": days,
+                "level": lv,
+                "level_label": lv_label,
+                "orders90": _num(r["orders90"]),
+                "gmv90": round(float(_num(r["gmv90"])), 2),
+                "orders_all": _num(r["orders_all"]),
+                "gmv_all": round(float(_num(r["gmv_all"])), 2),
+            })
+        out.sort(key=lambda x: (-x["silent_days"], -x["gmv90"]))
+        return out
+
+    rows = _cache(f"silent_merchants:{min_days}", TTL_HISTORY, load_all)
+    ch_f = (channel or "").strip().lower()
+    if ch_f in ("abc", "llpay"):
+        rows = [r for r in rows if r["channel"] == ch_f]
+    lv_f = (level or "").strip().lower()
+    if lv_f in ("warn", "high", "danger"):
+        rows = [r for r in rows if r["level"] == lv_f]
+    kw = (q or "").strip().lower()
+    if kw:
+        rows = [r for r in rows if kw in str(r["name"]).lower() or kw in str(r["merchant_no"]).lower()]
+
+    summary = {
+        "total": len(rows),
+        "warn": sum(1 for r in rows if r["level"] == "warn"),
+        "high": sum(1 for r in rows if r["level"] == "high"),
+        "danger": sum(1 for r in rows if r["level"] == "danger"),
+        "max_days": max((r["silent_days"] for r in rows), default=0),
+    }
+    paged = _paginate_list(rows, page, page_size)
+    paged["summary"] = summary
+    return paged

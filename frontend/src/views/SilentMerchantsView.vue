@@ -1,0 +1,187 @@
+<script setup>
+import { ref, computed, onMounted } from 'vue'
+import * as api from '../api'
+import Icon from '../components/Icon.vue'
+import { fmtNum, fmtMoney } from '../utils/format'
+
+const loading = ref(false)
+const error = ref('')
+const data = ref(null)
+const q = ref('')
+const channel = ref('')
+const level = ref('')
+const minDays = ref(30)
+const page = ref(1)
+const pageSize = ref(20)
+
+const levelOptions = [
+  { value: '', label: '全部等级' },
+  { value: 'warn', label: '提醒 30-59天' },
+  { value: 'high', label: '重点关注 60-89天' },
+  { value: 'danger', label: '高风险 ≥90天' }
+]
+const channelOptions = [
+  { value: '', label: '全部渠道' },
+  { value: 'abc', label: '农行' },
+  { value: 'llpay', label: '连连' }
+]
+const levelText = { warn: '提醒', high: '重点关注', danger: '高风险' }
+
+async function load() {
+  loading.value = true
+  error.value = ''
+  try {
+    const r = await api.getSilentMerchants(page.value, pageSize.value, q.value, channel.value, level.value, minDays.value)
+    data.value = r.data
+  } catch (e) {
+    error.value = e.message || '加载失败'
+  } finally {
+    loading.value = false
+  }
+}
+function onFilter() { page.value = 1; load() }
+function onPage(p) { page.value = p; load() }
+function onPageSize(e) { pageSize.value = Number(e.target.value); page.value = 1; load() }
+
+async function exportExcel() {
+  try {
+    await api.downloadExport('silent_merchants', 90)
+  } catch (e) {
+    error.value = e.message || '导出失败'
+  }
+}
+
+const totalPages = computed(() => data.value ? Math.ceil(data.value.total / pageSize.value) : 0)
+const pages = computed(() => {
+  const t = totalPages.value
+  const cur = page.value
+  const out = []
+  for (let i = 1; i <= t; i++) {
+    if (i === 1 || i === t || Math.abs(i - cur) <= 2) out.push(i)
+  }
+  return out
+})
+function fmtDate(s) { return s || '—' }
+
+onMounted(load)
+</script>
+
+<template>
+  <div class="analytics-page">
+    <div v-if="error" class="error-banner">{{ error }}</div>
+
+    <div class="card">
+      <div class="card-title">
+        <Icon name="alert" />沉默商户监控
+        <button class="btn-outline" style="margin-left:auto" @click="exportExcel">导出 Excel</button>
+      </div>
+      <p class="desc">商户长期无订单可能被渠道暂停交易。按最后有订单日期分级：提醒 30-59 天、重点关注 60-89 天、高风险 ≥90 天。</p>
+      <div class="filters">
+        <input v-model="q" class="ipt" placeholder="搜索商户名称 / 商户号" @keyup.enter="onFilter" />
+        <select v-model="channel" class="ipt" @change="onFilter">
+          <option v-for="o in channelOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
+        </select>
+        <select v-model="level" class="ipt" @change="onFilter">
+          <option v-for="o in levelOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
+        </select>
+        <select v-model.number="minDays" class="ipt" @change="onFilter">
+          <option :value="30">≥30天无订单</option>
+          <option :value="60">≥60天无订单</option>
+          <option :value="90">≥90天无订单</option>
+        </select>
+        <button class="btn-primary" @click="onFilter">筛选</button>
+      </div>
+    </div>
+
+    <div v-if="!data && loading" class="card" style="padding:24px;color:var(--text-muted)">加载中...</div>
+
+    <template v-if="data">
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">沉默商户总数</div>
+          <div class="kpi-value">{{ fmtNum(data.summary.total) }}</div>
+          <div class="kpi-split">≥ {{ minDays }} 天无订单</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">提醒 30-59天</div>
+          <div class="kpi-value">{{ fmtNum(data.summary.warn) }}</div>
+          <div class="kpi-split">需关注</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">重点关注 60-89天</div>
+          <div class="kpi-value">{{ fmtNum(data.summary.high) }}</div>
+          <div class="kpi-split">建议跟进</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">高风险 ≥90天</div>
+          <div class="kpi-value danger-text">{{ fmtNum(data.summary.danger) }}</div>
+          <div class="kpi-split">最长 {{ data.summary.max_days }} 天</div>
+        </div>
+      </div>
+
+      <div class="card chart-card">
+        <div class="card-title"><Icon name="users" />商户列表 <span class="meta">共 {{ data.total }} 家</span></div>
+        <div v-if="!data.rows.length" class="chart-empty" style="height:120px">当前筛选条件下无沉默商户。</div>
+        <div v-else class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>商户名称</th>
+                <th>渠道</th>
+                <th>最后下单</th>
+                <th class="num">沉默天数</th>
+                <th>风险等级</th>
+                <th class="num">近90天订单</th>
+                <th class="num">近90天GMV</th>
+                <th class="num">累计GMV</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="r in data.rows" :key="r.merchant_no">
+                <td><b>{{ r.name }}</b><br /><span class="mono sub">{{ r.merchant_no }}</span></td>
+                <td>{{ r.channel_label }}</td>
+                <td class="mono">{{ fmtDate(r.last_order_date) }}</td>
+                <td class="num mono">{{ r.silent_days }}</td>
+                <td><span class="badge-level" :class="'lv-' + r.level">{{ r.level_label }}</span></td>
+                <td class="num mono">{{ fmtNum(r.orders90) }}</td>
+                <td class="num mono">¥{{ fmtMoney(r.gmv90) }}</td>
+                <td class="num mono">¥{{ fmtMoney(r.gmv_all) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="pager">
+          <span>每页
+            <select class="ipt-small" :value="pageSize" @change="onPageSize">
+              <option :value="20">20</option><option :value="50">50</option><option :value="100">100</option>
+            </select> 条
+          </span>
+          <div class="pager-btns">
+            <button class="btn-mini" :disabled="page <= 1" @click="onPage(page - 1)">上一页</button>
+            <button v-for="p in pages" :key="p" class="btn-mini" :class="{ active: p === page }" @click="onPage(p)">{{ p }}</button>
+            <button class="btn-mini" :disabled="page >= totalPages" @click="onPage(page + 1)">下一页</button>
+          </div>
+        </div>
+      </div>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.desc { font-size: 12px; color: var(--text-muted); margin: 8px 0 14px; line-height: 1.6; }
+.filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.filters .ipt { min-width: 140px; }
+.danger-text { color: var(--status-err); }
+.badge-level { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11px; white-space: nowrap; }
+.lv-warn { background: var(--status-warn-bg); color: var(--status-warn); }
+.lv-high { background: #FEF3C7; color: #B45309; }
+.lv-danger { background: var(--status-err-bg); color: var(--status-err); }
+.sub { font-size: 11px; color: var(--text-muted); }
+.pager { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 14px; font-size: 12px; color: var(--text-sub); }
+.pager-btns { display: flex; gap: 4px; flex-wrap: wrap; }
+.btn-mini.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+@media (max-width: 768px) {
+  .filters .ipt { flex: 1 1 45%; min-width: 0; }
+  .pager { justify-content: center; }
+}
+</style>

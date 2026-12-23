@@ -1,0 +1,100 @@
+# =============================================================================
+# QRZD 运营数据中心 —— 一键部署（Web + 独立 Worker 双服务）
+#
+#   qrzd-ops    : FastAPI + uvicorn（托管前端静态资源），不跑定时任务
+#   qrzd-worker : APScheduler 常驻进程（每日 02:00 昨日增量 / 每 30 分钟当日补刷 /
+#                 周一 08:00 周报 / 每月 1 日 08:00 月报），复用 qrzd-ops 镜像
+#
+#   1) 复制 .env.example 为 .env 并修改（或用 deploy/install-centos.sh 自动生成）
+#   2) docker compose up -d --build      （CentOS 7 无插件时用 docker-compose）
+#   3) 默认只监听 127.0.0.1:8000，由宿主机 Nginx 反代域名；
+#      注意：web 必须用 server.py __main__ 启动（单进程），不要开多 worker/多副本
+#
+# 端口规划：
+#   本项目       ：8000（仅本机回环，可 .env 的 QRZD_HOST_PORT 调整）· 不占用 80/443
+#
+# 兼容 docker-compose v1（1.27+）与 docker compose v2，未写 version 字段。
+# =============================================================================
+services:
+  qrzd-ops:
+    build:
+      context: .
+      args:
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmmirror.com}
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://mirrors.aliyun.com/pypi/simple}
+        APT_MIRROR: ${APT_MIRROR:-mirrors.aliyun.com}
+    image: qrzd-ops:1.0
+    container_name: qrzd-ops
+    restart: unless-stopped
+    environment:
+      # 定时任务按东八区日期触发（02:00 昨日增量 / 每 30 分钟当日补刷 / 周报月报）
+      TZ: Asia/Shanghai
+      PYTHONUNBUFFERED: "1"
+      # P7：web 进程不跑调度，由 qrzd-worker 独占（避免两进程重复刷新）
+      QRZD_RUN_SCHEDULER: "0"
+      # 数据库连接（阿里云 RDS MySQL · 服务器与 RDS 同 VPC 时用 -vpc-rw 内网地址）
+      QRZD_DB_HOST: "${QRZD_DB_HOST:-your-rds-vpc-endpoint.mysql.rds.aliyuncs.com}"
+      QRZD_DB_PORT: "${QRZD_DB_PORT:-3306}"
+      QRZD_DB_USER: "${QRZD_DB_USER:-your_db_user}"
+      QRZD_DB_PASSWORD: "${QRZD_DB_PASSWORD:-}"
+      QRZD_DB_NAME: "${QRZD_DB_NAME:-qrzd}"
+      # 登录 token 签名密钥（生产必须覆盖为随机长串）
+      QRZD_TOKEN_SECRET: "${QRZD_TOKEN_SECRET:-qrzd-ops-center-dev-secret-change-me}"
+      # 允许跨域来源（同源反代时设为实际域名，如 https://dashboard.example.com）
+      QRZD_CORS_ORIGINS: "${QRZD_CORS_ORIGINS:-*}"
+      # 登录源：默认启用本地固定账号兜底（1）；设为 0 仅允许 qrzd_admin 内部账号登录
+      QRZD_LOCAL_AUTH: "${QRZD_LOCAL_AUTH:-1}"
+      # qrzd_admin 账号角色覆盖（默认全部映射为 admin；逗号分隔用户名）
+      QRZD_OPS_USERS: "${QRZD_OPS_USERS:-}"
+      QRZD_FINANCE_USERS: "${QRZD_FINANCE_USERS:-}"
+    volumes:
+      # 税表输出 / 对账明细输出 / 经营周报月报：持久化，重建镜像不丢文件
+      # :Z 让 SELinux 开启的 CentOS 自动打容器标签，非 SELinux 系统自动忽略
+      - "./data/tax:/app/backend/报税报表:Z"
+      - "./data/output:/app/backend/output:Z"
+      - "./data/reports:/app/backend/reports:Z"
+    ports:
+      # 默认只绑 127.0.0.1，由宿主机 Nginx 反代；内网直连可设 QRZD_BIND=0.0.0.0
+      - "${QRZD_BIND:-127.0.0.1}:${QRZD_HOST_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  qrzd-worker:
+    image: qrzd-ops:1.0
+    container_name: qrzd-worker
+    restart: unless-stopped
+    # 复用 web 服务构建的镜像（同一 Dockerfile / 同一份代码），不重复构建
+    depends_on:
+      - qrzd-ops
+    command: ["python", "scheduler.py"]
+    environment:
+      TZ: Asia/Shanghai
+      PYTHONUNBUFFERED: "1"
+      # worker 内嵌调度，读取与 web 相同的数据库/密钥配置
+      QRZD_RUN_SCHEDULER: "1"
+      QRZD_DB_HOST: "${QRZD_DB_HOST:-your-rds-vpc-endpoint.mysql.rds.aliyuncs.com}"
+      QRZD_DB_PORT: "${QRZD_DB_PORT:-3306}"
+      QRZD_DB_USER: "${QRZD_DB_USER:-your_db_user}"
+      QRZD_DB_PASSWORD: "${QRZD_DB_PASSWORD:-}"
+      QRZD_DB_NAME: "${QRZD_DB_NAME:-qrzd}"
+      QRZD_TOKEN_SECRET: "${QRZD_TOKEN_SECRET:-qrzd-ops-center-dev-secret-change-me}"
+      QRZD_CORS_ORIGINS: "${QRZD_CORS_ORIGINS:-*}"
+      QRZD_LOCAL_AUTH: "${QRZD_LOCAL_AUTH:-1}"
+      QRZD_OPS_USERS: "${QRZD_OPS_USERS:-}"
+      QRZD_FINANCE_USERS: "${QRZD_FINANCE_USERS:-}"
+    volumes:
+      # worker 生成周报月报、写入导出文件，需与 web 挂载同一批输出目录
+      - "./data/tax:/app/backend/报税报表:Z"
+      - "./data/output:/app/backend/output:Z"
+      - "./data/reports:/app/backend/reports:Z"
+    healthcheck:
+      # worker 无 HTTP 端口：以心跳文件（每 30s 刷新）判断存活
+      test: ["CMD", "python", "-c", "import os,time,sys; p='/tmp/qrzd-worker.heartbeat'; sys.exit(0 if os.path.exists(p) and time.time()-os.path.getmtime(p) < 180 else 1)"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 40s

@@ -1,0 +1,294 @@
+import { reactive, computed } from 'vue'
+import * as api from './api'
+
+// 全局单例状态：三个业务模块共用同一套时间范围 / 运行状态 / 进度 / 日志
+const state = reactive({
+  // 登录态
+  user: null,
+  authReady: false,
+
+  // 时间范围
+  periods: [],
+  selectedPeriod: '',
+  startDate: '',
+  endDate: '',
+
+  // 商户（列表项为「商户名（渠道）」，同名商户在农行/连连分别列出）
+  merchants: [],
+  merchantMapping: {},
+  merchantCounts: { abc: 0, llpay: 0, both: 0, total: 0 },
+  merchantStatus: '正在连接数据库...',
+  merchantSelection: '',
+
+  // 任务运行状态
+  running: false,
+  statusText: '系统就绪，请选择业务模块开始执行',
+  progress: 0,
+  indeterminate: true,
+  lastSuccess: null,
+
+  // 日志
+  logs: [],
+  lastLogId: 0,
+
+  // 任务触发错误提示
+  error: '',
+
+  // 配置
+  config: null,
+  fileCache: { tax: [], detail: [], merged: [] },
+  // 任务打包 zip（每个模块单独，供一次下载本次任务全部输出）
+  packageCache: { tax: [], detail: [], merged: [] },
+  packageOpen: { tax: false, detail: false, merged: false }
+})
+
+let pollTimer = null
+let pollInFlight = false
+let visibilityBound = false
+// 任务运行时 1 秒刷新进度/日志；空闲时 5 秒轻量探活，避免无意义的高频请求
+const POLL_FAST_MS = 1000
+const POLL_IDLE_MS = 5000
+
+// ===== 登录态管理 =====
+async function bootstrap() {
+  if (!api.getToken()) {
+    state.authReady = true
+    return
+  }
+  try {
+    const res = await api.getMe()
+    state.user = res.user
+    api.startAutoRefresh()
+  } catch (e) {
+    api.clearToken()
+    state.user = null
+  }
+  state.authReady = true
+  if (state.user) await init()
+}
+
+async function login(username, password) {
+  state.error = ''
+  const res = await api.login(username, password)
+  api.setToken(res.token)
+  state.user = res.user
+  api.startAutoRefresh()
+  await init()
+}
+
+function logout() {
+  api.logout()
+  api.clearToken()
+  stopPolling()
+  state.user = null
+  state.logs = []
+  state.lastLogId = 0
+  state.lastSuccess = null
+  state.running = false
+}
+
+async function init() {
+  try {
+    const [periodRes, merchantRes, configRes] = await Promise.all([
+      api.getPeriods(),
+      api.getMerchants(false),
+      api.getConfig().catch(() => ({}))
+    ])
+    state.periods = periodRes.periods || []
+    const def = state.periods.find(p => p.default) || state.periods[0]
+    if (def) applyPeriod(def)
+
+    state.config = configRes
+    if (merchantRes.ok) {
+      state.merchants = merchantRes.merchants || []
+      state.merchantMapping = merchantRes.mapping || {}
+      state.merchantCounts = merchantRes.counts || { abc: 0, llpay: 0, both: 0, total: state.merchants.length }
+      state.merchantStatus = `已载入 ${state.merchants.length} 个商户选项（农行 ${state.merchantCounts.abc} · 连连 ${state.merchantCounts.llpay} · 双渠道合并 ${state.merchantCounts.both}）`
+    } else {
+      state.merchantStatus = '商户加载失败 (网络异常)'
+    }
+  } catch (e) {
+    state.merchantStatus = '商户加载失败 (网络异常)'
+    state.error = '连接后端服务失败，请确认 API 服务已启动'
+  }
+  startPolling()
+}
+
+function applyPeriod(period) {
+  if (!period || period.start == null) return
+  state.selectedPeriod = period.label
+  state.startDate = period.start
+  state.endDate = period.end
+}
+
+function onPeriodChange(label) {
+  const p = state.periods.find(x => x.label === label)
+  if (!p) return
+  if (p.start == null) {
+    // 自定义时间范围：保持当前日期，仅切换标签
+    state.selectedPeriod = label
+    return
+  }
+  applyPeriod(p)
+}
+
+function setCustomDate(which, value) {
+  // value: YYYY-MM-DD
+  if (which === 'start') {
+    state.startDate = `${value} 00:00:00`
+  } else {
+    state.endDate = `${value} 23:59:59`
+  }
+  state.selectedPeriod = '自定义时间范围'
+}
+
+async function refreshMerchants() {
+  state.merchantStatus = '正在连接数据库...'
+  try {
+    const res = await api.getMerchants(true)
+    if (res.ok) {
+      state.merchants = res.merchants || []
+      state.merchantMapping = res.mapping || {}
+      state.merchantCounts = res.counts || { abc: 0, llpay: 0, both: 0, total: state.merchants.length }
+      state.merchantStatus = `已载入 ${state.merchants.length} 个商户选项（农行 ${state.merchantCounts.abc} · 连连 ${state.merchantCounts.llpay} · 双渠道合并 ${state.merchantCounts.both}）`
+    } else {
+      state.merchantStatus = '商户加载失败 (网络异常)'
+    }
+  } catch (e) {
+    state.merchantStatus = '商户加载失败 (网络异常)'
+  }
+}
+
+function stopPolling() {
+  if (pollTimer) { clearTimeout(pollTimer); pollTimer = null }
+}
+
+function scheduleNextPoll(delay) {
+  stopPolling()
+  const ms = delay || (state.running ? POLL_FAST_MS : POLL_IDLE_MS)
+  pollTimer = setTimeout(pollOnce, ms)
+}
+
+async function pollOnce() {
+  pollTimer = null
+  // 未登录 / 页面切到后台 / 上一次请求尚未返回时不发新请求，避免请求堆积
+  if (!state.user) return
+  if (typeof document !== 'undefined' && document.hidden) { scheduleNextPoll(); return }
+  if (pollInFlight) { scheduleNextPoll(POLL_FAST_MS); return }
+  pollInFlight = true
+  try {
+    const snap = await api.getTaskStatus(state.lastLogId)
+    if (snap.logs && snap.logs.length) {
+      state.logs.push(...snap.logs)
+      state.lastLogId = snap.logs[snap.logs.length - 1].id
+      if (state.logs.length > 500) state.logs.splice(0, state.logs.length - 500)
+    }
+    state.running = snap.running
+    state.statusText = snap.status_text
+    state.progress = snap.progress
+    state.indeterminate = snap.indeterminate
+    if (!snap.running && snap.success !== null) {
+      state.lastSuccess = snap.success
+    }
+  } catch (_) {
+    // 401 已由 api 层清理登录态并停止轮询；其它错误下次按节奏重试
+  } finally {
+    pollInFlight = false
+    if (state.user) scheduleNextPoll()
+  }
+}
+
+function startPolling() {
+  if (!visibilityBound && typeof document !== 'undefined') {
+    visibilityBound = true
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) stopPolling()
+      else if (state.user) startPolling()
+    })
+  }
+  stopPolling()
+  pollOnce()
+}
+
+async function clearLogs() {
+  await api.clearLogs()
+  state.logs = []
+  state.lastLogId = 0
+}
+
+function basePayload() {
+  return { start_date: state.startDate, end_date: state.endDate }
+}
+
+async function launch(kind, extra) {
+  if (state.running) return false
+  state.error = ''
+  try {
+    const payload = { ...basePayload(), ...extra }
+    if (kind === 'tax') await api.startTax(payload)
+    else if (kind === 'detail') await api.startDetail(payload)
+    else if (kind === 'finance') await api.startFinance(payload)
+    // 任务启动后立即取一次状态，随后自动进入 1 秒快轮询
+    pollOnce()
+    return true
+  } catch (e) {
+    state.error = e.message || '任务启动失败'
+    return false
+  }
+}
+
+async function loadFiles(category) {
+  try {
+    const res = await api.getFiles(category)
+    state.fileCache[category] = res.files || []
+    state.packageCache[category] = res.packages || []
+    return res
+  } catch (e) {
+    state.fileCache[category] = []
+    state.packageCache[category] = []
+    return { exists: false, files: [], packages: [] }
+  }
+}
+
+// 切换「打包下载」展开状态（展开时才拉取最新 zip 列表）
+function togglePackages(category) {
+  const next = !state.packageOpen[category]
+  // 各分类独立展开：隐藏其它分类
+  for (const k of Object.keys(state.packageOpen)) state.packageOpen[k] = k === category && next
+  if (next) loadFiles(category)
+}
+
+async function openOutputDir(category) {
+  try {
+    const res = await api.openDir(category)
+    return res
+  } catch (e) {
+    return { ok: false, msg: '打开失败' }
+  }
+}
+
+export function useStore() {
+  return {
+    state,
+    bootstrap,
+    login,
+    logout,
+    init,
+    applyPeriod,
+    onPeriodChange,
+    setCustomDate,
+    refreshMerchants,
+    clearLogs,
+    launch,
+    loadFiles,
+    togglePackages,
+    openOutputDir,
+    downloadFile: api.downloadFile,
+    statusClass: computed(() => {
+      if (state.running) return 'running'
+      if (state.lastSuccess === true) return 'success'
+      if (state.lastSuccess === false) return 'error'
+      return 'idle'
+    })
+  }
+}

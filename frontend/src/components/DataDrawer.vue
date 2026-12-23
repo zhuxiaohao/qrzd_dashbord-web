@@ -1,0 +1,317 @@
+<script setup>
+import { ref, watch, onUnmounted } from 'vue'
+import Icon from './Icon.vue'
+
+const props = defineProps({
+  open: { type: Boolean, default: false },
+  title: { type: String, default: '' },
+  subtitle: { type: String, default: '' },
+  columns: { type: Array, required: true }, // [{ key, label, align, mono, format, className }]
+  rows: { type: Array, default: () => [] },
+  total: { type: Number, default: 0 },
+  page: { type: Number, default: 1 },
+  pageSize: { type: Number, default: 20 },
+  loading: { type: Boolean, default: false },
+  searchPlaceholder: { type: String, default: '搜索关键字' },
+  searchable: { type: Boolean, default: true },
+  rowClickable: { type: Boolean, default: false },
+  width: { type: String, default: '760px' }
+})
+
+const emit = defineEmits(['close', 'update:page', 'update:pageSize', 'search', 'rowClick'])
+
+const query = ref('')
+let timer = null
+let prevBodyOverflow = ''
+let prevContentOverflow = ''
+
+function onKeydown(e) {
+  if (e.key === 'Escape' && props.open) {
+    emit('close')
+  }
+}
+
+function lockScroll(locked) {
+  const content = document.querySelector('.content')
+  if (locked) {
+    prevBodyOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    if (content) {
+      prevContentOverflow = content.style.overflow
+      content.style.overflow = 'hidden'
+    }
+    window.addEventListener('keydown', onKeydown)
+  } else {
+    document.body.style.overflow = prevBodyOverflow
+    if (content) {
+      content.style.overflow = prevContentOverflow
+    }
+    window.removeEventListener('keydown', onKeydown)
+  }
+}
+
+watch(() => props.open, (v) => {
+  lockScroll(v)
+  if (!v) {
+    query.value = ''
+    if (timer) { clearTimeout(timer); timer = null }
+  }
+}, { immediate: true })
+
+onUnmounted(() => {
+  if (timer) { clearTimeout(timer); timer = null }
+  lockScroll(false)
+})
+
+function onSearchInput() {
+  if (timer) clearTimeout(timer)
+  timer = setTimeout(() => emit('search', query.value.trim()), 260)
+}
+
+function clearSearch() {
+  query.value = ''
+  emit('search', '')
+}
+
+function totalPages() {
+  return Math.max(1, Math.ceil((props.total || 0) / (props.pageSize || 20)))
+}
+
+function goPage(p) {
+  const max = totalPages()
+  const next = Math.max(1, Math.min(p, max))
+  if (next !== props.page) emit('update:page', next)
+}
+
+function onSizeChange(e) {
+  emit('update:pageSize', Number(e.target.value))
+}
+
+function cellText(col, row) {
+  const val = row[col.key]
+  if (col.format) return col.format(val, row)
+  if (val === null || val === undefined || val === '') return '—'
+  return val
+}
+</script>
+
+<template>
+  <Teleport to="body">
+    <div
+      v-if="open"
+      class="drawer-mask"
+      @click.stop.self="emit('close')"
+      @mousedown.stop.self
+      @wheel.prevent.stop
+      @touchmove.prevent.stop
+    >
+      <aside class="drawer-panel" :style="{ width }" @click.stop @mousedown.stop @wheel.stop @touchmove.stop>
+        <header class="drawer-head">
+          <div>
+            <h3>{{ title }}</h3>
+            <p v-if="subtitle">{{ subtitle }}</p>
+          </div>
+          <button class="icon-btn" title="关闭" @click="emit('close')">
+            <Icon name="close" :size="16" />
+          </button>
+        </header>
+
+        <div class="drawer-toolbar">
+          <div v-if="searchable" class="drawer-search">
+            <input
+              v-model="query"
+              type="text"
+              :placeholder="searchPlaceholder"
+              @input="onSearchInput"
+              @keyup.enter="emit('search', query.trim())"
+            />
+            <button v-if="query" class="drawer-clear" @click="clearSearch">清空</button>
+          </div>
+          <div class="drawer-tools-right">
+            <slot name="tools" />
+          </div>
+        </div>
+
+        <div class="drawer-body">
+          <div v-if="loading" class="drawer-empty">加载中...</div>
+          <div v-else-if="!rows.length" class="drawer-empty">暂无匹配数据</div>
+          <table v-else class="data-table">
+            <thead>
+              <tr>
+                <th
+                  v-for="col in columns"
+                  :key="col.key"
+                  :class="{ num: col.align === 'right' }"
+                >{{ col.label }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="(row, idx) in rows"
+                :key="row.id || row.order_no || row.uid || row.school_id || row.merchant_no || idx"
+                :class="{ 'row-click': rowClickable }"
+                @click="rowClickable && emit('rowClick', row)"
+              >
+                <td
+                  v-for="col in columns"
+                  :key="col.key"
+                  :class="[
+                    col.align === 'right' ? 'num' : '',
+                    col.mono ? 'mono' : '',
+                    col.className ? (typeof col.className === 'function' ? col.className(row) : col.className) : ''
+                  ]"
+                >{{ cellText(col, row) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <footer class="drawer-foot">
+          <span class="mono drawer-total">共 {{ total.toLocaleString('zh-CN') }} 条</span>
+          <div class="drawer-pager">
+            <select class="btn-mini mono" :value="pageSize" @change="onSizeChange">
+              <option :value="20">20 / 页</option>
+              <option :value="50">50 / 页</option>
+              <option :value="100">100 / 页</option>
+            </select>
+            <button class="btn-mini" :disabled="page <= 1 || loading" @click="goPage(page - 1)">上一页</button>
+            <span class="mono drawer-page-info">{{ page }} / {{ totalPages() }}</span>
+            <button class="btn-mini" :disabled="page >= totalPages() || loading" @click="goPage(page + 1)">下一页</button>
+          </div>
+        </footer>
+      </aside>
+    </div>
+  </Teleport>
+</template>
+
+<style scoped>
+.drawer-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(15, 23, 42, 0.36);
+  display: flex;
+  justify-content: flex-end;
+  pointer-events: auto;
+  overscroll-behavior: contain;
+}
+.drawer-panel {
+  max-width: 96vw;
+  height: 100vh;
+  background: var(--card-bg);
+  border-left: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  overscroll-behavior: contain;
+}
+.drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border);
+}
+.drawer-head h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+.drawer-head p {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.drawer-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--border-subtle);
+  flex-wrap: wrap;
+}
+.drawer-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 200px;
+}
+.drawer-search input {
+  width: 100%;
+  max-width: 300px;
+  height: 32px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  padding: 0 10px;
+  font-size: 12px;
+  color: var(--text-main);
+  outline: none;
+}
+.drawer-search input:focus { border-color: var(--primary); }
+.drawer-clear {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.drawer-clear:hover { color: var(--primary); }
+.drawer-tools-right { display: flex; align-items: center; gap: 8px; }
+.drawer-body {
+  flex: 1;
+  overflow: auto;
+  padding: 0 20px;
+  overscroll-behavior: contain;
+}
+.drawer-empty {
+  padding: 48px 0;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.drawer-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-subtle);
+}
+.drawer-total { font-size: 12px; color: var(--text-muted); }
+.drawer-pager { display: flex; align-items: center; gap: 8px; }
+.drawer-page-info { font-size: 12px; color: var(--text-sub); min-width: 56px; text-align: center; }
+
+@media (max-width: 640px) {
+  .drawer-panel {
+    width: 100vw !important;
+    max-width: 100vw;
+    border-left: none;
+  }
+  .drawer-head,
+  .drawer-toolbar,
+  .drawer-foot {
+    padding: 12px 14px;
+  }
+  .drawer-body {
+    padding: 0 12px;
+  }
+  .drawer-foot {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  /* 移动端抽屉表格：不挤压列宽，整表横向滑动 */
+  .drawer-body .data-table {
+    width: max-content;
+    min-width: 100%;
+  }
+  .drawer-body .data-table th,
+  .drawer-body .data-table td {
+    white-space: nowrap;
+    padding: 8px 10px;
+  }
+}
+</style>

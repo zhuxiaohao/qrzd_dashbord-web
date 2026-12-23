@@ -1,0 +1,151 @@
+# -*- coding: utf-8 -*-
+"""
+报表订阅：周报 / 月报 自动生成（Excel 多 Sheet，存 backend/reports/）
+  - 周报：上周一 ~ 上周日（或最近 7 天完整日），文件名 经营周报_YYYYMMDD.xlsx
+  - 月报：上个自然月，文件名 经营月报_YYYYMM.xlsx
+  - 由 scheduler 每周一 08:00 / 每月 1 日 08:00 自动生成；也可在工作台手动生成
+  - 推送通道（邮件/企微）需另行配置，当前落盘到 backend/reports/ 供下载
+"""
+import os
+from datetime import date, datetime, timedelta
+
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.utils import get_column_letter
+
+import stats_service
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+REPORT_DIR = os.path.join(BASE_DIR, "reports")
+
+
+def _sheet(ws, headers, rows):
+    ws.append(headers)
+    for cell in ws[1]:
+        cell.font = Font(bold=True)
+        cell.fill = PatternFill("solid", fgColor="E2E8F0")
+        cell.alignment = Alignment(vertical="center")
+    for row in rows:
+        ws.append(row)
+    for i, h in enumerate(headers, 1):
+        ws.column_dimensions[get_column_letter(i)].width = max(12, min(48, len(str(h)) * 2 + 4))
+    ws.freeze_panes = "A2"
+
+
+def _period(kind):
+    today = date.today()
+    if kind == "monthly":
+        first_this = today.replace(day=1)
+        end = first_this - timedelta(days=1)
+        start = end.replace(day=1)
+        return "monthly", start, end
+    end = today - timedelta(days=1)
+    start = end - timedelta(days=6)
+    return "weekly", start, end
+
+
+def generate(kind="weekly"):
+    kind, start, end = _period(kind)
+    span = (end - start).days + 1
+    s, e = start.isoformat(), end.isoformat()
+
+    biz = stats_service.get_business_analytics(span, start=s, end=e)
+    pay = stats_service.get_pay_analytics(span, start=s, end=e)
+    pack = stats_service.get_product_analytics(span, 10, start=s, end=e)
+    sch = stats_service.get_school_analytics(span, start=s, end=e, limit=10)
+    sub = stats_service.get_subscription_analytics(365)
+
+    title = "经营月报" if kind == "monthly" else "经营周报"
+    fname = f"{title}_{end.strftime('%Y%m%d') if kind == 'weekly' else end.strftime('%Y%m')}.xlsx"
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "概览"
+    bs, bc = biz["summary"], biz.get("compare", {})
+    _sheet(ws, ["指标", "本期", "环比(%)"], [
+        ["统计区间", f"{s} ~ {e}", ""],
+        ["订单数", bs["orders"], bc.get("orders")],
+        ["GMV(元)", bs["gmv"], bc.get("gmv")],
+        ["下单用户数", bs["users"], bc.get("users")],
+        ["客单价(元)", bs["avg_order_value"], bc.get("avg_order_value")],
+        ["人均订单数", bs["orders_per_user"], bc.get("orders_per_user")],
+        ["退款率(%)", bs["refund_rate"], bc.get("refund_rate")],
+        ["支付转化率(%)", pay["summary"]["conv_rate"], ""],
+        ["未支付订单数", pay["summary"]["orders_unpaid"], ""],
+        ["已支付GMV(元)", pay["summary"]["gmv_paid"], ""],
+        ["平均支付耗时(分钟)", pay["summary"]["avg_pay_minutes"] if pay["summary"]["avg_pay_minutes"] is not None else "—", ""],
+        ["近1年续订率(%, 全部批次)", sub["summary"]["renewal_rate"], ""],
+        ["近1年续订率(%, 已成熟批次)", sub["summary"]["mature_renewal_rate"], ""],
+    ])
+
+    ws2 = wb.create_sheet("经营趋势")
+    _sheet(ws2, ["日期", "订单数", "下单用户", "GMV"], [
+        [r["label"], r["orders"], r["users"], r["gmv"]] for r in biz["trend_daily"]
+    ])
+
+    ws3 = wb.create_sheet("套餐TOP10")
+    _sheet(ws3, ["排名", "套餐ID", "套餐名称", "订单数", "GMV"], [
+        [i + 1, r["item_pack_id"], r["title"], r["orders"], r["gmv"]] for i, r in enumerate(pack["packs"])
+    ])
+
+    ws4 = wb.create_sheet("学校TOP10")
+    _sheet(ws4, ["排名", "学校", "省", "市", "订单数", "GMV", "GMV占比(%)"], [
+        [r["rank"], r["school_name"], r["province_name"], r["city_name"], r["orders"], r["gmv"], r["share_gmv"]]
+        for r in sch["schools"]
+    ])
+
+    ws5 = wb.create_sheet("支付转化")
+    _sheet(ws5, ["渠道", "下单总数", "已支付", "未支付", "支付转化率(%)", "已支付GMV"], [
+        [c["name"], c["orders_total"], c["orders_paid"], c["orders_unpaid"], c["conv_rate"], c["gmv_paid"]]
+        for c in pay["channels"]
+    ])
+
+    ws6 = wb.create_sheet("订阅续订")
+    _sheet(ws6, ["到期月", "学期", "到期账号数", "续订账号数", "续订率(%)", "批次状态"], [
+        [m["month"], m["term"], m["expired_users"], m["renewed_users"], m["renewal_rate"],
+         "已成熟" if m["mature"] else "窗口未走完"] for m in sub["monthly"]
+    ])
+    ws6.append([])
+    ws6.append(["续订时效分布（近1年）"])
+    for t in sub.get("timing", []):
+        ws6.append([t["label"], t["users"], f'{t["share"]}%'])
+
+    os.makedirs(REPORT_DIR, exist_ok=True)
+    path = os.path.join(REPORT_DIR, fname)
+    wb.save(path)
+    return {
+        "kind": kind,
+        "file": fname,
+        "size": os.path.getsize(path),
+        "start": s,
+        "end": e,
+        "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    }
+
+
+def list_reports():
+    if not os.path.isdir(REPORT_DIR):
+        return []
+    items = []
+    for n in os.listdir(REPORT_DIR):
+        if not n.lower().endswith(".xlsx"):
+            continue
+        p = os.path.join(REPORT_DIR, n)
+        items.append({
+            "file": n,
+            "kind": "monthly" if "月报" in n else "weekly",
+            "size": os.path.getsize(p),
+            "mtime": datetime.fromtimestamp(os.path.getmtime(p)).strftime("%Y-%m-%d %H:%M"),
+        })
+    items.sort(key=lambda x: x["mtime"], reverse=True)
+    return items
+
+
+def report_path(name):
+    safe = os.path.basename(str(name or ""))
+    if not safe.lower().endswith(".xlsx"):
+        raise ValueError("非法文件名")
+    p = os.path.join(REPORT_DIR, safe)
+    if not os.path.isfile(p):
+        raise ValueError("报表不存在")
+    return p

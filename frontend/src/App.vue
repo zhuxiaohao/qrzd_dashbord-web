@@ -1,0 +1,298 @@
+<script setup>
+import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
+import { useStore } from './store'
+import Icon from './components/Icon.vue'
+import TimeRangeCard from './components/TimeRangeCard.vue'
+import StatusPanel from './components/StatusPanel.vue'
+import LogConsole from './components/LogConsole.vue'
+import ReportFilesPanel from './components/ReportFilesPanel.vue'
+import BottomBar from './components/BottomBar.vue'
+import Login from './components/Login.vue'
+import Dashboard from './views/Dashboard.vue'
+import BusinessView from './views/BusinessView.vue'
+import AnnualView from './views/AnnualView.vue'
+import ProductView from './views/ProductView.vue'
+import OwnMagazinesView from './views/OwnMagazinesView.vue'
+import SilentMerchantsView from './views/SilentMerchantsView.vue'
+import UserView from './views/UserView.vue'
+import RegionView from './views/RegionView.vue'
+import ChannelView from './views/ChannelView.vue'
+import SubscriptionView from './views/SubscriptionView.vue'
+import PayView from './views/PayView.vue'
+import SchoolView from './views/SchoolView.vue'
+import ScreenView from './views/ScreenView.vue'
+import OpsPlatformView from './views/OpsPlatformView.vue'
+import TargetsAlertsView from './views/TargetsAlertsView.vue'
+import TaxReport from './views/TaxReport.vue'
+import MerchantDetail from './views/MerchantDetail.vue'
+import FinanceExport from './views/FinanceExport.vue'
+
+const { state, bootstrap, logout } = useStore()
+const current = ref('dashboard')
+const mobileMenuOpen = ref(false)
+
+// 侧栏默认展开；仅手动点击「收起侧栏」/「展开菜单」切换，不做自动折叠
+const sidebarCollapsed = ref(false)
+
+function isMobileViewport() {
+  return typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches
+}
+function toggleSidebar() {
+  if (isMobileViewport()) {
+    mobileMenuOpen.value = !mobileMenuOpen.value
+    return
+  }
+  sidebarCollapsed.value = !sidebarCollapsed.value
+}
+function openMobileMenu() {
+  mobileMenuOpen.value = true
+}
+function closeMobileMenu() {
+  mobileMenuOpen.value = false
+}
+// 收起态点击侧栏任意非按钮区域可展开
+function onSidebarClick(e) {
+  if (isMobileViewport() || !sidebarCollapsed.value) return
+  if (e && e.target && e.target.closest && e.target.closest('button')) return
+  sidebarCollapsed.value = false
+}
+
+const navGroups = computed(() => {
+  const role = state.user?.role
+  const groups = []
+  if (role === 'admin' || role === 'ops') {
+    groups.push({
+      title: '数据分析',
+      items: [
+        { key: 'dashboard', label: '运营概览', icon: 'grid' },
+        { key: 'business', label: '经营分析', icon: 'chart' },
+        { key: 'annual', label: '年度对比', icon: 'calendar' },
+        { key: 'product', label: '商品分析', icon: 'box' },
+        { key: 'own_magazines', label: '自研杂志', icon: 'book' },
+        { key: 'user', label: '用户分析', icon: 'users' },
+        { key: 'region', label: '区域分析', icon: 'mapPin' },
+        { key: 'channel', label: '渠道与质量', icon: 'layers' },
+        { key: 'subscription', label: '订阅续订', icon: 'refresh' },
+        { key: 'pay', label: '支付转化', icon: 'wallet' },
+        { key: 'school', label: '学校分析', icon: 'building' },
+        { key: 'targets', label: '目标与预警', icon: 'target' },
+        { key: 'screen', label: '监控大屏', icon: 'monitor' }
+      ]
+    })
+  }
+  if (role === 'admin' || role === 'ops') {
+    groups.push({
+      title: '平台运维',
+      items: [
+        { key: 'platform', label: '调度与审计', icon: 'server' },
+        { key: 'silent_merchants', label: '沉默商户', icon: 'alert' }
+      ]
+    })
+  }
+  if (role === 'admin' || role === 'finance') {
+    groups.push({
+      title: '报表与导出',
+      items: [
+        { key: 'tax', label: '税局报送', icon: 'shield', badge: '01' },
+        { key: 'detail', label: '商户明细对账', icon: 'receipt', badge: '02' },
+        { key: 'finance', label: '财务对账导出', icon: 'file', badge: '03' }
+      ]
+    })
+  }
+  return groups
+})
+
+const visibleNav = computed(() => navGroups.value.flatMap(g => g.items))
+const allowedKeys = () => visibleNav.value.map(n => n.key)
+const defaultView = () => {
+  const keys = allowedKeys()
+  if (!keys.length) return 'dashboard'
+  return keys.includes('dashboard') ? 'dashboard' : keys[0]
+}
+function resolveView() {
+  const h = window.location.hash.replace(/^#\/?/, '')
+  const keys = allowedKeys()
+  if (keys.includes(h)) return h
+  return defaultView()
+}
+
+function syncView() {
+  current.value = resolveView()
+  if (state.user) window.location.hash = '/' + current.value
+}
+function onHashChange() { current.value = resolveView() }
+
+const currentView = computed(() => ({
+  dashboard: Dashboard,
+  business: BusinessView,
+  annual: AnnualView,
+  product: ProductView,
+  own_magazines: OwnMagazinesView,
+  user: UserView,
+  region: RegionView,
+  channel: ChannelView,
+  subscription: SubscriptionView,
+  pay: PayView,
+  school: SchoolView,
+  platform: OpsPlatformView,
+  silent_merchants: SilentMerchantsView,
+  targets: TargetsAlertsView,
+  tax: TaxReport,
+  detail: MerchantDetail,
+  finance: FinanceExport
+})[current.value])
+
+const currentNav = computed(() => visibleNav.value.find(n => n.key === current.value) || { label: '运营概览', icon: 'grid' })
+const isReportView = computed(() => ['tax', 'detail', 'finance'].includes(current.value))
+const reportCategory = computed(() => current.value === 'tax' ? 'tax' : 'detail')
+
+function navigate(key) {
+  if (state.user && !allowedKeys().includes(key)) return
+  current.value = key
+  if (isMobileViewport()) closeMobileMenu()
+  else if (sidebarCollapsed.value) sidebarCollapsed.value = false
+  window.location.hash = '/' + key
+}
+
+function exitScreen() {
+  current.value = defaultView()
+  window.location.hash = '/' + current.value
+}
+
+function onLogout() {
+  logout()
+  current.value = 'dashboard'
+  window.location.hash = '/'
+}
+
+function onUnauthorized() {
+  logout()
+}
+
+watch(() => state.user, (u) => {
+  if (u) syncView()
+  else current.value = 'dashboard'
+})
+
+onMounted(() => {
+  bootstrap()
+  window.addEventListener('hashchange', onHashChange)
+  window.addEventListener('qrzd:unauthorized', onUnauthorized)
+})
+onUnmounted(() => {
+  window.removeEventListener('hashchange', onHashChange)
+  window.removeEventListener('qrzd:unauthorized', onUnauthorized)
+})
+
+function onLogoError(e) {
+  e.target.style.display = 'none'
+}
+
+function avatarText() {
+  const d = state.user?.display || state.user?.username || ''
+  return d.slice(0, 1)
+}
+</script>
+
+<template>
+  <div v-if="!state.authReady" class="boot-loading">正在加载系统...</div>
+
+  <Login v-else-if="!state.user" />
+
+  <ScreenView v-else-if="current === 'screen'" @exit="exitScreen" />
+
+  <div v-else class="app-shell" :class="{ 'sidebar-collapsed': sidebarCollapsed }">
+    <div v-if="mobileMenuOpen" class="sidebar-mask" @click="closeMobileMenu"></div>
+    <aside class="sidebar" :class="{ open: mobileMenuOpen }" @click="onSidebarClick">
+      <button class="sidebar-collapse-btn" type="button"
+        :title="sidebarCollapsed ? '展开菜单' : '收起侧栏'"
+        :aria-label="sidebarCollapsed ? '展开菜单' : '收起侧栏'"
+        :aria-expanded="!sidebarCollapsed"
+        @click="toggleSidebar"
+      >
+        <Icon :name="sidebarCollapsed ? 'sidebarExpand' : 'sidebarCollapse'" :size="16" />
+        <span class="sidebar-collapse-text">{{ sidebarCollapsed ? '展开菜单' : '收起侧栏' }}</span>
+      </button>
+
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <Icon name="chart" :size="17" />
+        </div>
+        <div class="brand-text">
+          <b>征订运营数据中心</b>
+          <span>数据看板</span>
+        </div>
+        <button class="sidebar-close-btn" type="button" title="关闭菜单" @click="closeMobileMenu">
+          <Icon name="close" :size="16" />
+        </button>
+      </div>
+
+      <template v-for="g in navGroups" :key="g.title">
+        <div class="nav-section-title" :title="g.title">{{ g.title }}</div>
+        <button
+          v-for="n in g.items" :key="n.key"
+          class="nav-item" :class="{ active: current === n.key }"
+          :title="sidebarCollapsed ? n.label : ''"
+          @click="navigate(n.key)"
+        >
+          <Icon :name="n.icon" :size="16" />
+          <span class="nav-label">{{ n.label }}</span>
+          <span v-if="n.badge" class="badge">{{ n.badge }}</span>
+        </button>
+      </template>
+    </aside>
+
+    <div class="main-wrap">
+      <header class="topbar">
+        <button class="menu-toggle-btn" type="button" title="打开菜单" @click="openMobileMenu">
+          <Icon name="menu" :size="18" />
+        </button>
+        <div class="topbar-title-group">
+          <h1>征订运营数据中心-数据看板</h1>
+          <span class="subtitle">微校互联征订业务统计与多渠道对账</span>
+        </div>
+        <div class="topbar-right">
+          <span class="env-dot" :class="{ running: state.running }">
+            <i></i>{{ state.running ? '任务执行中' : '系统就绪' }}
+          </span>
+          <div class="topbar-user">
+            <span class="user-avatar">{{ avatarText() }}</span>
+            <div class="user-meta">
+              <b>{{ state.user.display }}</b>
+              <span>{{ state.user.role_label }} · {{ state.user.username }}</span>
+            </div>
+            <button class="btn-logout" @click="onLogout">退出</button>
+          </div>
+        </div>
+      </header>
+
+      <main class="content">
+        <div v-if="current !== 'dashboard'" class="page-header">
+          <h2 class="page-title">
+            <Icon :name="currentNav.icon" :size="16" />
+            {{ currentNav.label }}
+          </h2>
+        </div>
+
+        <Dashboard v-if="current === 'dashboard'" @navigate="navigate" />
+
+        <template v-else-if="isReportView">
+          <div class="report-layout">
+            <div class="report-main">
+              <TimeRangeCard />
+              <component :is="currentView" />
+            </div>
+            <div class="report-side">
+              <StatusPanel />
+              <LogConsole />
+              <ReportFilesPanel :category="reportCategory" :module="current" />
+            </div>
+          </div>
+          <BottomBar />
+        </template>
+
+        <component v-else :is="currentView" />
+      </main>
+    </div>
+  </div>
+</template>

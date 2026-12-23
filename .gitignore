@@ -1,0 +1,31 @@
+# 本地密钥与部署配置（严禁提交）
+.env
+.env.local
+.env.*.local
+.deploy.json
+.deploy.pipeline.json
+.workbuddy/
+*.pem
+*.key
+id_ed25519
+id_rsa
+
+# 依赖与构建产物
+node_modules/
+frontend/dist/
+frontend/dev-dist/
+__pycache__/
+*.pyc
+*.log
+*.tgz
+
+# 运行时数据（含真实业务数据，严禁提交）
+data/
+backend/output/
+backend/报税报表/
+backend/reports/
+backend/template/
+backend/server.log
+
+# 业务截图（含真实数据）
+frontend/check.png
