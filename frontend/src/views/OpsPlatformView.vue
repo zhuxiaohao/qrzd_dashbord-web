@@ -202,8 +202,11 @@ onMounted(loadAll)
         <div v-if="sched" class="sched-grid">
           <div class="sub-panel stat">
             <span class="stat-label">调度器</span>
-            <b>{{ sched.started ? '运行中' : '未启动' }}</b>
+            <b :class="sched.started || sched.mode === 'web(no-scheduler)' ? 'ok-text' : ''">
+              {{ sched.started ? '运行中' : (sched.mode === 'web(no-scheduler)' ? '独立 Worker 托管' : '未启动') }}
+            </b>
             <span class="muted mono" v-if="sched.started_at">{{ sched.started_at }}</span>
+            <span class="muted mono" v-else-if="sched.mode === 'web(no-scheduler)'">Web 不内嵌调度</span>
           </div>
           <div v-for="j in sched.jobs || []" :key="j.id" class="sub-panel stat">
             <span class="stat-label mono">{{ j.id }}</span>
