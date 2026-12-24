@@ -298,11 +298,14 @@ onMounted(loadAll)
 .muted { color: var(--text-muted); font-size: 12px; }
 .nowrap { white-space: nowrap; }
 .ellipsis { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 768px) {
+  .ellipsis { max-width: 160px; }
+}
 .dq-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 12px; }
 .pill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: var(--radius-badge); font-size: 11px; font-weight: 500; }
 .pill.ok { background: var(--status-ok-bg); color: var(--status-ok); border: 1px solid var(--status-ok-border); }
 .pill.bad { background: var(--status-err-bg); color: var(--status-err); border: 1px solid var(--status-err-border); }
-.gen-row { display: flex; gap: 8px; margin-bottom: 12px; }
+.gen-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .diff-bad { color: var(--status-err); font-weight: 600; }
 .sched-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
 .sched-grid > * { min-width: 0; }

@@ -305,6 +305,19 @@ function cellText(col, row) {
   .drawer-foot {
     flex-wrap: wrap;
     gap: 8px;
+    padding-bottom: calc(12px + env(safe-area-inset-bottom));
+  }
+  .drawer-search {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .drawer-search input {
+    max-width: 100%;
+    height: 36px;
+  }
+  .drawer-tools-right {
+    width: 100%;
+    justify-content: flex-end;
   }
   /* 移动端抽屉表格：不挤压列宽，整表横向滑动 */
   .drawer-body .data-table {

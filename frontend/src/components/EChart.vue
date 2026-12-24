@@ -6,6 +6,7 @@ import { CHART_COLORS, SANS_FONT } from '../utils/chartTheme'
 const props = defineProps({
   option: { type: Object, required: true },
   height: { type: String, default: '280px' },
+  mobileHeight: { type: String, default: '' },
   exportable: { type: Boolean, default: true },
   name: { type: String, default: 'chart' }
 })
@@ -14,12 +15,14 @@ const emit = defineEmits(['chartClick'])
 const el = ref(null)
 let chart = null
 let resizeObserver = null
+let resizeTimer = null
 let lastNarrow = null
 let unmounted = false
 
-// 窄屏（手机）图表微调：浅拷贝避免原地污染 props.option（FE-07）
 function cloneAxis(axis) {
-  if (Array.isArray(axis)) return axis.map(a => a ? { ...a, axisLabel: a.axisLabel ? { ...a.axisLabel } : undefined } : a)
+  if (Array.isArray(axis)) {
+    return axis.map(a => a ? { ...a, axisLabel: a.axisLabel ? { ...a.axisLabel } : undefined } : a)
+  }
   return axis ? { ...axis, axisLabel: axis.axisLabel ? { ...axis.axisLabel } : undefined } : axis
 }
 
@@ -29,8 +32,8 @@ function applyNarrowTweaks(opt) {
     for (const ax of list) {
       if (!ax || !ax.axisLabel) continue
       ax.axisLabel.fontSize = Math.min(Number(ax.axisLabel.fontSize) || 10, 9)
-      if (ax.type === 'category' && typeof ax.axisLabel.width === 'number' && ax.axisLabel.width > 92) {
-        ax.axisLabel.width = 92
+      if (ax.type === 'category' && typeof ax.axisLabel.width === 'number' && ax.axisLabel.width > 82) {
+        ax.axisLabel.width = 82
       }
     }
   }
@@ -38,40 +41,73 @@ function applyNarrowTweaks(opt) {
   if (opt.yAxis) opt.yAxis = cloneAxis(opt.yAxis)
   shrinkAxis(opt.xAxis)
   shrinkAxis(opt.yAxis)
+
   if (opt.legend && !Array.isArray(opt.legend)) {
-    opt.legend = { ...opt.legend, textStyle: opt.legend.textStyle ? { ...opt.legend.textStyle } : undefined }
-    if (opt.legend.textStyle) opt.legend.textStyle.fontSize = Math.min(Number(opt.legend.textStyle.fontSize) || 11, 10)
-    if (opt.legend.itemWidth) opt.legend.itemWidth = Math.min(opt.legend.itemWidth, 16)
+    opt.legend = {
+      ...opt.legend,
+      textStyle: opt.legend.textStyle ? { ...opt.legend.textStyle } : undefined
+    }
+    if (opt.legend.textStyle) {
+      opt.legend.textStyle.fontSize = Math.min(Number(opt.legend.textStyle.fontSize) || 11, 10)
+    }
+    if (opt.legend.itemWidth) opt.legend.itemWidth = Math.min(opt.legend.itemWidth, 14)
     if (opt.legend.itemHeight) opt.legend.itemHeight = Math.min(opt.legend.itemHeight, 8)
   }
-  const hasCategoryY = (() => {
-    const ys = Array.isArray(opt.yAxis) ? opt.yAxis : (opt.yAxis ? [opt.yAxis] : [])
-    return ys.some(a => a && a.type === 'category')
-  })()
+
+  // 地图 visualMap 在窄屏下改底部横条，防止遮挡地图左下省份
+  if (opt.visualMap && !Array.isArray(opt.visualMap)) {
+    opt.visualMap = {
+      ...opt.visualMap,
+      orient: 'horizontal',
+      left: 'center',
+      bottom: 4,
+      itemWidth: 10,
+      itemHeight: 72
+    }
+  }
+
+  const ys = Array.isArray(opt.yAxis) ? opt.yAxis : (opt.yAxis ? [opt.yAxis] : [])
+  const hasCategoryY = ys.some(a => a && a.type === 'category')
+  const seriesList = Array.isArray(opt.series) ? opt.series : (opt.series ? [opt.series] : [])
+  const hasRightLabel = hasCategoryY && seriesList.some(
+    s => s && s.label && s.label.show && s.label.position === 'right'
+  )
+
   if (opt.grid && !Array.isArray(opt.grid)) {
     const g = { ...opt.grid }
-    if (typeof g.right === 'number' && g.right > 24) g.right = 24
-    if (typeof g.top === 'number') g.top += hasCategoryY ? 28 : 12
+    if (typeof g.right === 'number') {
+      const rightCap = hasRightLabel ? 56 : 20
+      if (g.right > rightCap) g.right = rightCap
+    }
+    if (typeof g.top === 'number') {
+      const hasLegend = Boolean(opt.legend)
+      const narrowMinTop = hasCategoryY ? 36 : (hasLegend ? 48 : 30)
+      g.top = Math.max(g.top, narrowMinTop)
+    }
     opt.grid = g
   }
 }
 
 function render() {
-  if (!el.value) return
+  if (!el.value || unmounted) return
   if (!chart) {
     chart = echarts.init(el.value)
     chart.on('click', (params) => emit('chartClick', params))
   }
+  const w = el.value.clientWidth || 0
+  const isNarrow = w > 0 && w < 520
+  lastNarrow = w > 0 ? isNarrow : lastNarrow
+
   const opt = {
     textStyle: { fontFamily: SANS_FONT },
     ...props.option
   }
+
   if (props.exportable && !opt.toolbox) {
-    const narrow = (el.value.clientWidth || 0) < 520
     opt.toolbox = {
       right: 0,
       top: 0,
-      itemSize: narrow ? 14 : 12,
+      itemSize: isNarrow ? 14 : 12,
       iconStyle: { borderColor: CHART_COLORS.slateMid },
       emphasis: { iconStyle: { borderColor: CHART_COLORS.primary } },
       feature: {
@@ -83,21 +119,30 @@ function render() {
         }
       }
     }
-    // 统一兜底：防止右上角保存图片图标或顶部图例压住坐标轴顶刻度 / 轴标题
     if (opt.grid && !Array.isArray(opt.grid) && typeof opt.grid.top === 'number') {
       const ys = Array.isArray(opt.yAxis) ? opt.yAxis : (opt.yAxis ? [opt.yAxis] : [])
       const hasAxisName = ys.some(a => a && a.name)
       const hasLegend = Boolean(opt.legend)
-      const minTop = hasAxisName ? 64 : (hasLegend ? 46 : 28)
+      const minTop = hasAxisName ? 56 : (hasLegend ? 44 : 28)
       if (opt.grid.top < minTop) {
         opt.grid = { ...opt.grid, top: minTop }
       }
     }
   }
-  const narrowNow = (el.value.clientWidth || 0) < 520
-  lastNarrow = narrowNow
-  if (narrowNow) applyNarrowTweaks(opt)
+
+  if (isNarrow) applyNarrowTweaks(opt)
   chart.setOption(opt, true)
+}
+
+function handleResize() {
+  if (unmounted || !el.value || !chart) return
+  const w = el.value.clientWidth || 0
+  if (w <= 0) return
+  const isNarrow = w < 520
+  if (lastNarrow !== null && isNarrow !== lastNarrow) {
+    render()
+  }
+  chart.resize()
 }
 
 onMounted(async () => {
@@ -105,12 +150,8 @@ onMounted(async () => {
   if (unmounted || !el.value) return
   render()
   resizeObserver = new ResizeObserver(() => {
-    if (!chart || !el.value) return
-    const narrowNow = (el.value.clientWidth || 0) < 520
-    if (lastNarrow !== null && narrowNow !== lastNarrow) {
-      render()
-    }
-    chart.resize()
+    clearTimeout(resizeTimer)
+    resizeTimer = setTimeout(handleResize, 100)
   })
   resizeObserver.observe(el.value)
 })
@@ -119,11 +160,30 @@ watch(() => props.option, () => render(), { deep: true })
 
 onUnmounted(() => {
   unmounted = true
+  clearTimeout(resizeTimer)
   if (resizeObserver) resizeObserver.disconnect()
   if (chart) { chart.dispose(); chart = null }
 })
 </script>
 
 <template>
-  <div ref="el" :style="{ width: '100%', minWidth: 0, height, overflow: 'hidden' }"></div>
+  <div
+    ref="el"
+    class="echart-box"
+    :style="{ '--chart-h': height, '--chart-h-sm': mobileHeight || height }"
+  ></div>
 </template>
+
+<style scoped>
+.echart-box {
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  height: var(--chart-h, 280px);
+}
+@media (max-width: 768px) {
+  .echart-box {
+    height: var(--chart-h-sm, var(--chart-h, 240px));
+  }
+}
+</style>

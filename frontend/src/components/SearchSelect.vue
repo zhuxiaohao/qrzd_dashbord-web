@@ -13,8 +13,16 @@ const emit = defineEmits(['update:modelValue'])
 const rootRef = ref(null)
 const inputRef = ref(null)
 const open = ref(false)
+const openUp = ref(false)
 const keyword = ref('')
 const activeIdx = ref(0)
+
+function updateDirection() {
+  if (!rootRef.value) return
+  const rect = rootRef.value.getBoundingClientRect()
+  const below = window.innerHeight - rect.bottom
+  openUp.value = below < 280 && rect.top > below
+}
 
 const displayText = computed(() => props.modelValue || props.allLabel)
 
@@ -30,6 +38,7 @@ const filtered = computed(() => {
 watch(keyword, () => { activeIdx.value = 0 })
 
 function toggle() {
+  if (!open.value) updateDirection()
   open.value = !open.value
   if (open.value) {
     keyword.value = ''
@@ -84,7 +93,7 @@ onUnmounted(() => document.removeEventListener('mousedown', onDocClick))
       <Icon name="chevron" :size="14" class="ss-arrow" :class="{ open }" />
     </button>
 
-    <div v-if="open" class="ss-panel">
+    <div v-if="open" class="ss-panel" :class="{ 'open-up': openUp }">
       <div class="ss-search-box">
         <input
           ref="inputRef"
@@ -188,6 +197,10 @@ onUnmounted(() => document.removeEventListener('mousedown', onDocClick))
   border-radius: var(--radius-card);
   box-shadow: var(--shadow-pop);
   overflow: hidden;
+}
+.ss-panel.open-up {
+  top: auto;
+  bottom: calc(100% + 4px);
 }
 .ss-search-box {
   display: flex;

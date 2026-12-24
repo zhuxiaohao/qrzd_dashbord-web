@@ -78,7 +78,7 @@ onMounted(load)
     <div class="card">
       <div class="card-title">
         <Icon name="alert" />沉默商户监控
-        <button class="btn-outline" style="margin-left:auto" @click="exportExcel">导出 Excel</button>
+        <button class="btn-outline export-btn" @click="exportExcel">导出 Excel</button>
       </div>
       <p class="desc">商户长期无订单可能被渠道暂停交易。按最后有订单日期分级：提醒 30-59 天、重点关注 60-89 天、高风险 ≥90 天。<br/>提示：杂志按学期征订，寒暑假及非征订季（1–2 月、7–8 月）订单自然回落，建议优先关注「高风险 ≥90 天」或「跨学期 ≥180 天」无订单商户。</p>
       <div class="filters">
@@ -186,7 +186,9 @@ onMounted(load)
 .pager { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 14px; font-size: 12px; color: var(--text-sub); }
 .pager-btns { display: flex; gap: 4px; flex-wrap: wrap; }
 .btn-mini.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+.export-btn { margin-left: auto; }
 @media (max-width: 768px) {
+  .export-btn { margin-left: 0; width: 100%; justify-content: center; }
   .filters .ipt { flex: 1 1 45%; min-width: 0; }
   .pager { justify-content: center; }
 }

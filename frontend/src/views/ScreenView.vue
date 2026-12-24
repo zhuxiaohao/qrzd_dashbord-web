@@ -8,15 +8,9 @@ import { CHART_COLORS, MONO_FONT } from '../utils/chartTheme'
 const emit = defineEmits(['exit'])
 const data = ref(null)
 const error = ref('')
-const scale = ref(1)
 const now = ref(new Date())
 let dataTimer = null
 let clockTimer = null
-
-function updateScale() {
-  // 大屏设计稿 1600x1080；移动端竖屏时按宽高比适配并居中，避免上下大片空白
-  scale.value = Math.min(window.innerWidth / 1600, window.innerHeight / 1080)
-}
 
 function pad(n) { return String(n).padStart(2, '0') }
 const clockText = computed(() => {
@@ -139,15 +133,12 @@ const packsOption = computed(() => {
 })
 
 onMounted(() => {
-  updateScale()
-  window.addEventListener('resize', updateScale)
   load()
   dataTimer = setInterval(() => { if (!document.hidden) load() }, 60000)
   clockTimer = setInterval(() => { if (!document.hidden) now.value = new Date() }, 1000)
 })
 
 onUnmounted(() => {
-  window.removeEventListener('resize', updateScale)
   if (dataTimer) clearInterval(dataTimer)
   if (clockTimer) clearInterval(clockTimer)
 })
@@ -167,9 +158,7 @@ const kpis = computed(() => {
 
 <template>
   <div class="screen-root">
-    <!-- 窄屏浮动退出按钮：不随 screen-stage 缩放，避免被缩到 19x7px 无法点击 -->
-    <button class="screen-exit-float" @click="emit('exit')">退出大屏</button>
-    <div class="screen-stage" :style="{ transform: `scale(${scale})` }">
+    <div class="screen-stage">
       <div class="screen-header">
         <div class="screen-title">
           <span class="screen-title-dot"></span>
@@ -177,7 +166,7 @@ const kpis = computed(() => {
         </div>
         <div class="screen-right">
           <span class="screen-clock">{{ clockText }}</span>
-          <button class="screen-exit" @click="emit('exit')">退出大屏</button>
+          <button class="screen-exit" type="button" @click="emit('exit')">退出大屏</button>
         </div>
       </div>
 
@@ -185,30 +174,42 @@ const kpis = computed(() => {
         <div class="screen-kpi-row">
           <div class="screen-kpi" v-for="k in kpis" :key="k.label">
             <div class="s-k-label">{{ k.label }}</div>
-            <div class="s-k-value">{{ k.value }}<span class="s-k-unit">{{ k.unit }}</span></div>
+            <div class="s-k-value" :title="k.value + k.unit">
+              {{ k.value }}<span class="s-k-unit">{{ k.unit }}</span>
+            </div>
           </div>
         </div>
 
         <div class="screen-grid">
           <div class="screen-card s-span4">
             <div class="s-card-title">近 30 天订单与 GMV 趋势</div>
-            <EChart :option="trendOption" height="310px" name="大屏-趋势" :exportable="false" />
+            <div class="screen-card-chart">
+              <EChart :option="trendOption" height="100%" name="大屏-趋势" :exportable="false" />
+            </div>
           </div>
           <div class="screen-card s-span2">
             <div class="s-card-title">渠道订单占比</div>
-            <EChart :option="channelOption" height="310px" name="大屏-渠道" :exportable="false" />
+            <div class="screen-card-chart">
+              <EChart :option="channelOption" height="100%" name="大屏-渠道" :exportable="false" />
+            </div>
           </div>
           <div class="screen-card s-span2">
             <div class="s-card-title">今日 24 小时订单分布</div>
-            <EChart :option="hourlyOption" height="310px" name="大屏-时段" :exportable="false" />
+            <div class="screen-card-chart">
+              <EChart :option="hourlyOption" height="100%" name="大屏-时段" :exportable="false" />
+            </div>
           </div>
           <div class="screen-card s-span2">
             <div class="s-card-title">商户交易 TOP 6（GMV）</div>
-            <EChart :option="merchantsOption" height="310px" name="大屏-商户" :exportable="false" />
+            <div class="screen-card-chart">
+              <EChart :option="merchantsOption" height="100%" name="大屏-商户" :exportable="false" />
+            </div>
           </div>
           <div class="screen-card s-span2">
             <div class="s-card-title">套餐销量 TOP 6（订单数）</div>
-            <EChart :option="packsOption" height="310px" name="大屏-套餐" :exportable="false" />
+            <div class="screen-card-chart">
+              <EChart :option="packsOption" height="100%" name="大屏-套餐" :exportable="false" />
+            </div>
           </div>
         </div>
       </template>

@@ -210,7 +210,7 @@ const channelOption = computed(() => {
       <div class="card">
         <div class="card-title" style="flex-wrap:wrap">
           <Icon name="receipt" />未支付订单名单
-          <button class="btn-more" style="margin-right:10px" @click="openUnpaidDrawer">查看更多 <Icon name="chevron" :size="13" /></button>
+          <button class="btn-more" @click="openUnpaidDrawer">查看更多 <Icon name="chevron" :size="13" /></button>
           <button class="btn-outline" @click="exportUnpaid">导出名单 Excel</button>
         </div>
         <div class="kpi-caption" style="margin-bottom:10px">

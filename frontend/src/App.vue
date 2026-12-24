@@ -31,17 +31,24 @@ const { state, bootstrap, logout } = useStore()
 const current = ref('dashboard')
 const mobileMenuOpen = ref(false)
 
-// 侧栏默认展开；仅手动点击「收起侧栏」/「展开菜单」切换，不做自动折叠
+// 侧栏默认展开；769px~1024px 平板自动收起，手动切换后尊重用户选择
 const sidebarCollapsed = ref(false)
+const userToggledSidebar = ref(false)
+let tabletMq = null
 
 function isMobileViewport() {
   return typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches
+}
+function syncTabletSidebar(e) {
+  if (isMobileViewport() || userToggledSidebar.value) return
+  sidebarCollapsed.value = Boolean(e.matches)
 }
 function toggleSidebar() {
   if (isMobileViewport()) {
     mobileMenuOpen.value = !mobileMenuOpen.value
     return
   }
+  userToggledSidebar.value = true
   sidebarCollapsed.value = !sidebarCollapsed.value
 }
 function openMobileMenu() {
@@ -54,8 +61,15 @@ function closeMobileMenu() {
 function onSidebarClick(e) {
   if (isMobileViewport() || !sidebarCollapsed.value) return
   if (e && e.target && e.target.closest && e.target.closest('button')) return
+  userToggledSidebar.value = true
   sidebarCollapsed.value = false
 }
+
+watch(mobileMenuOpen, (open) => {
+  if (typeof document !== 'undefined') {
+    document.body.style.overflow = open ? 'hidden' : ''
+  }
+})
 
 const navGroups = computed(() => {
   const role = state.user?.role
@@ -189,10 +203,17 @@ onMounted(() => {
   bootstrap()
   window.addEventListener('hashchange', onHashChange)
   window.addEventListener('qrzd:unauthorized', onUnauthorized)
+  if (typeof window !== 'undefined' && window.matchMedia) {
+    tabletMq = window.matchMedia('(max-width: 1024px)')
+    if (!isMobileViewport() && tabletMq.matches) sidebarCollapsed.value = true
+    tabletMq.addEventListener?.('change', syncTabletSidebar)
+  }
 })
 onUnmounted(() => {
   window.removeEventListener('hashchange', onHashChange)
   window.removeEventListener('qrzd:unauthorized', onUnauthorized)
+  tabletMq?.removeEventListener?.('change', syncTabletSidebar)
+  if (typeof document !== 'undefined') document.body.style.overflow = ''
 })
 
 function avatarText() {
@@ -274,38 +295,40 @@ function avatarText() {
       </header>
 
       <main class="content">
-        <div v-if="current !== 'dashboard'" class="page-header">
-          <h2 class="page-title">
-            <Icon :name="currentNav.icon" :size="16" />
-            {{ currentNav.label }}
-          </h2>
-        </div>
+        <div class="content-inner">
+          <div v-if="current !== 'dashboard'" class="page-header">
+            <h2 class="page-title">
+              <Icon :name="currentNav.icon" :size="16" />
+              {{ currentNav.label }}
+            </h2>
+          </div>
 
-        <Dashboard v-if="current === 'dashboard'" @navigate="navigate" />
+          <Dashboard v-if="current === 'dashboard'" @navigate="navigate" />
 
-        <template v-else-if="isReportView">
-          <TimeRangeCard />
-          <div class="report-layout">
-            <div class="card report-main report-main-card">
-              <component :is="currentView" />
-              <div class="run-section" :class="{ open: runPanelOpen }">
-                <StatusPanel
-                  embedded
-                  :open="runPanelOpen"
-                  :log-count="state.logs.length"
-                  @toggle="runPanelOpen = !runPanelOpen"
-                />
-                <LogConsole v-if="runPanelOpen" embedded />
+          <template v-else-if="isReportView">
+            <TimeRangeCard />
+            <div class="report-layout">
+              <div class="card report-main report-main-card">
+                <component :is="currentView" />
+                <div class="run-section" :class="{ open: runPanelOpen }">
+                  <StatusPanel
+                    embedded
+                    :open="runPanelOpen"
+                    :log-count="state.logs.length"
+                    @toggle="runPanelOpen = !runPanelOpen"
+                  />
+                  <LogConsole v-if="runPanelOpen" embedded />
+                </div>
+              </div>
+              <div class="report-side">
+                <ReportFilesPanel :category="reportCategory" :module="current" />
               </div>
             </div>
-            <div class="report-side">
-              <ReportFilesPanel :category="reportCategory" :module="current" />
-            </div>
-          </div>
-          <BottomBar />
-        </template>
+            <BottomBar />
+          </template>
 
-        <component v-else :is="currentView" />
+          <component v-else :is="currentView" />
+        </div>
       </main>
     </div>
   </div>

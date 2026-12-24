@@ -216,7 +216,7 @@ const detailGradeOption = computed(() => {
       <div class="chart-grid-2">
         <div class="card chart-card">
           <div class="card-title"><Icon name="chart" />学校 GMV TOP10</div>
-          <EChart v-if="(data.schools || []).length" :option="rankOption" height="340px" name="学校分析-GMV排行" />
+          <EChart v-if="(data.schools || []).length" :option="rankOption" height="340px" mobile-height="280px" name="学校分析-GMV排行" />
           <div v-else class="chart-empty">暂无数据</div>
         </div>
         <div class="card chart-card">
@@ -224,25 +224,23 @@ const detailGradeOption = computed(() => {
             <Icon name="building" />学校排行 TOP20 <span class="meta">点击行查看档案</span>
             <button class="btn-more" @click="openSchoolDrawer">查看更多 <Icon name="chevron" :size="13" /></button>
           </div>
-          <div style="max-height:340px;overflow:auto">
-            <div class="table-scroll">
-              <table class="data-table">
-                <thead>
-                  <tr><th class="num">#</th><th>学校</th><th>省 / 市</th><th class="num">订单</th><th class="num">GMV</th><th class="num">占比</th><th class="num">退款率</th></tr>
-                </thead>
-                <tbody>
-                  <tr v-for="s in data.schools" :key="s.school_id" class="row-click" :class="{ 'row-active': activeSchoolId === s.school_id }" @click="openDetail(s)">
-                    <td class="num">{{ s.rank }}</td>
-                    <td>{{ s.school_name }}</td>
-                    <td>{{ s.province_name }} {{ s.city_name }}</td>
-                    <td class="num">{{ fmtNum(s.orders) }}</td>
-                    <td class="num">¥{{ fmtMoney(s.gmv) }}</td>
-                    <td class="num">{{ s.share_gmv }}%</td>
-                    <td class="num">{{ s.refund_rate }}%</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+          <div class="table-scroll table-scroll-y" style="--table-max-h:340px">
+            <table class="data-table">
+              <thead>
+                <tr><th class="num">#</th><th>学校</th><th>省 / 市</th><th class="num">订单</th><th class="num">GMV</th><th class="num">占比</th><th class="num">退款率</th></tr>
+              </thead>
+              <tbody>
+                <tr v-for="s in data.schools" :key="s.school_id" class="row-click" :class="{ 'row-active': activeSchoolId === s.school_id }" @click="openDetail(s)">
+                  <td class="num">{{ s.rank }}</td>
+                  <td>{{ s.school_name }}</td>
+                  <td>{{ s.province_name }} {{ s.city_name }}</td>
+                  <td class="num">{{ fmtNum(s.orders) }}</td>
+                  <td class="num">¥{{ fmtMoney(s.gmv) }}</td>
+                  <td class="num">{{ s.share_gmv }}%</td>
+                  <td class="num">{{ s.refund_rate }}%</td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </div>
       </div>

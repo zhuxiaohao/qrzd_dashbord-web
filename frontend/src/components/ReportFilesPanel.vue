@@ -500,9 +500,29 @@ watch(() => state.running, (running, prev) => {
 @media (max-width: 768px) {
   .pkg-latest { flex-wrap: wrap; gap: 6px 8px; }
   .pkg-main { flex: 1 1 160px; }
-  .pkg-link { min-width: 44px; min-height: 32px; display: inline-flex; align-items: center; justify-content: center; }
-  .pkg-toggle { min-height: 32px; }
-  .final-file-item { flex-wrap: wrap; }
+  .pkg-link { min-width: 44px; min-height: 34px; display: inline-flex; align-items: center; justify-content: center; }
+  .pkg-toggle { min-height: 34px; }
+  .final-file-item {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .final-file-item .file-main {
+    flex: 1 1 calc(100% - 30px);
+  }
+  .final-name-row {
+    flex-wrap: wrap;
+  }
+  .final-name-row .fname {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+  .final-dl-btn {
+    margin-left: auto;
+    min-height: 34px;
+  }
 }
 .file-main {
   flex: 1;

@@ -1055,4 +1055,37 @@ onUnmounted(() => {
     font-size: 24px;
   }
 }
+
+.login-stage {
+  overflow-x: hidden;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+@media (max-height: 760px) and (min-width: 901px) {
+  .stage-container {
+    padding: 16px 36px;
+    gap: 36px;
+  }
+  .showcase-col { gap: 12px; }
+  .radar-zone {
+    transform: scale(0.86);
+    transform-origin: center;
+    margin: -18px 0;
+  }
+}
+
+@media (max-width: 480px) {
+  .stage-container {
+    padding: 18px 14px;
+    gap: 16px;
+  }
+  .hero-block h1 { font-size: 21px; }
+  .login-card { padding: 22px 18px; }
+  .card-foot {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px 12px;
+  }
+}
 </style>

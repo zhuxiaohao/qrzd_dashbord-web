@@ -268,7 +268,7 @@ const gradeOption = computed(() => {
       <div class="chart-grid-2">
         <div class="card chart-card">
           <div class="card-title"><Icon name="chart" />各年级续订率</div>
-          <EChart v-if="(data.by_grade || []).length" :option="gradeOption" height="460px" name="订阅续订-年级续订率" />
+          <EChart v-if="(data.by_grade || []).length" :option="gradeOption" height="460px" mobile-height="340px" name="订阅续订-年级续订率" />
           <div v-else class="chart-empty">暂无数据</div>
         </div>
         <div class="card chart-card">
@@ -276,24 +276,22 @@ const gradeOption = computed(() => {
             <Icon name="database" />到期账号 TOP15 学校
             <button class="btn-more" @click="schoolDrawer.open = true; schoolDrawer.page = 1; loadSubSchoolDrawer()">查看更多 <Icon name="chevron" :size="13" /></button>
           </div>
-          <div style="max-height:460px;overflow:auto">
-            <div class="table-scroll">
-              <table class="data-table">
-                <thead>
-                  <tr><th>学校</th><th>省 / 市</th><th class="num">到期账号</th><th class="num">续订账号</th><th class="num">续订率</th></tr>
-                </thead>
-                <tbody>
-                  <tr v-for="s in data.by_school" :key="s.school_id">
-                    <td>{{ s.school_name }}</td>
-                    <td>{{ s.province_name }} {{ s.city_name }}</td>
-                    <td class="num">{{ fmtNum(s.expired_users) }}</td>
-                    <td class="num">{{ fmtNum(s.renewed_users) }}</td>
-                    <td class="num"><b :class="s.renewal_rate >= 30 ? 'growth up' : 'growth down'">{{ Number(s.renewal_rate || 0).toFixed(2) }}%</b></td>
-                  </tr>
-                  <tr v-if="!data.by_school || !data.by_school.length"><td colspan="5" style="color:var(--text-muted)">暂无数据</td></tr>
-                </tbody>
-              </table>
-            </div>
+          <div class="table-scroll table-scroll-y" style="--table-max-h:460px">
+            <table class="data-table">
+              <thead>
+                <tr><th>学校</th><th>省 / 市</th><th class="num">到期账号</th><th class="num">续订账号</th><th class="num">续订率</th></tr>
+              </thead>
+              <tbody>
+                <tr v-for="s in data.by_school" :key="s.school_id">
+                  <td>{{ s.school_name }}</td>
+                  <td>{{ s.province_name }} {{ s.city_name }}</td>
+                  <td class="num">{{ fmtNum(s.expired_users) }}</td>
+                  <td class="num">{{ fmtNum(s.renewed_users) }}</td>
+                  <td class="num"><b :class="s.renewal_rate >= 30 ? 'growth up' : 'growth down'">{{ Number(s.renewal_rate || 0).toFixed(2) }}%</b></td>
+                </tr>
+                <tr v-if="!data.by_school || !data.by_school.length"><td colspan="5" style="color:var(--text-muted)">暂无数据</td></tr>
+              </tbody>
+            </table>
           </div>
         </div>
       </div>
@@ -301,12 +299,12 @@ const gradeOption = computed(() => {
       <div class="card">
         <div class="card-title" style="flex-wrap:wrap">
           <Icon name="receipt" />到期未续订名单
-          <select class="btn-mini" style="margin-left:8px" v-model="selectedMonth" @change="loadUnrenewed">
+          <select class="btn-mini" v-model="selectedMonth" @change="loadUnrenewed">
             <option v-for="m in monthOptions" :key="m.month" :value="m.month">
               {{ m.month }}（{{ m.term }}{{ m.mature ? '' : ' · 窗口未走完' }}）
             </option>
           </select>
-          <button class="btn-more" style="margin-right:10px" :disabled="!selectedMonth" @click="unrenewedDrawer.open = true; unrenewedDrawer.page = 1; loadUnrenewedDrawer()">查看更多 <Icon name="chevron" :size="13" /></button>
+          <button class="btn-more" :disabled="!selectedMonth" @click="unrenewedDrawer.open = true; unrenewedDrawer.page = 1; loadUnrenewedDrawer()">查看更多 <Icon name="chevron" :size="13" /></button>
           <button class="btn-outline" @click="exportUnrenewed">导出名单 Excel</button>
         </div>
         <div class="kpi-caption" style="margin-bottom:10px">
@@ -315,24 +313,22 @@ const gradeOption = computed(() => {
         <div v-if="unrenewedLoading" class="chart-empty" style="height:120px">加载中...</div>
         <template v-else-if="unrenewed">
           <div v-if="unrenewed.count === 0" class="chart-empty" style="height:120px">该批次暂无未续订账号</div>
-          <div v-else style="max-height:440px;overflow:auto">
-            <div class="table-scroll">
-              <table class="data-table">
-                <thead>
-                  <tr><th>学校</th><th>省 / 市</th><th>年级</th><th>到期日</th><th>手机号（脱敏）</th><th class="num">账号 UID</th></tr>
-                </thead>
-                <tbody>
-                  <tr v-for="r in unrenewed.rows" :key="r.uid">
-                    <td>{{ r.school_name }}</td>
-                    <td>{{ r.province_name }} {{ r.city_name }}</td>
-                    <td>{{ r.grade_name }}</td>
-                    <td class="mono">{{ r.expire_end }}</td>
-                    <td class="mono">{{ r.mobile }}</td>
-                    <td class="num">{{ r.uid }}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+          <div v-else class="table-scroll table-scroll-y" style="--table-max-h:440px">
+            <table class="data-table">
+              <thead>
+                <tr><th>学校</th><th>省 / 市</th><th>年级</th><th>到期日</th><th>手机号（脱敏）</th><th class="num">账号 UID</th></tr>
+              </thead>
+              <tbody>
+                <tr v-for="r in unrenewed.rows" :key="r.uid">
+                  <td>{{ r.school_name }}</td>
+                  <td>{{ r.province_name }} {{ r.city_name }}</td>
+                  <td>{{ r.grade_name }}</td>
+                  <td class="mono">{{ r.expire_end }}</td>
+                  <td class="mono">{{ r.mobile }}</td>
+                  <td class="num">{{ r.uid }}</td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </template>
       </div>
