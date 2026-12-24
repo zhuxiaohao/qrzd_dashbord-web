@@ -687,6 +687,8 @@ watch(() => state.running, (running, prev) => {
   padding: 14px 0;
 }
 .detail-file-list {
-  max-height: 360px;
+  flex: 1;
+  min-height: 220px;
+  max-height: 520px;
 }
 </style>
