@@ -371,7 +371,7 @@ button, input, select { font-family: inherit; }
 .content {
   flex: 1;
   min-width: 0;
-  padding: var(--pad-page);
+  padding: 16px 20px;
   overflow-x: clip;
   display: flex;
   flex-direction: column;
@@ -382,7 +382,7 @@ button, input, select { font-family: inherit; }
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: var(--gap-md);
+  gap: 12px;
 }
 
 .page-header {
@@ -427,6 +427,7 @@ button, input, select { font-family: inherit; }
 }
 .report-main-card {
   gap: 0;
+  padding: 16px 18px;
 }
 .report-side {
   gap: var(--gap-md);
@@ -472,7 +473,7 @@ button, input, select { font-family: inherit; }
   gap: 8px;
 }
 .run-section {
-  margin-top: 16px;
+  margin-top: 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
   background: var(--surface-subtle);
@@ -645,17 +646,17 @@ button, input, select { font-family: inherit; }
   border: none;
   color: var(--text-muted);
   border-radius: 0;
-  padding: 0 0 14px;
-  margin-bottom: 4px;
+  padding: 0 0 10px;
+  margin-bottom: 2px;
   border-bottom: 1px solid var(--border-subtle);
-  font-size: 13px;
-  line-height: 1.6;
+  font-size: 12.5px;
+  line-height: 1.5;
 }
 .section-banner b { color: var(--text-main); font-weight: 600; }
 
 /* ============ 顶部通栏时间范围条 ============ */
 .time-bar-card {
-  padding: 10px 20px;
+  padding: 8px 16px;
 }
 .time-bar-row {
   display: flex;
@@ -885,7 +886,7 @@ button, input, select { font-family: inherit; }
   font-size: 13px;
   font-weight: 500;
   color: var(--text-sub);
-  padding: 14px 0;
+  padding: 9px 0;
   border-bottom: 1px solid var(--border-subtle);
   align-self: stretch;
   display: flex;
@@ -894,9 +895,9 @@ button, input, select { font-family: inherit; }
 .info-grid .v {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px 8px;
   align-items: center;
-  padding: 14px 0;
+  padding: 9px 0;
   border-bottom: 1px solid var(--border-subtle);
   min-width: 0;
 }
@@ -989,8 +990,8 @@ button, input, select { font-family: inherit; }
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
-  margin-top: 16px;
-  padding-top: 16px;
+  margin-top: 12px;
+  padding-top: 12px;
   border-top: 1px solid var(--border-subtle);
 }
 

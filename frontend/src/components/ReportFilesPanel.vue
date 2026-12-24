@@ -708,7 +708,13 @@ watch(() => state.running, (running, prev) => {
 }
 .detail-file-list {
   flex: 1;
-  min-height: 220px;
-  max-height: 520px;
+  min-height: 200px;
+  max-height: calc(100dvh - 300px);
+}
+.report-files-card {
+  padding: 16px 18px;
+}
+.report-files-card .file-item {
+  padding: 8px 8px;
 }
 </style>

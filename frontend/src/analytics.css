@@ -51,9 +51,10 @@
 .range-custom-bar input[type="date"]:focus { border-color: var(--primary); }
 
 .kpi-grid.six { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-.kpi-grid.six .kpi-card { padding: 16px; min-width: 0; }
+.kpi-grid.six .kpi-card { padding: 12px 14px; min-width: 0; }
+.kpi-grid.six .kpi-top { margin-bottom: 6px; }
 .kpi-grid.six .kpi-value {
-  font-size: clamp(16px, 1.5vw, 20px);
+  font-size: clamp(15px, 1.35vw, 19px);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -162,6 +163,7 @@
   text-align: right;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .row-click { cursor: pointer; transition: background 0.12s; }
@@ -300,7 +302,7 @@ select.btn-mini {
   .screen-card { height: 300px; }
 }
 
-@media (max-width: 1440px) {
+@media (max-width: 1180px) {
   .kpi-grid.six { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 1200px) {
