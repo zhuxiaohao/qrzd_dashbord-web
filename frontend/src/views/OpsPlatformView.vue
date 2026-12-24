@@ -18,7 +18,8 @@ const dq = ref(null)
 const reports = ref([])
 const audit = ref([])
 
-const auditDrawer = ref({ open: false, loading: false, rows: [], total: 0, page: 1, pageSize: 20, q: '' })
+const auditDrawer = ref({ open: false, loading: false, error: '', rows: [], total: 0, page: 1, pageSize: 20, q: '' })
+let auditDrawerReqSeq = 0
 const auditCols = [
   { key: 'created_at', label: '时间', mono: true },
   { key: 'username', label: '用户' },
@@ -30,13 +31,21 @@ const auditCols = [
   { key: 'ip', label: 'IP', mono: true }
 ]
 async function loadAuditDrawer() {
+  const mySeq = ++auditDrawerReqSeq
   auditDrawer.value.loading = true
+  auditDrawer.value.error = ''
   try {
     const r = await api.getAuditLogsPage(auditDrawer.value.page, auditDrawer.value.pageSize, auditDrawer.value.q)
+    if (mySeq !== auditDrawerReqSeq) return
     auditDrawer.value.rows = r.data.rows || []
     auditDrawer.value.total = r.data.total || 0
+  } catch (e) {
+    if (mySeq !== auditDrawerReqSeq) return
+    auditDrawer.value.rows = []
+    auditDrawer.value.total = 0
+    auditDrawer.value.error = e.message || '加载失败'
   } finally {
-    auditDrawer.value.loading = false
+    if (mySeq === auditDrawerReqSeq) auditDrawer.value.loading = false
   }
 }
 
@@ -274,6 +283,7 @@ onMounted(loadAll)
       :page="auditDrawer.page"
       :page-size="auditDrawer.pageSize"
       :loading="auditDrawer.loading"
+      :error="auditDrawer.error"
       search-placeholder="搜索用户、路径或参数"
       @close="auditDrawer.open = false"
       @update:page="p => { auditDrawer.page = p; loadAuditDrawer() }"
@@ -295,6 +305,7 @@ onMounted(loadAll)
 .gen-row { display: flex; gap: 8px; margin-bottom: 12px; }
 .diff-bad { color: var(--status-err); font-weight: 600; }
 .sched-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.sched-grid > * { min-width: 0; }
 .stat { display: flex; flex-direction: column; gap: 4px; font-size: 12px; padding: 12px 14px; }
 .stat-label { color: var(--text-muted); font-size: 11px; }
 .ok-text { color: var(--status-ok); }

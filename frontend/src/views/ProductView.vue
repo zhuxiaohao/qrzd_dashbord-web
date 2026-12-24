@@ -49,16 +49,25 @@ const DIM_META = {
   publisher: { title: '出版社排行（全量）', cols: [{ key: 'rank', label: '#', align: 'right', mono: true }, { key: 'name', label: '出版社' }, { key: 'quantity', label: '销量(册)', align: 'right', mono: true, format: fmtNum }, { key: 'orders', label: '明细行数', align: 'right', mono: true, format: fmtNum }, { key: 'gmv', label: '销售额', align: 'right', mono: true, format: v => '¥' + fmtMoney(v) }] },
   refund: { title: '退款商品排行（全量）', cols: [{ key: 'rank', label: '#', align: 'right', mono: true }, { key: 'name', label: '商品名称' }, { key: 'refund_orders', label: '退款订单', align: 'right', mono: true, format: fmtNum }, { key: 'refund_amount', label: '退款金额', align: 'right', mono: true, format: v => '¥' + fmtMoney(v) }] }
 }
-const drawer = ref({ open: false, dim: 'pack', loading: false, rows: [], total: 0, page: 1, pageSize: 20, q: '' })
+const drawer = ref({ open: false, dim: 'pack', loading: false, error: '', rows: [], total: 0, page: 1, pageSize: 20, q: '' })
+let drawerReqSeq = 0
 const drawerMeta = computed(() => DIM_META[drawer.value.dim] || DIM_META.pack)
 async function loadRankDrawer() {
+  const mySeq = ++drawerReqSeq
   drawer.value.loading = true
+  drawer.value.error = ''
   try {
     const r = await api.getProductRankPage(drawer.value.dim, range.value.days, range.value.start, range.value.end, drawer.value.page, drawer.value.pageSize, drawer.value.q)
+    if (mySeq !== drawerReqSeq) return
     drawer.value.rows = r.data.rows || []
     drawer.value.total = r.data.total || 0
+  } catch (e) {
+    if (mySeq !== drawerReqSeq) return
+    drawer.value.rows = []
+    drawer.value.total = 0
+    drawer.value.error = e.message || '加载失败'
   } finally {
-    drawer.value.loading = false
+    if (mySeq === drawerReqSeq) drawer.value.loading = false
   }
 }
 function openRankDrawer(dim) {
@@ -117,6 +126,7 @@ function openRankDrawer(dim) {
       :page="drawer.page"
       :page-size="drawer.pageSize"
       :loading="drawer.loading"
+      :error="drawer.error"
       search-placeholder="搜索名称或出版社"
       @close="drawer.open = false"
       @update:page="p => { drawer.page = p; loadRankDrawer() }"

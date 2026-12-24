@@ -14,6 +14,8 @@ SET @sub_month  = DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL 6 MONTH), '%Y-%m');
 
 DELETE FROM qrzd_stats_subscription WHERE expire_month >= @sub_month;
 
+SET SESSION group_concat_max_len = 65536;
+
 INSERT INTO qrzd_stats_subscription
   (expire_month, school_id, grade_name, expired_users, renewed_users, updated_at)
 SELECT
@@ -29,8 +31,19 @@ FROM (
     DATE_FORMAT(provide_end_time, '%Y-%m') AS expire_month,
     MAX(provide_end_time)                  AS expire_end,
     MAX(created_at)                        AS last_created,
-    MAX(school_id)                         AS school_id,
-    COALESCE(MAX(grade_name), '')          AS grade_name
+    CAST(
+      SUBSTRING_INDEX(
+        GROUP_CONCAT(school_id ORDER BY created_at DESC, id DESC SEPARATOR ','),
+        ',', 1
+      ) AS UNSIGNED
+    )                                      AS school_id,
+    COALESCE(
+      SUBSTRING_INDEX(
+        GROUP_CONCAT(COALESCE(grade_name, '') ORDER BY created_at DESC, id DESC SEPARATOR '\x1f'),
+        '\x1f', 1
+      ),
+      ''
+    )                                      AS grade_name
   FROM qrzd_trade
   WHERE status = 0
     AND trade_status IN (2, 3, 4, 5, 9, 14)

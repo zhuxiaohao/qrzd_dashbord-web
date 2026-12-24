@@ -17,7 +17,7 @@
 | `13_platform_tables.sql` | 平台工程表（审计/目标/DQ/调度状态） | 首次上线执行（DDL） |
 | `14_subscription_timing.sql` | 续订时效分布回填 | 首次上线执行 |
 | `15_refresh_timing_daily.sql` | 续订时效日刷新 | `scheduler.py` 每日 `02:00` |
-| `16_preg_aggregate.sql` | MAU/周留存/RFM 预聚合建表回填（无临时表） | 首次上线执行 |
+| `16_preg_aggregate.sql` | MAU/周留存/RFM 预聚合建表回填（无临时表） | 首次上线执行（须 `--autocommit`） |
 | `17_refresh_preg_daily.sql` | MAU/周留存日刷新 | `scheduler.py` 每日 `02:00` |
 | `18_refresh_preg_today.sql` | 当月 MAU 当日补刷 | `scheduler.py` 每小时 `:05/:35` |
 | `19_own_magazine_daily.sql` | 自研杂志日宽表建表回填（`LEFT(name,180)`） | 首次上线执行 |

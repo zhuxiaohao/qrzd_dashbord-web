@@ -153,6 +153,10 @@ function initCanvas() {
   }
 
   function draw() {
+    if (document.hidden) {
+      if (!reduceMotion) rafId = window.requestAnimationFrame(draw)
+      return
+    }
     ctx.clearRect(0, 0, width, height)
 
     if (mouse.x > 0 && mouse.y > 0) {
@@ -328,7 +332,7 @@ onUnmounted(() => {
           </div>
 
           <div class="foot-metrics">
-            <span><i class="m-dot"></i>12 项实时分析视图</span>
+            <span><i class="m-dot"></i>多维实时分析视图</span>
             <span><i class="m-dot"></i>农行 / 连连双渠道对账</span>
             <span><i class="m-dot"></i>T-1 宽表 + 实时 DAU</span>
           </div>

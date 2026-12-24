@@ -6,7 +6,7 @@
 --   2) 回填过程使用临时表 qrzd_tmp_user_month / qrzd_tmp_week_uid，结束即删除
 --   3) 统一口径 status=0 AND trade_status IN (2,3,4,5,9,14) AND uid IS NOT NULL
 -- 兼容: MySQL 5.6.16（不使用 CTE / 窗口函数）
--- 执行: 上线前一次性执行（低峰，约 20~30s）
+-- 执行: 须通过 python3 _run_sql.py --autocommit 16_preg_aggregate.sql 执行（DDL 隐式提交）
 -- ============================================================================
 
 CREATE TABLE IF NOT EXISTS `qrzd_stats_user_month` (
@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS `qrzd_stats_rfm_snapshot` (
 -- ----------------------------------------------------------------------------
 -- 1) MAU 全量回填（按月去重）
 -- ----------------------------------------------------------------------------
+DROP TABLE IF EXISTS qrzd_tmp_user_month;
 CREATE TABLE IF NOT EXISTS `qrzd_tmp_user_month` (
   `period_month` VARCHAR(7) NOT NULL,
   `uid`          BIGINT     NOT NULL,
@@ -77,6 +78,7 @@ DROP TABLE IF EXISTS qrzd_tmp_user_month;
 --    week_users   = 本周去重活跃用户数
 --    retained_users = |本周活跃 ∩ 下周活跃|  (相邻两周交集)
 -- ----------------------------------------------------------------------------
+DROP TABLE IF EXISTS qrzd_tmp_week_uid;
 CREATE TABLE IF NOT EXISTS `qrzd_tmp_week_uid` (
   `week_start` DATE   NOT NULL,
   `uid`        BIGINT NOT NULL,

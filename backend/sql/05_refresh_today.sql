@@ -6,9 +6,9 @@
 -- 兼容: MySQL 5.6.16
 -- ============================================================================
 
-SET @today_start   = CURDATE();                                        -- 今天 00:00:00
-SET @tomorrow_start = DATE_ADD(CURDATE(), INTERVAL 1 DAY);            -- 明天 00:00:00
-SET @stat_date      = CURDATE();
+SET @today_start    = CURDATE();                                        -- 今天 00:00:00
+SET @tomorrow_start = DATE_ADD(@today_start, INTERVAL 1 DAY);           -- 明天 00:00:00
+SET @stat_date      = @today_start;
 
 -- ----------------------------------------------------------------------------
 -- 1) 日宽表（渠道 1/2）

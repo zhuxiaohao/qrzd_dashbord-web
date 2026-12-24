@@ -27,16 +27,21 @@ const channelOptions = [
 ]
 const levelText = { warn: '提醒', high: '重点关注', danger: '高风险' }
 
+let reqSeq = 0
+
 async function load() {
+  const mySeq = ++reqSeq
   loading.value = true
   error.value = ''
   try {
     const r = await api.getSilentMerchants(page.value, pageSize.value, q.value, channel.value, level.value, minDays.value)
+    if (mySeq !== reqSeq) return
     data.value = r.data
   } catch (e) {
+    if (mySeq !== reqSeq) return
     error.value = e.message || '加载失败'
   } finally {
-    loading.value = false
+    if (mySeq === reqSeq) loading.value = false
   }
 }
 function onFilter() { page.value = 1; load() }

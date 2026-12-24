@@ -26,8 +26,6 @@ import time
 import traceback
 from datetime import datetime
 
-from apscheduler.schedulers.background import BackgroundScheduler
-
 import core_service
 import stats_service
 
@@ -46,6 +44,8 @@ _status = {
     "last_daily": None,
     "last_today": None,
     "last_repair": None,
+    "last_weekly_report": None,
+    "last_monthly_report": None,
     "last_report": None,
 }
 
@@ -156,20 +156,30 @@ def _record(name, group="refresh"):
                         print(f"[INFO] scheduler: 跳过 {name}（其他实例持有 qrzd_stats_refresh 锁）", flush=True)
                         return
                 n = fn()
-                _status[name] = {
+                partial_errors = n.pop("partial_errors", None) if isinstance(n, dict) else None
+                entry = {
                     "ok": True,
                     "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                     "duration": round(time.time() - t0, 1),
-                    "statements": n if isinstance(n, int) else None,
+                    "statements": n if isinstance(n, int) else (n.get("statements") if isinstance(n, dict) else None),
                     "detail": None if isinstance(n, int) else n,
                 }
+                if partial_errors:
+                    entry["partial_errors"] = partial_errors
+                    entry["error"] = "; ".join(partial_errors)[:500]
+                _status[name] = entry
+                if name in ("last_weekly_report", "last_monthly_report"):
+                    _status["last_report"] = entry
             except Exception as ex:
-                _status[name] = {
+                entry = {
                     "ok": False,
                     "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                     "duration": round(time.time() - t0, 1),
                     "error": str(ex),
                 }
+                _status[name] = entry
+                if name in ("last_weekly_report", "last_monthly_report"):
+                    _status["last_report"] = entry
                 traceback.print_exc()
             finally:
                 if lock_conn is not None:
@@ -199,41 +209,33 @@ def run_daily_refresh():
         + _run_sql_file("11_refresh_new_daily.sql")
         + _run_sql_file("15_refresh_timing_daily.sql")
     )
-    # 预聚合表（P2/P3）：MAU 上月+当月、周留存最近 3 周（表未建时跳过，不阻塞主流程）
-    try:
-        n += _run_sql_file("17_refresh_preg_daily.sql")
-    except Exception:
-        traceback.print_exc()
-    # 自研杂志日宽表（订单明细口径）：重算近 3 天
-    try:
-        n += _run_sql_file("20_refresh_own_magazine_daily.sql")
-    except Exception:
-        traceback.print_exc()
-    # 商品销量日宽表（订单明细口径）：重算近 3 天
-    try:
-        n += _run_sql_file("22_refresh_item_sales_daily.sql")
-    except Exception:
-        traceback.print_exc()
-    # 学期跨期留存预聚合（毫秒级读路径，兼容 RDS GTID）
-    try:
-        stats_service.write_semester_retention_snapshot(8)
-    except Exception:
-        traceback.print_exc()
-    # 常用周期（30/90/365 天）用户指标快照（确保用户分析页秒开）
-    try:
-        stats_service.write_user_period_snapshots()
-    except Exception:
-        traceback.print_exc()
-    # RFM 每日快照（P4）：365 天窗口（表未建时跳过）
-    try:
-        stats_service.write_rfm_snapshot()
-    except Exception:
-        traceback.print_exc()
+    critical_errors = []
+    partial_errors = []
+    for step_name, runner in (
+        ("17_refresh_preg_daily.sql", lambda: _run_sql_file("17_refresh_preg_daily.sql")),
+        ("20_refresh_own_magazine_daily.sql", lambda: _run_sql_file("20_refresh_own_magazine_daily.sql")),
+        ("22_refresh_item_sales_daily.sql", lambda: _run_sql_file("22_refresh_item_sales_daily.sql")),
+        ("write_semester_retention_snapshot", lambda: stats_service.write_semester_retention_snapshot(8)),
+        ("write_user_period_snapshots", lambda: stats_service.write_user_period_snapshots()),
+        ("write_rfm_snapshot", lambda: stats_service.write_rfm_snapshot()),
+    ):
+        try:
+            res = runner()
+            if isinstance(res, int):
+                n += res
+        except Exception as ex:
+            traceback.print_exc()
+            critical_errors.append(f"{step_name}: {ex}")
     try:
         import dq
         dq.run_checks()
-    except Exception:
+    except Exception as ex:
         traceback.print_exc()
+        partial_errors.append(f"dq.run_checks: {ex}")
+    if critical_errors:
+        raise RuntimeError("; ".join(critical_errors + partial_errors))
+    if partial_errors:
+        return {"statements": n, "partial_errors": partial_errors}
     return n
 
 
@@ -243,8 +245,9 @@ def run_today_refresh():
     n = _run_sql_file("05_refresh_today.sql") + _run_sql_file("12_refresh_new_today.sql")
     try:
         n += _run_sql_file("18_refresh_preg_today.sql")
-    except Exception:
+    except Exception as ex:
         traceback.print_exc()
+        raise RuntimeError(f"18_refresh_preg_today.sql: {ex}") from ex
     return n
 
 
@@ -253,14 +256,15 @@ def run_recent_repair():
     """近 7 天回溯重刷：修复 02:00 快照后完成的退款/状态变更（宽表少算/漏算），
     23 覆盖日宽表/学校/商户/套餐/区域/小时/首单，20/22 覆盖自研杂志与商品销量。"""
     n = _run_sql_file("23_refresh_recent_daily.sql")
-    try:
-        n += _run_sql_file("20_refresh_own_magazine_daily.sql")
-    except Exception:
-        traceback.print_exc()
-    try:
-        n += _run_sql_file("22_refresh_item_sales_daily.sql")
-    except Exception:
-        traceback.print_exc()
+    step_errors = []
+    for step_name in ("20_refresh_own_magazine_daily.sql", "22_refresh_item_sales_daily.sql"):
+        try:
+            n += _run_sql_file(step_name)
+        except Exception as ex:
+            traceback.print_exc()
+            step_errors.append(f"{step_name}: {ex}")
+    if step_errors:
+        raise RuntimeError("; ".join(step_errors))
     return n
 
 
@@ -301,6 +305,7 @@ def start():
     with _lock:
         if _scheduler is not None:
             return _scheduler
+        from apscheduler.schedulers.background import BackgroundScheduler
         sched = BackgroundScheduler()
         _add_jobs(sched)
         sched.start()
@@ -341,7 +346,7 @@ def run_worker():
     def _handle_sig(signum, _frame):
         print(f"[scheduler] 收到信号 {signum}，准备优雅退出...", flush=True)
         try:
-            sched.shutdown(wait=True)
+            sched.shutdown(wait=False)
         except Exception:
             pass
 
@@ -408,7 +413,14 @@ def status():
         "last_daily": _status["last_daily"] or persisted.get("last_daily"),
         "last_today": _status["last_today"] or persisted.get("last_today"),
         "last_repair": _status["last_repair"] or persisted.get("last_repair"),
-        "last_report": _status.get("last_report") or persisted.get("last_report"),
+        "last_weekly_report": _status.get("last_weekly_report") or persisted.get("last_weekly_report"),
+        "last_monthly_report": _status.get("last_monthly_report") or persisted.get("last_monthly_report"),
+        "last_report": (
+            _status.get("last_report")
+            or persisted.get("last_report")
+            or _status.get("last_weekly_report")
+            or _status.get("last_monthly_report")
+        ),
     }
 
 
@@ -427,8 +439,17 @@ def main():
             "preg": lambda: _run_sql_file("17_refresh_preg_daily.sql"),
             "rfm": lambda: stats_service.write_rfm_snapshot(),
         }[args.once]
-        fn()
-        print(f"[done] {args.once}: {_status.get('last_daily') or _status.get('last_today') or _status.get('last_repair') or _status.get('last_report')}")
+        res = fn()
+        key_map = {
+            "daily": "last_daily",
+            "today": "last_today",
+            "repair": "last_repair",
+            "weekly": "last_weekly_report",
+            "monthly": "last_monthly_report",
+        }
+        status_key = key_map.get(args.once)
+        out = _status.get(status_key) if status_key else res
+        print(f"[done] {args.once}: {out}")
         return
     run_worker()
 

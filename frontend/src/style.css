@@ -79,6 +79,8 @@ button, input, select { font-family: inherit; }
 .app-shell {
   display: flex;
   min-height: 100vh;
+  width: 100%;
+  overflow-x: hidden;
 }
 
 .sidebar {
@@ -362,8 +364,10 @@ button, input, select { font-family: inherit; }
 
 .content {
   flex: 1;
+  min-width: 0;
   padding: var(--pad-page);
   overflow-y: auto;
+  overflow-x: hidden;
   display: flex;
   flex-direction: column;
   gap: var(--gap-md);
@@ -422,6 +426,14 @@ button, input, select { font-family: inherit; }
 }
 .report-form-wrap {
   gap: 0;
+}
+.report-layout {
+  width: 100%;
+}
+.report-layout > *,
+.report-main > *,
+.report-side > * {
+  min-width: 0;
 }
 .report-form-wrap .error-banner {
   margin-bottom: 12px;
@@ -576,6 +588,7 @@ button, input, select { font-family: inherit; }
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
   padding: var(--pad-card);
+  min-width: 0;
 }
 .card-title {
   font-size: 14px;
@@ -681,6 +694,8 @@ button, input, select { font-family: inherit; }
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
 }
 .time-custom-field {
   position: relative;
@@ -1154,7 +1169,7 @@ button, input, select { font-family: inherit; }
 /* KPI 栅格 */
 .kpi-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--gap-md);
 }
 .kpi-card {
@@ -1288,7 +1303,7 @@ button, input, select { font-family: inherit; }
 /* 业务模块入口 */
 .module-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--gap-md);
 }
 .module-card {
@@ -1333,7 +1348,7 @@ button, input, select { font-family: inherit; }
   gap: 4px;
 }
 
-.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap-md); }
+.two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap-md); }
 
 /* 文件列表 */
 .file-list { max-height: 260px; overflow-y: auto; }
@@ -1492,8 +1507,11 @@ button, input, select { font-family: inherit; }
 }
 
 /* 响应式 */
-@media (max-width: 1100px) {
+@media (max-width: 1280px) {
+  .content { padding: 16px; }
   .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 1100px) {
   .module-grid, .two-col, .chart-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 768px) {

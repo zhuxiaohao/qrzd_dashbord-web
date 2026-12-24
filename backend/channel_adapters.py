@@ -88,14 +88,31 @@ def write_detail_sheets(writer, df, time_col, split_by_month=True, sheet_title="
         extras(writer)
 
 
+def _sanitize_df_cells(df):
+    """中和 DataFrame 字符串列中的公式注入前缀（V2-BE-05）。"""
+    out = df.copy()
+    for col in out.columns:
+        if out[col].dtype == object:
+            out[col] = out[col].map(core.sanitize_spreadsheet_cell)
+    return out
+
+
 def write_detail_excel(out_file, df, time_col, log=print, **kwargs):
-    """写入单个明细 Excel 并统一做列宽自适应；异常只记日志不抛出。"""
+    """写入单个明细 Excel 并统一做公式中和、列宽自适应与原子落盘；异常只记日志不抛出。"""
+    tmp_file = f"{out_file}.part.xlsx"
     try:
-        with pd.ExcelWriter(out_file, engine="openpyxl") as writer:
-            write_detail_sheets(writer, df, time_col, **kwargs)
+        safe_df = _sanitize_df_cells(df)
+        with pd.ExcelWriter(tmp_file, engine="openpyxl") as writer:
+            write_detail_sheets(writer, safe_df, time_col, **kwargs)
             core.autofit_excel_writer(writer)
+        os.replace(tmp_file, out_file)
         return True
     except Exception as ex:
+        try:
+            if os.path.exists(tmp_file):
+                os.remove(tmp_file)
+        except OSError:
+            pass
         log(f"[WARN] 导出失败 {os.path.basename(out_file)}: {ex}")
         return False
 
@@ -555,22 +572,30 @@ def export_details(adapter, start_date, end_date, db_config, output_dir,
                 if adapter.empty_columns is None:
                     continue
                 df_empty = pd.DataFrame(columns=adapter.empty_columns)
+                tmp_file = f"{out_file}.part.xlsx"
                 try:
-                    with pd.ExcelWriter(out_file, engine="openpyxl") as writer:
+                    summary_df = _sanitize_df_cells(pd.DataFrame([{
+                        "说明": f"本期间内暂无已成功的{adapter.label}提款单数据",
+                        "商户名称": m_name,
+                        f"{adapter.label}商户号": m_id,
+                        "提款笔数": 0,
+                        "总提款金额": 0.00,
+                    }]))
+                    with pd.ExcelWriter(tmp_file, engine="openpyxl") as writer:
                         df_empty.to_excel(writer, sheet_name=adapter.empty_sheet_title, index=False)
-                        pd.DataFrame([{
-                            "说明": f"本期间内暂无已成功的{adapter.label}提款单数据",
-                            "商户名称": m_name,
-                            f"{adapter.label}商户号": m_id,
-                            "提款笔数": 0,
-                            "总提款金额": 0.00,
-                        }]).to_excel(writer, sheet_name="月度汇总", index=False)
+                        summary_df.to_excel(writer, sheet_name="月度汇总", index=False)
                         core.autofit_excel_writer(writer)
+                    os.replace(tmp_file, out_file)
                     generated_files.append(out_file)
                     success_count += 1
                     log(f"  [-] {adapter.detail_progress_word} {m_name} 无交易记录，"
                         f"已生成标准空白对账表: {os.path.basename(out_file)}")
                 except Exception as ex:
+                    try:
+                        if os.path.exists(tmp_file):
+                            os.remove(tmp_file)
+                    except OSError:
+                        pass
                     log(f"[WARN] 创建{adapter.detail_progress_word} {m_name} 空白对账表失败: {ex}")
                 continue
 

@@ -21,6 +21,12 @@ function emitUnauthorized() {
   try { window.dispatchEvent(new CustomEvent('qrzd:unauthorized')) } catch (_) {}
 }
 
+function handleUnauthorized(skipUnauthorized = false) {
+  const hadToken = !!getToken()
+  clearToken()
+  if (hadToken && !skipUnauthorized) emitUnauthorized()
+}
+
 function decodeTokenPayload(token) {
   try {
     const body = String(token || '').split('.')[0]
@@ -132,9 +138,7 @@ async function request(path, options = {}) {
       const fresh = await refreshToken()
       if (fresh) return request(path, { ...options, _authRetried: true })
     }
-    clearToken()
-    // 仅在确实带着失效 token 时才广播事件：未登录状态下的 401 不应再触发退出流程
-    if (token && !skipUnauthorized) emitUnauthorized()
+    handleUnauthorized(skipUnauthorized)
     let detail = '未登录或登录已过期'
     try { const body = await resp.json(); detail = body.detail || detail } catch (_) {}
     const err = new Error(detail)
@@ -235,6 +239,7 @@ export function openDir(category) {
 
 // 通用 blob 下载：fetch 带鉴权头后触发浏览器下载
 async function _blobDownload(url, fallbackName, timeoutMs = 0) {
+  const sentToken = getToken()
   const doFetch = () => {
     const token = getToken()
     const opts = { headers: token ? { Authorization: `Bearer ${token}` } : {} }
@@ -249,16 +254,20 @@ async function _blobDownload(url, fallbackName, timeoutMs = 0) {
   let resp = await doFetch()
   absorbNewToken(resp)
   if (resp.status === 401) {
-    // 过期但在宽限期内：自动续签后重试一次下载
-    const fresh = await refreshToken()
-    if (fresh) {
+    const cur = getToken()
+    if (cur && cur !== sentToken) {
       resp = await doFetch()
       absorbNewToken(resp)
+    } else {
+      const fresh = await refreshToken()
+      if (fresh) {
+        resp = await doFetch()
+        absorbNewToken(resp)
+      }
     }
   }
   if (resp.status === 401) {
-    clearToken()
-    emitUnauthorized()
+    handleUnauthorized(false)
     throw new Error('未登录或登录已过期')
   }
   if (!resp.ok) {

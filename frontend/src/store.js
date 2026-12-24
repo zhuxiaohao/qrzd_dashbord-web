@@ -248,12 +248,12 @@ function basePayload() {
 async function launch(kind, extra) {
   if (state.running) return false
   state.error = ''
-  state.lastLaunchSeq += 1
   try {
     const payload = { ...basePayload(), ...extra }
     if (kind === 'tax') await api.startTax(payload)
     else if (kind === 'detail') await api.startDetail(payload)
     else if (kind === 'finance') await api.startFinance(payload)
+    state.lastLaunchSeq += 1
     // 任务启动后立即取一次状态，随后自动进入 1 秒快轮询
     pollOnce()
     return true

@@ -16,7 +16,8 @@ const activeSchoolId = ref(null)
 const detail = ref(null)
 const detailLoading = ref(false)
 
-const drawer = ref({ open: false, loading: false, rows: [], total: 0, page: 1, pageSize: 20, q: '' })
+const drawer = ref({ open: false, loading: false, error: '', rows: [], total: 0, page: 1, pageSize: 20, q: '' })
+let drawerReqSeq = 0
 const drawerCols = [
   { key: 'rank', label: '#', align: 'right', mono: true },
   { key: 'school_name', label: '学校' },
@@ -28,13 +29,21 @@ const drawerCols = [
   { key: 'refund_rate', label: '退款率', align: 'right', mono: true, format: v => v + '%' }
 ]
 async function loadSchoolDrawer() {
+  const mySeq = ++drawerReqSeq
   drawer.value.loading = true
+  drawer.value.error = ''
   try {
     const r = await api.getSchoolsPage(range.value.days, range.value.start, range.value.end, drawer.value.page, drawer.value.pageSize, drawer.value.q)
+    if (mySeq !== drawerReqSeq) return
     drawer.value.rows = r.data.rows || []
     drawer.value.total = r.data.total || 0
+  } catch (e) {
+    if (mySeq !== drawerReqSeq) return
+    drawer.value.rows = []
+    drawer.value.total = 0
+    drawer.value.error = e.message || '加载失败'
   } finally {
-    drawer.value.loading = false
+    if (mySeq === drawerReqSeq) drawer.value.loading = false
   }
 }
 function openSchoolDrawer() {
@@ -105,9 +114,10 @@ const rankOption = computed(() => {
       axisPointer: { type: 'shadow' },
       ...BASE_TOOLTIP,
       formatter: (ps) => {
+        if (!ps || !ps.length) return ''
         const s = list[ps[0].dataIndex]
         if (!s) return ''
-        return `${s.school_name}<br/>${s.province_name} ${s.city_name}<br/>订单 ${fmtNum(s.orders)} 笔<br/>GMV ¥${fmtMoney(s.gmv)}<br/>占比 ${s.share_gmv}%`
+        return `${escapeHtml(s.school_name)}<br/>${escapeHtml(s.province_name)} ${escapeHtml(s.city_name)}<br/>订单 ${fmtNum(s.orders)} 笔<br/>GMV ¥${fmtMoney(s.gmv)}<br/>占比 ${s.share_gmv}%`
       }
     },
     grid: { left: 8, right: 64, bottom: 4, top: 8, containLabel: true },
@@ -281,6 +291,7 @@ const detailGradeOption = computed(() => {
       :page="drawer.page"
       :page-size="drawer.pageSize"
       :loading="drawer.loading"
+      :error="drawer.error"
       search-placeholder="搜索学校、省份或城市"
       row-clickable
       @close="drawer.open = false"

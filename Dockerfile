@@ -62,8 +62,11 @@ COPY backend /app/backend
 # 前端构建产物（server.py 从 /app/frontend/dist 托管静态页面）
 COPY --from=frontend-build /build/frontend/dist /app/frontend/dist
 
-# 数据输出目录与非 root 运行用户（BE-09）
-RUN groupadd -r appgroup && useradd -r -g appgroup -d /app -s /sbin/nologin appuser \
+# 数据输出目录与固定 UID/GID 非 root 运行用户（V2-BE-02）
+ARG APP_UID=1000
+ARG APP_GID=1000
+RUN groupadd -g "${APP_GID}" appgroup \
+ && useradd -u "${APP_UID}" -g appgroup -d /app -s /sbin/nologin appuser \
  && mkdir -p "/app/backend/报税报表" /app/backend/output /app/backend/reports \
  && chown -R appuser:appgroup /app
 

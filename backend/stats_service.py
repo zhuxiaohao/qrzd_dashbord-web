@@ -1055,7 +1055,7 @@ def _item_refund_raw(start, end):
     """订单明细口径的退款商品原始数据（DATA-03：补 d.status=0 并用 COUNT(DISTINCT d.id) 防膨胀）。"""
     s_dt = start.strftime("%Y-%m-%d 00:00:00")
     e_dt = (end + timedelta(days=1)).strftime("%Y-%m-%d 00:00:00")
-    rows = _query("""
+    rows = _query(f"""
         SELECT LEFT(d.name, 180) AS name,
                COUNT(DISTINCT d.id) AS refund_orders,
                SUM(COALESCE(d.fee, 0) * COALESCE(rd.trade_detail_refund_quantity, 0)) AS refund_amount
@@ -1063,6 +1063,7 @@ def _item_refund_raw(start, end):
         JOIN qrzd_trade_detail d ON d.id = rd.tradedetailid
         WHERE rd.status = 0
           AND d.status = 0
+          AND d.trade_status IN {STATUS_SQL}
           AND d.created_at >= %s AND d.created_at < %s
         GROUP BY LEFT(d.name, 180)
         ORDER BY refund_amount DESC

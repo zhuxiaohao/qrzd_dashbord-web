@@ -5,13 +5,18 @@
 topic: business / product / user / region / channel
 """
 import io
+import os
+import threading
 from datetime import date
 
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment
 from openpyxl.utils import get_column_letter
 
+import core_service
 import stats_service
+
+_EXPORT_SEMAPHORE = threading.BoundedSemaphore(int(os.environ.get("QRZD_MAX_CONCURRENT_EXPORTS", "3")))
 
 
 def _save(wb):
@@ -365,9 +370,14 @@ def build_export(topic, days=90, start=None, end=None, month=None):
     fn = _BUILDERS.get(topic)
     if not fn:
         raise ValueError(f"不支持的导出主题: {topic}")
-    if topic == "unrenewed":
-        return fn(int(days), start=start, end=end, month=month)
-    return fn(int(days), start=start, end=end)
+    if not _EXPORT_SEMAPHORE.acquire(timeout=2):
+        raise RuntimeError("当前导出任务繁忙，请稍后重试")
+    try:
+        if topic == "unrenewed":
+            return fn(int(days), start=start, end=end, month=month)
+        return fn(int(days), start=start, end=end)
+    finally:
+        _EXPORT_SEMAPHORE.release()
 
 
 def _build_silent_merchants(days, start=None, end=None):

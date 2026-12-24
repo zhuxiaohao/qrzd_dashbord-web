@@ -14,6 +14,7 @@ const emit = defineEmits(['chartClick'])
 const el = ref(null)
 let chart = null
 let resizeObserver = null
+let lastNarrow = null
 let unmounted = false
 
 // 窄屏（手机）图表微调：浅拷贝避免原地污染 props.option（FE-07）
@@ -93,7 +94,9 @@ function render() {
       }
     }
   }
-  if ((el.value.clientWidth || 0) < 520) applyNarrowTweaks(opt)
+  const narrowNow = (el.value.clientWidth || 0) < 520
+  lastNarrow = narrowNow
+  if (narrowNow) applyNarrowTweaks(opt)
   chart.setOption(opt, true)
 }
 
@@ -101,7 +104,14 @@ onMounted(async () => {
   await nextTick()
   if (unmounted || !el.value) return
   render()
-  resizeObserver = new ResizeObserver(() => chart && chart.resize())
+  resizeObserver = new ResizeObserver(() => {
+    if (!chart || !el.value) return
+    const narrowNow = (el.value.clientWidth || 0) < 520
+    if (lastNarrow !== null && narrowNow !== lastNarrow) {
+      render()
+    }
+    chart.resize()
+  })
   resizeObserver.observe(el.value)
 })
 
@@ -115,5 +125,5 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div ref="el" :style="{ width: '100%', height }"></div>
+  <div ref="el" :style="{ width: '100%', minWidth: 0, height, overflow: 'hidden' }"></div>
 </template>

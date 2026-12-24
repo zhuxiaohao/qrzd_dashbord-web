@@ -12,14 +12,14 @@
 -- 兼容: MySQL 5.6.16
 -- ============================================================================
 
-SET @cutoff = DATE_SUB(CURDATE(), INTERVAL 7 DAY);
 SET @today_start = CURDATE();
-SET @today_end = DATE_ADD(CURDATE(), INTERVAL 1 DAY);
+SET @cutoff = DATE_SUB(@today_start, INTERVAL 7 DAY);
+SET @today_end = DATE_ADD(@today_start, INTERVAL 1 DAY);
 
 -- ----------------------------------------------------------------------------
 -- 1) 日宽表（渠道 1/2 + 全渠道 0）
 -- ----------------------------------------------------------------------------
-DELETE FROM qrzd_stats_daily WHERE stat_date >= @cutoff AND stat_date < CURDATE();
+DELETE FROM qrzd_stats_daily WHERE stat_date >= @cutoff AND stat_date < @today_start;
 
 INSERT INTO qrzd_stats_daily
   (stat_date, channel, orders, active_users, gmv, refund_orders, refund_amount, updated_at)
@@ -36,7 +36,7 @@ FROM qrzd_trade
 WHERE status = 0
   AND trade_status IN (2, 3, 4, 5, 9, 14)
   AND created_at >= @cutoff
-  AND created_at <  CURDATE()
+  AND created_at <  @today_start
   AND payment_channel IS NOT NULL
 GROUP BY DATE(created_at), payment_channel;
 
@@ -55,13 +55,13 @@ FROM qrzd_trade
 WHERE status = 0
   AND trade_status IN (2, 3, 4, 5, 9, 14)
   AND created_at >= @cutoff
-  AND created_at <  CURDATE()
+  AND created_at <  @today_start
 GROUP BY DATE(created_at);
 
 -- ----------------------------------------------------------------------------
 -- 2) 学校日宽表
 -- ----------------------------------------------------------------------------
-DELETE FROM qrzd_stats_school_daily WHERE stat_date >= @cutoff AND stat_date < CURDATE();
+DELETE FROM qrzd_stats_school_daily WHERE stat_date >= @cutoff AND stat_date < @today_start;
 
 INSERT INTO qrzd_stats_school_daily
   (stat_date, school_id, orders, users, gmv, refund_orders, refund_amount, updated_at)
@@ -78,14 +78,14 @@ FROM qrzd_trade
 WHERE status = 0
   AND trade_status IN (2, 3, 4, 5, 9, 14)
   AND created_at >= @cutoff
-  AND created_at <  CURDATE()
+  AND created_at <  @today_start
   AND school_id > 0
 GROUP BY DATE(created_at), school_id;
 
 -- ----------------------------------------------------------------------------
 -- 3) 商户日宽表
 -- ----------------------------------------------------------------------------
-DELETE FROM qrzd_stats_merchant_daily WHERE stat_date >= @cutoff AND stat_date < CURDATE();
+DELETE FROM qrzd_stats_merchant_daily WHERE stat_date >= @cutoff AND stat_date < @today_start;
 
 INSERT INTO qrzd_stats_merchant_daily
   (stat_date, merchant_no, merchant_name, orders, gmv, updated_at)
@@ -108,7 +108,7 @@ LEFT JOIN (
 WHERE t.status = 0
   AND t.trade_status IN (2, 3, 4, 5, 9, 14)
   AND t.created_at >= @cutoff
-  AND t.created_at <  CURDATE()
+  AND t.created_at <  @today_start
   AND t.merchant_no IS NOT NULL
   AND t.merchant_no <> ''
 GROUP BY DATE(t.created_at), t.merchant_no, COALESCE(m.sub_mer_name, ll.merchant_name, t.merchant_no);
@@ -116,7 +116,7 @@ GROUP BY DATE(t.created_at), t.merchant_no, COALESCE(m.sub_mer_name, ll.merchant
 -- ----------------------------------------------------------------------------
 -- 4) 套餐日宽表
 -- ----------------------------------------------------------------------------
-DELETE FROM qrzd_stats_pack_daily WHERE stat_date >= @cutoff AND stat_date < CURDATE();
+DELETE FROM qrzd_stats_pack_daily WHERE stat_date >= @cutoff AND stat_date < @today_start;
 
 INSERT INTO qrzd_stats_pack_daily
   (stat_date, item_pack_id, title, orders, gmv, updated_at)
@@ -132,7 +132,7 @@ LEFT JOIN qrzd_item_pack p ON p.id = t.item_pack_id
 WHERE t.status = 0
   AND t.trade_status IN (2, 3, 4, 5, 9, 14)
   AND t.created_at >= @cutoff
-  AND t.created_at <  CURDATE()
+  AND t.created_at <  @today_start
   AND t.item_pack_id IS NOT NULL
   AND t.item_pack_id > 0
 GROUP BY DATE(t.created_at), t.item_pack_id, p.title;
@@ -140,7 +140,7 @@ GROUP BY DATE(t.created_at), t.item_pack_id, p.title;
 -- ----------------------------------------------------------------------------
 -- 5) 区域日宽表
 -- ----------------------------------------------------------------------------
-DELETE FROM qrzd_stats_region_daily WHERE stat_date >= @cutoff AND stat_date < CURDATE();
+DELETE FROM qrzd_stats_region_daily WHERE stat_date >= @cutoff AND stat_date < @today_start;
 
 INSERT INTO qrzd_stats_region_daily
   (stat_date, province_id, city_id, province_name, city_name, orders, gmv, updated_at)
@@ -159,14 +159,14 @@ LEFT JOIN qrzd_city c     ON c.id = t.city_id
 WHERE t.status = 0
   AND t.trade_status IN (2, 3, 4, 5, 9, 14)
   AND t.created_at >= @cutoff
-  AND t.created_at <  CURDATE()
+  AND t.created_at <  @today_start
   AND t.province_id IS NOT NULL
 GROUP BY DATE(t.created_at), IFNULL(t.province_id, 0), IFNULL(t.city_id, 0), p.name, c.name;
 
 -- ----------------------------------------------------------------------------
 -- 6) 小时宽表
 -- ----------------------------------------------------------------------------
-DELETE FROM qrzd_stats_hourly WHERE stat_hour >= @cutoff AND stat_hour < CURDATE();
+DELETE FROM qrzd_stats_hourly WHERE stat_hour >= @cutoff AND stat_hour < @today_start;
 
 INSERT INTO qrzd_stats_hourly
   (stat_hour, orders, users, updated_at)
@@ -179,7 +179,7 @@ FROM qrzd_trade
 WHERE status = 0
   AND trade_status IN (2, 3, 4, 5, 9, 14)
   AND created_at >= @cutoff
-  AND created_at <  CURDATE()
+  AND created_at <  @today_start
 GROUP BY DATE_FORMAT(created_at, '%Y-%m-%d %H:00:00');
 
 -- ----------------------------------------------------------------------------
@@ -206,7 +206,7 @@ ON DUPLICATE KEY UPDATE
 -- ----------------------------------------------------------------------------
 -- 8) 支付漏斗近 7 天回溯重算（P1-05）
 -- ----------------------------------------------------------------------------
-DELETE FROM qrzd_stats_pay_funnel WHERE stat_date >= @cutoff AND stat_date < CURDATE();
+DELETE FROM qrzd_stats_pay_funnel WHERE stat_date >= @cutoff AND stat_date < @today_start;
 
 INSERT INTO qrzd_stats_pay_funnel
   (stat_date, channel, orders_total, orders_paid, orders_unpaid, gmv_paid, avg_pay_minutes, updated_at)
@@ -223,7 +223,7 @@ SELECT
 FROM qrzd_trade
 WHERE status = 0
   AND created_at >= @cutoff
-  AND created_at <  CURDATE()
+  AND created_at <  @today_start
   AND payment_channel IS NOT NULL
 GROUP BY DATE(created_at), payment_channel;
 
@@ -242,5 +242,5 @@ SELECT
 FROM qrzd_trade
 WHERE status = 0
   AND created_at >= @cutoff
-  AND created_at <  CURDATE()
+  AND created_at <  @today_start
 GROUP BY DATE(created_at);

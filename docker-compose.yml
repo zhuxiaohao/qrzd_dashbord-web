@@ -24,6 +24,8 @@ services:
         NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmmirror.com}
         PIP_INDEX_URL: ${PIP_INDEX_URL:-https://mirrors.aliyun.com/pypi/simple}
         APT_MIRROR: ${APT_MIRROR:-mirrors.aliyun.com}
+        APP_UID: ${APP_UID:-1000}
+        APP_GID: ${APP_GID:-1000}
     image: qrzd-ops:1.0
     container_name: qrzd-ops
     restart: unless-stopped
@@ -38,8 +40,9 @@ services:
       QRZD_DB_HOST: "${QRZD_DB_HOST:?QRZD_DB_HOST must be set}"
       QRZD_DB_PORT: "${QRZD_DB_PORT:-3306}"
       QRZD_DB_USER: "${QRZD_DB_USER:?QRZD_DB_USER must be set}"
-      QRZD_DB_PASSWORD: "${QRZD_DB_PASSWORD:-}"
+      QRZD_DB_PASSWORD: "${QRZD_DB_PASSWORD:?QRZD_DB_PASSWORD must be set}"
       QRZD_DB_NAME: "${QRZD_DB_NAME:-qrzd}"
+      QRZD_DB_SSL_CA: "${QRZD_DB_SSL_CA:-}"
       # 登录 token 签名密钥（BE-01：生产必填 >= 32 字节随机串）
       QRZD_TOKEN_SECRET: "${QRZD_TOKEN_SECRET:?QRZD_TOKEN_SECRET must be set}"
       # 允许跨域来源（BE-09：默认空=同源，生产如需跨域显式配置域名）
@@ -97,8 +100,9 @@ services:
       QRZD_DB_HOST: "${QRZD_DB_HOST:?QRZD_DB_HOST must be set}"
       QRZD_DB_PORT: "${QRZD_DB_PORT:-3306}"
       QRZD_DB_USER: "${QRZD_DB_USER:?QRZD_DB_USER must be set}"
-      QRZD_DB_PASSWORD: "${QRZD_DB_PASSWORD:-}"
+      QRZD_DB_PASSWORD: "${QRZD_DB_PASSWORD:?QRZD_DB_PASSWORD must be set}"
       QRZD_DB_NAME: "${QRZD_DB_NAME:-qrzd}"
+      QRZD_DB_SSL_CA: "${QRZD_DB_SSL_CA:-}"
       QRZD_TOKEN_SECRET: "${QRZD_TOKEN_SECRET:?QRZD_TOKEN_SECRET must be set}"
       QRZD_CORS_ORIGINS: "${QRZD_CORS_ORIGINS:-}"
       QRZD_LOCAL_AUTH: "${QRZD_LOCAL_AUTH:-0}"

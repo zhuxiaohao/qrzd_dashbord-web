@@ -3,6 +3,8 @@
   display: flex;
   flex-direction: column;
   gap: var(--gap-md);
+  width: 100%;
+  min-width: 0;
 }
 
 .range-bar {
@@ -26,7 +28,7 @@
   color: var(--text-muted);
   margin-left: 4px;
 }
-.range-actions { margin-left: auto; display: flex; gap: 8px; }
+.range-actions { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
 
 .range-custom-bar {
   display: flex;
@@ -68,8 +70,8 @@
 .growth.flat { color: var(--text-muted); }
 
 /* 月度热力图 */
-.heatmap { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
-.hm-row { display: grid; grid-template-columns: 44px repeat(12, 1fr); gap: 3px; align-items: center; }
+.heatmap { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; overflow-x: auto; padding-bottom: 4px; }
+.hm-row { display: grid; grid-template-columns: 44px repeat(12, minmax(36px, 1fr)); gap: 3px; align-items: center; min-width: max-content; }
 .hm-head .hm-col { font-size: 11px; color: var(--text-muted); text-align: center; }
 .hm-label {
   font-family: var(--font-mono);
@@ -348,7 +350,7 @@ select.btn-mini {
   .range-chips .chip { white-space: nowrap; flex-shrink: 0; }
   .range-period { margin-left: 0; font-size: 11px; }
   .range-actions { margin-left: 0; width: 100%; }
-  .range-actions .btn-outline { width: 100%; justify-content: center; }
+  .range-actions .btn-outline { flex: 1 1 auto; min-width: 120px; justify-content: center; }
   .range-custom-bar { padding: 10px 12px; gap: 6px; }
   .range-custom-bar input[type="date"] { flex: 1; min-width: 0; }
   .stat-strip { gap: 10px 16px; padding: 10px 14px; }

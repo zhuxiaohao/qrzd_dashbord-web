@@ -195,10 +195,6 @@ onUnmounted(() => {
   window.removeEventListener('qrzd:unauthorized', onUnauthorized)
 })
 
-function onLogoError(e) {
-  e.target.style.display = 'none'
-}
-
 function avatarText() {
   const d = state.user?.display || state.user?.username || ''
   return d.slice(0, 1)

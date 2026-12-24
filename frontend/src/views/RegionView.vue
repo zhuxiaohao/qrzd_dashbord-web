@@ -6,7 +6,7 @@ import Icon from '../components/Icon.vue'
 import EChart from '../components/EChart.vue'
 import DataDrawer from '../components/DataDrawer.vue'
 import AnalyticsRange from '../components/AnalyticsRange.vue'
-import { fmtNum, fmtMoney, normalizeProvince } from '../utils/format'
+import { fmtNum, fmtMoney, normalizeProvince, escapeHtml } from '../utils/format'
 import { CHART_COLORS, BASE_TOOLTIP, valueAxis, hbarRankOption } from '../utils/chartTheme'
 import { useAnalytics } from '../composables/useAnalytics'
 
@@ -15,7 +15,8 @@ const selectedProvince = ref(null)
 const cityRows = ref([])
 const cityLoading = ref(false)
 
-const drawer = ref({ open: false, level: 'province', loading: false, rows: [], total: 0, page: 1, pageSize: 20, q: '' })
+const drawer = ref({ open: false, level: 'province', loading: false, error: '', rows: [], total: 0, page: 1, pageSize: 20, q: '' })
+let drawerReqSeq = 0
 const drawerCols = computed(() => drawer.value.level === 'province'
   ? [
       { key: 'rank', label: '#', align: 'right', mono: true },
@@ -32,14 +33,22 @@ const drawerCols = computed(() => drawer.value.level === 'province'
       { key: 'gmv', label: 'GMV', align: 'right', mono: true, format: v => '¥' + fmtMoney(v) }
     ])
 async function loadRegionDrawer() {
+  const mySeq = ++drawerReqSeq
   drawer.value.loading = true
+  drawer.value.error = ''
   try {
     const pid = drawer.value.level === 'city' ? selectedProvince.value?.province_id : null
     const r = await api.getRegionRankPage(drawer.value.level, pid, range.value.days, range.value.start, range.value.end, drawer.value.page, drawer.value.pageSize, drawer.value.q)
+    if (mySeq !== drawerReqSeq) return
     drawer.value.rows = r.data.rows || []
     drawer.value.total = r.data.total || 0
+  } catch (e) {
+    if (mySeq !== drawerReqSeq) return
+    drawer.value.rows = []
+    drawer.value.total = 0
+    drawer.value.error = e.message || '加载失败'
   } finally {
-    drawer.value.loading = false
+    if (mySeq === drawerReqSeq) drawer.value.loading = false
   }
 }
 function openRegionDrawer(level) {
@@ -118,8 +127,8 @@ const mapOption = computed(() => {
       trigger: 'item',
       formatter: params => {
         const d = params.data
-        if (!d) return params.name
-        return `${d.rawName || params.name}<br/>GMV：¥${fmtMoney(d.value)}<br/>订单：${fmtNum(d.orders)}`
+        if (!d) return escapeHtml(params.name)
+        return `${escapeHtml(d.rawName || params.name)}<br/>GMV：¥${fmtMoney(d.value)}<br/>订单：${fmtNum(d.orders)}`
       }
     },
     visualMap: {
@@ -237,6 +246,7 @@ function onProvinceBarClick(params) {
       :page="drawer.page"
       :page-size="drawer.pageSize"
       :loading="drawer.loading"
+      :error="drawer.error"
       search-placeholder="搜索省份或城市"
       @close="drawer.open = false"
       @update:page="p => { drawer.page = p; loadRegionDrawer() }"

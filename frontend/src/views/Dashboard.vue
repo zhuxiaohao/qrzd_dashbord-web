@@ -18,7 +18,8 @@ const loading = ref(true)
 const statsError = ref('')
 
 // 「查看更多」商户全量排行抽屉
-const merchantDrawer = ref({ open: false, loading: false, rows: [], total: 0, page: 1, pageSize: 20, q: '', channel: '' })
+const merchantDrawer = ref({ open: false, loading: false, error: '', rows: [], total: 0, page: 1, pageSize: 20, q: '', channel: '' })
+let merchantDrawerReqSeq = 0
 const merchantCols = [
   { key: 'rank', label: '#', align: 'right', mono: true },
   { key: 'name', label: '商户名称' },
@@ -28,13 +29,21 @@ const merchantCols = [
   { key: 'gmv', label: 'GMV', align: 'right', mono: true, format: v => '¥' + fmtMoney(v) }
 ]
 async function loadMerchantDrawer() {
+  const mySeq = ++merchantDrawerReqSeq
   merchantDrawer.value.loading = true
+  merchantDrawer.value.error = ''
   try {
     const r = await api.getMerchantsPage(merchantDrawer.value.page, merchantDrawer.value.pageSize, merchantDrawer.value.q, merchantDrawer.value.channel)
+    if (mySeq !== merchantDrawerReqSeq) return
     merchantDrawer.value.rows = r.data.rows || []
     merchantDrawer.value.total = r.data.total || 0
+  } catch (e) {
+    if (mySeq !== merchantDrawerReqSeq) return
+    merchantDrawer.value.rows = []
+    merchantDrawer.value.total = 0
+    merchantDrawer.value.error = e.message || '加载失败'
   } finally {
-    merchantDrawer.value.loading = false
+    if (mySeq === merchantDrawerReqSeq) merchantDrawer.value.loading = false
   }
 }
 function openMerchantDrawer() {
@@ -286,6 +295,7 @@ const hourlyOption = computed(() => ({
       :page="merchantDrawer.page"
       :page-size="merchantDrawer.pageSize"
       :loading="merchantDrawer.loading"
+      :error="merchantDrawer.error"
       search-placeholder="搜索商户名或商户号"
       @close="merchantDrawer.open = false"
       @update:page="p => { merchantDrawer.page = p; loadMerchantDrawer() }"

@@ -14,7 +14,8 @@ import { useAnalytics } from '../composables/useAnalytics'
 
 const unpaid = ref(null)
 
-const drawer = ref({ open: false, loading: false, rows: [], total: 0, page: 1, pageSize: 20, q: '' })
+const drawer = ref({ open: false, loading: false, error: '', rows: [], total: 0, page: 1, pageSize: 20, q: '' })
+let drawerReqSeq = 0
 const drawerCols = [
   { key: 'created_at', label: '下单时间', mono: true },
   { key: 'order_no', label: '订单号', mono: true },
@@ -26,13 +27,21 @@ const drawerCols = [
   { key: 'mobile', label: '手机号（脱敏）', mono: true }
 ]
 async function loadUnpaidDrawer() {
+  const mySeq = ++drawerReqSeq
   drawer.value.loading = true
+  drawer.value.error = ''
   try {
     const r = await api.getUnpaidOrdersPage(range.value.days, range.value.start, range.value.end, drawer.value.page, drawer.value.pageSize, drawer.value.q)
+    if (mySeq !== drawerReqSeq) return
     drawer.value.rows = r.data.rows || []
     drawer.value.total = r.data.total || 0
+  } catch (e) {
+    if (mySeq !== drawerReqSeq) return
+    drawer.value.rows = []
+    drawer.value.total = 0
+    drawer.value.error = e.message || '加载失败'
   } finally {
-    drawer.value.loading = false
+    if (mySeq === drawerReqSeq) drawer.value.loading = false
   }
 }
 function openUnpaidDrawer() {
@@ -241,6 +250,7 @@ const channelOption = computed(() => {
       :page="drawer.page"
       :page-size="drawer.pageSize"
       :loading="drawer.loading"
+      :error="drawer.error"
       search-placeholder="搜索订单号、学校或套餐"
       @close="drawer.open = false"
       @update:page="p => { drawer.page = p; loadUnpaidDrawer() }"

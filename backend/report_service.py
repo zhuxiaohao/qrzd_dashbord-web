@@ -114,8 +114,16 @@ def generate(kind="weekly"):
     os.makedirs(REPORT_DIR, exist_ok=True)
     path = os.path.join(REPORT_DIR, fname)
     tmp_path = path + ".part"
-    wb.save(tmp_path)
-    os.replace(tmp_path, path)
+    try:
+        wb.save(tmp_path)
+        os.replace(tmp_path, path)
+    except Exception:
+        try:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+        except OSError:
+            pass
+        raise
     return {
         "kind": kind,
         "file": fname,

@@ -12,6 +12,7 @@ const props = defineProps({
   page: { type: Number, default: 1 },
   pageSize: { type: Number, default: 20 },
   loading: { type: Boolean, default: false },
+  error: { type: String, default: '' },
   searchPlaceholder: { type: String, default: '搜索关键字' },
   searchable: { type: Boolean, default: true },
   rowClickable: { type: Boolean, default: false },
@@ -134,6 +135,7 @@ function cellText(col, row) {
 
         <div class="drawer-body">
           <div v-if="loading" class="drawer-empty">加载中...</div>
+          <div v-else-if="error" class="error-banner" style="margin:12px">{{ error }}</div>
           <div v-else-if="!rows.length" class="drawer-empty">暂无匹配数据</div>
           <table v-else class="data-table">
             <thead>
@@ -196,8 +198,9 @@ function cellText(col, row) {
   overscroll-behavior: contain;
 }
 .drawer-panel {
-  max-width: 96vw;
+  max-width: 100vw;
   height: 100vh;
+  height: 100dvh;
   background: var(--card-bg);
   border-left: 1px solid var(--border);
   display: flex;
@@ -285,9 +288,9 @@ function cellText(col, row) {
 .drawer-pager { display: flex; align-items: center; gap: 8px; }
 .drawer-page-info { font-size: 12px; color: var(--text-sub); min-width: 56px; text-align: center; }
 
-@media (max-width: 640px) {
+@media (max-width: 768px) {
   .drawer-panel {
-    width: 100vw !important;
+    width: 100% !important;
     max-width: 100vw;
     border-left: none;
   }

@@ -145,10 +145,80 @@ LOGIN_FAIL_MAX = 10
 LOGIN_IP_FAIL_MAX = 50
 LOGIN_FAIL_MAX_KEYS = 4096
 
-# Token jti 吊销黑名单（BE-05）：登出与续签换新后吊销旧 jti
+# Token jti 吊销黑名单（V2-BE-03：内存热缓存 + 仅淘汰已过期条目 + 可选 MySQL 持久化）
 _REVOKED_JTIS = OrderedDict()
+_REVOKED_NEG_CACHE = OrderedDict()
 _REVOKED_LOCK = threading.Lock()
 REVOKED_MAX_KEYS = 8192
+REVOKED_NEG_TTL = 60
+REVOKED_NEG_MAX = 4096
+REVOKED_TABLE = "qrzd_revoked_jti"
+
+
+def _persist_revoked_jti(jti: str, expires_at: int):
+    """最佳努力持久化吊销 JTI 至数据库，失败时降级内存并告警。"""
+    if _IS_DEV_OR_TEST:
+        return
+    try:
+        import core_service
+        if not core_service.DB_CONFIG.get("host"):
+            return
+        conn = core_service.get_db_connection(core_service.DB_CONFIG)
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    f"INSERT IGNORE INTO {REVOKED_TABLE} (jti, expires_at) VALUES (%s, %s)",
+                    (jti, int(expires_at)),
+                )
+                cur.execute(f"DELETE FROM {REVOKED_TABLE} WHERE expires_at < %s LIMIT 200", (int(time.time()),))
+            conn.commit()
+        finally:
+            conn.close()
+    except Exception as ex:
+        print(f"[WARN] auth_service: 持久化吊销 JTI 失败（已写入内存）: {ex}", file=sys.stderr, flush=True)
+
+
+def _check_revoked_jti_db(jti: str) -> bool:
+    """检查数据库是否存在吊销记录（带短 TTL 负缓存）。"""
+    if _IS_DEV_OR_TEST:
+        return False
+    now = time.time()
+    with _REVOKED_LOCK:
+        neg_exp = _REVOKED_NEG_CACHE.get(jti)
+        if neg_exp is not None and neg_exp > now:
+            return False
+        if neg_exp is not None:
+            _REVOKED_NEG_CACHE.pop(jti, None)
+    try:
+        import core_service
+        if not core_service.DB_CONFIG.get("host"):
+            return False
+        conn = core_service.get_db_connection(core_service.DB_CONFIG)
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    f"SELECT expires_at FROM {REVOKED_TABLE} WHERE jti = %s LIMIT 1",
+                    (jti,),
+                )
+                row = cur.fetchone()
+        finally:
+            conn.close()
+    except Exception as ex:
+        print(f"[WARN] auth_service: 查询吊销 JTI 失败（降级内存态）: {ex}", file=sys.stderr, flush=True)
+        return False
+    if row:
+        exp_ts = int(row["expires_at"]) if isinstance(row, dict) else int(row[0])
+        if exp_ts >= now:
+            with _REVOKED_LOCK:
+                _REVOKED_JTIS[jti] = exp_ts
+                _REVOKED_JTIS.move_to_end(jti)
+            return True
+    with _REVOKED_LOCK:
+        _REVOKED_NEG_CACHE[jti] = now + REVOKED_NEG_TTL
+        _REVOKED_NEG_CACHE.move_to_end(jti)
+        while len(_REVOKED_NEG_CACHE) > REVOKED_NEG_MAX:
+            _REVOKED_NEG_CACHE.popitem(last=False)
+    return False
 
 
 def revoke_token_jti(token: str):
@@ -160,15 +230,16 @@ def revoke_token_jti(token: str):
     if not jti:
         return
     exp = int(payload.get("exp") or (time.time() + TOKEN_TTL_SECONDS))
+    expires_at = exp + TOKEN_REFRESH_GRACE_SECONDS
     now = time.time()
     with _REVOKED_LOCK:
-        _REVOKED_JTIS[jti] = exp + TOKEN_REFRESH_GRACE_SECONDS
+        _REVOKED_JTIS[jti] = expires_at
         _REVOKED_JTIS.move_to_end(jti)
+        _REVOKED_NEG_CACHE.pop(jti, None)
         if len(_REVOKED_JTIS) > REVOKED_MAX_KEYS:
             for k in [k for k, v in _REVOKED_JTIS.items() if v < now]:
                 _REVOKED_JTIS.pop(k, None)
-            while len(_REVOKED_JTIS) > REVOKED_MAX_KEYS:
-                _REVOKED_JTIS.popitem(last=False)
+    _persist_revoked_jti(jti, expires_at)
 
 
 def is_jti_revoked(jti: str) -> bool:
@@ -177,17 +248,18 @@ def is_jti_revoked(jti: str) -> bool:
     now = time.time()
     with _REVOKED_LOCK:
         exp = _REVOKED_JTIS.get(jti)
-        if exp is None:
-            return False
-        if exp < now:
-            _REVOKED_JTIS.pop(jti, None)
-            return False
-        return True
+        if exp is not None:
+            if exp < now:
+                _REVOKED_JTIS.pop(jti, None)
+                return False
+            return True
+    return _check_revoked_jti_db(jti)
 
 
 def clear_revoked_tokens():
     with _REVOKED_LOCK:
         _REVOKED_JTIS.clear()
+        _REVOKED_NEG_CACHE.clear()
 
 
 def _prune_fail_map(store: OrderedDict, cutoff: float):

@@ -17,7 +17,8 @@ const selectedMonth = ref('')
 const unrenewed = ref(null)
 const unrenewedLoading = ref(false)
 
-const schoolDrawer = ref({ open: false, loading: false, rows: [], total: 0, page: 1, pageSize: 20, q: '' })
+const schoolDrawer = ref({ open: false, loading: false, error: '', rows: [], total: 0, page: 1, pageSize: 20, q: '' })
+let schoolDrawerReqSeq = 0
 const schoolDrawerCols = [
   { key: 'rank', label: '#', align: 'right', mono: true },
   { key: 'school_name', label: '学校' },
@@ -28,17 +29,26 @@ const schoolDrawerCols = [
   { key: 'renewal_rate', label: '续订率', align: 'right', mono: true, format: v => v + '%' }
 ]
 async function loadSubSchoolDrawer() {
+  const mySeq = ++schoolDrawerReqSeq
   schoolDrawer.value.loading = true
+  schoolDrawer.value.error = ''
   try {
     const r = await api.getSubscriptionSchoolsPage(range.value.days, range.value.start, range.value.end, schoolDrawer.value.page, schoolDrawer.value.pageSize, schoolDrawer.value.q)
+    if (mySeq !== schoolDrawerReqSeq) return
     schoolDrawer.value.rows = r.data.rows || []
     schoolDrawer.value.total = r.data.total || 0
+  } catch (e) {
+    if (mySeq !== schoolDrawerReqSeq) return
+    schoolDrawer.value.rows = []
+    schoolDrawer.value.total = 0
+    schoolDrawer.value.error = e.message || '加载失败'
   } finally {
-    schoolDrawer.value.loading = false
+    if (mySeq === schoolDrawerReqSeq) schoolDrawer.value.loading = false
   }
 }
 
-const unrenewedDrawer = ref({ open: false, loading: false, rows: [], total: 0, page: 1, pageSize: 20, q: '' })
+const unrenewedDrawer = ref({ open: false, loading: false, error: '', rows: [], total: 0, page: 1, pageSize: 20, q: '' })
+let unrenewedDrawerReqSeq = 0
 const unrenewedDrawerCols = [
   { key: 'school_name', label: '学校' },
   { key: 'province_name', label: '省份' },
@@ -50,13 +60,21 @@ const unrenewedDrawerCols = [
 ]
 async function loadUnrenewedDrawer() {
   if (!selectedMonth.value) return
+  const mySeq = ++unrenewedDrawerReqSeq
   unrenewedDrawer.value.loading = true
+  unrenewedDrawer.value.error = ''
   try {
     const r = await api.getUnrenewedAccountsPage(selectedMonth.value, unrenewedDrawer.value.page, unrenewedDrawer.value.pageSize, unrenewedDrawer.value.q)
+    if (mySeq !== unrenewedDrawerReqSeq) return
     unrenewedDrawer.value.rows = r.data.rows || []
     unrenewedDrawer.value.total = r.data.total || 0
+  } catch (e) {
+    if (mySeq !== unrenewedDrawerReqSeq) return
+    unrenewedDrawer.value.rows = []
+    unrenewedDrawer.value.total = 0
+    unrenewedDrawer.value.error = e.message || '加载失败'
   } finally {
-    unrenewedDrawer.value.loading = false
+    if (mySeq === unrenewedDrawerReqSeq) unrenewedDrawer.value.loading = false
   }
 }
 
@@ -330,6 +348,7 @@ const gradeOption = computed(() => {
       :page="schoolDrawer.page"
       :page-size="schoolDrawer.pageSize"
       :loading="schoolDrawer.loading"
+      :error="schoolDrawer.error"
       search-placeholder="搜索学校、省份或城市"
       @close="schoolDrawer.open = false"
       @update:page="p => { schoolDrawer.page = p; loadSubSchoolDrawer() }"
@@ -348,6 +367,7 @@ const gradeOption = computed(() => {
       :page="unrenewedDrawer.page"
       :page-size="unrenewedDrawer.pageSize"
       :loading="unrenewedDrawer.loading"
+      :error="unrenewedDrawer.error"
       search-placeholder="搜索学校、年级或 UID"
       @close="unrenewedDrawer.open = false"
       @update:page="p => { unrenewedDrawer.page = p; loadUnrenewedDrawer() }"

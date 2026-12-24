@@ -183,9 +183,9 @@ watch(() => state.running, (running, prev) => {
               </div>
               <span class="fmeta">{{ fmtSize(f.size) }} · {{ f.mtime }}</span>
             </div>
-            <a href="javascript:void(0)" class="final-dl-btn" @click.prevent="onDownload(f)">
+            <button type="button" class="final-dl-btn" @click="onDownload(f)">
               <Icon name="download" :size="12" />下载
-            </a>
+            </button>
           </div>
         </div>
 
@@ -220,9 +220,9 @@ watch(() => state.running, (running, prev) => {
             <div v-for="p in packages" :key="p.rel_path" class="pkg-history-item">
               <span class="pkg-hname" :title="p.name">{{ p.name }}</span>
               <span class="pkg-hmeta">{{ p.file_count != null ? p.file_count + ' 个文件 · ' : '' }}{{ fmtSize(p.size) }} · {{ p.mtime }}</span>
-              <a href="javascript:void(0)" class="pkg-link" @click.prevent="onDownloadPackage(p)">
+              <button type="button" class="pkg-link" @click="onDownloadPackage(p)">
                 {{ pkgBusy === p.rel_path ? '下载中...' : '下载' }}
-              </a>
+              </button>
             </div>
           </div>
         </div>
@@ -262,7 +262,7 @@ watch(() => state.running, (running, prev) => {
                   <span class="fname" :title="f.name">{{ f.name }}</span>
                   <span class="fmeta">{{ fmtSize(f.size) }} · {{ f.mtime }}</span>
                 </div>
-                <a href="javascript:void(0)" @click.prevent="onDownload(f)">下载</a>
+                <button type="button" class="file-dl-link" @click="onDownload(f)">下载</button>
               </div>
             </div>
             <div v-if="llTaxFiles.length" class="channel-group">
@@ -273,7 +273,7 @@ watch(() => state.running, (running, prev) => {
                   <span class="fname" :title="f.name">{{ f.name }}</span>
                   <span class="fmeta">{{ fmtSize(f.size) }} · {{ f.mtime }}</span>
                 </div>
-                <a href="javascript:void(0)" @click.prevent="onDownload(f)">下载</a>
+                <button type="button" class="file-dl-link" @click="onDownload(f)">下载</button>
               </div>
             </div>
             <div v-if="otherTaxFiles.length" class="channel-group">
@@ -284,7 +284,7 @@ watch(() => state.running, (running, prev) => {
                   <span class="fname" :title="f.name">{{ f.name }}</span>
                   <span class="fmeta">{{ fmtSize(f.size) }} · {{ f.mtime }}</span>
                 </div>
-                <a href="javascript:void(0)" @click.prevent="onDownload(f)">下载</a>
+                <button type="button" class="file-dl-link" @click="onDownload(f)">下载</button>
               </div>
             </div>
           </template>
@@ -302,9 +302,9 @@ watch(() => state.running, (running, prev) => {
               本次任务打包<span v-if="latestPkg.file_count != null"> · {{ latestPkg.file_count }} 个文件</span> · {{ fmtSize(latestPkg.size) }} · {{ latestPkg.mtime }}
             </span>
           </div>
-          <a href="javascript:void(0)" class="pkg-link" @click.prevent="onDownloadPackage(latestPkg)">
+          <button type="button" class="pkg-link" @click="onDownloadPackage(latestPkg)">
             {{ pkgBusy === latestPkg.rel_path ? '下载中...' : '下载' }}
-          </a>
+          </button>
           <button
             v-if="packages.length > 1"
             class="pkg-toggle"
@@ -319,9 +319,9 @@ watch(() => state.running, (running, prev) => {
           <div v-for="p in packages" :key="p.rel_path" class="pkg-history-item">
             <span class="pkg-hname" :title="p.name">{{ p.name }}</span>
             <span class="pkg-hmeta">{{ p.file_count != null ? p.file_count + ' 个文件 · ' : '' }}{{ fmtSize(p.size) }} · {{ p.mtime }}</span>
-            <a href="javascript:void(0)" class="pkg-link" @click.prevent="onDownloadPackage(p)">
+            <button type="button" class="pkg-link" @click="onDownloadPackage(p)">
               {{ pkgBusy === p.rel_path ? '下载中...' : '下载' }}
-            </a>
+            </button>
           </div>
         </div>
       </div>
@@ -334,7 +334,7 @@ watch(() => state.running, (running, prev) => {
             <span class="fname" :title="f.name">{{ f.name }}</span>
             <span class="fmeta">{{ fmtSize(f.size) }} · {{ f.mtime }}</span>
           </div>
-          <a href="javascript:void(0)" @click.prevent="onDownload(f)">下载</a>
+          <button type="button" class="file-dl-link" @click="onDownload(f)">下载</button>
         </div>
       </div>
     </template>
@@ -430,6 +430,10 @@ watch(() => state.running, (running, prev) => {
   white-space: nowrap;
 }
 .pkg-link {
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
   color: var(--primary);
   font-size: 12px;
   font-weight: 500;
@@ -438,6 +442,18 @@ watch(() => state.running, (running, prev) => {
   padding: 4px 2px;
 }
 .pkg-link:hover { text-decoration: underline; }
+.file-dl-link {
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  padding: 4px 2px;
+}
+.file-dl-link:hover { text-decoration: underline; }
 .pkg-toggle {
   border: none;
   background: transparent;
@@ -482,8 +498,11 @@ watch(() => state.running, (running, prev) => {
   white-space: nowrap;
 }
 @media (max-width: 768px) {
+  .pkg-latest { flex-wrap: wrap; gap: 6px 8px; }
+  .pkg-main { flex: 1 1 160px; }
   .pkg-link { min-width: 44px; min-height: 32px; display: inline-flex; align-items: center; justify-content: center; }
   .pkg-toggle { min-height: 32px; }
+  .final-file-item { flex-wrap: wrap; }
 }
 .file-main {
   flex: 1;

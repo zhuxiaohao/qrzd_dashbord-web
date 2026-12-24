@@ -24,13 +24,18 @@ const clockText = computed(() => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
 })
 
+let loadInFlight = false
 async function load() {
+  if (loadInFlight) return
+  loadInFlight = true
   try {
     const res = await api.getScreenData()
     data.value = res.data
     error.value = ''
   } catch (e) {
     if (!data.value) error.value = e.message || '大屏数据加载失败'
+  } finally {
+    loadInFlight = false
   }
 }
 
@@ -138,7 +143,7 @@ onMounted(() => {
   window.addEventListener('resize', updateScale)
   load()
   dataTimer = setInterval(() => { if (!document.hidden) load() }, 60000)
-  clockTimer = setInterval(() => { now.value = new Date() }, 1000)
+  clockTimer = setInterval(() => { if (!document.hidden) now.value = new Date() }, 1000)
 })
 
 onUnmounted(() => {

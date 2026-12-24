@@ -662,7 +662,8 @@ def merge_tax_reports(tax_output_dir=TAX_OUTPUT_DIR, log=print):
         if '是否已取得登记证照*' in id_df.columns:
             id_df['是否已取得登记证照*'] = id_df['是否已取得登记证照*'].fillna('Y')
         out_id = os.path.join(tax_output_dir, "《平台内的经营者和从业人员身份信息报送表》导入模板.csv")
-        save_standard_csv(ID_META, id_df, ID_HEADERS, out_id, encoding='gbk', log=log)
+        if not save_standard_csv(ID_META, id_df, ID_HEADERS, out_id, encoding='gbk', log=log):
+            raise RuntimeError("保存合并身份信息报送表失败")
 
     # 2. 合并收入表（精确累加 + 守恒校验）
     inc_f1 = find_latest_file("农行*《平台内的经营者和从业人员收入信息报送表》导入模板.csv", "农行-《平台内的经营者和从业人员收入信息报送表》导入模板.csv")
@@ -682,7 +683,8 @@ def merge_tax_reports(tax_output_dir=TAX_OUTPUT_DIR, log=print):
                     inc_df.at[idx, c] = ''
 
         out_inc = os.path.join(tax_output_dir, "《平台内的经营者和从业人员收入信息报送表》导入模板.csv")
-        save_standard_csv(INC_META, inc_df, INC_HEADERS, out_inc, encoding='gbk', log=log)
+        if not save_standard_csv(INC_META, inc_df, INC_HEADERS, out_inc, encoding='gbk', log=log):
+            raise RuntimeError("保存合并收入信息报送表失败")
 
     log("[SUCCESS] 报税报表合并全部完成！")
     return True

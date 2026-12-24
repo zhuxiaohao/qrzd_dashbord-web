@@ -1000,6 +1000,8 @@ def api_export(topic: str, days: int = Query(90, ge=1, le=1095), start: Optional
         content, filename = export_service.build_export(topic, days=days, start=start, end=end, month=month)
     except ValueError as ex:
         raise HTTPException(status_code=400, detail=str(ex))
+    except RuntimeError as ex:
+        raise HTTPException(status_code=429, detail=str(ex))
     except Exception as ex:
         traceback.print_exc(); raise HTTPException(status_code=500, detail="导出失败，请稍后重试")
     from urllib.parse import quote
@@ -1215,13 +1217,18 @@ def api_task_tax(req: TaskRequest):
         ok = False
         try:
             if mode in ("all", "abc"):
-                core_service.generate_abc_identity(req.start_date, req.end_date, log=_task_log)
-                core_service.generate_abc_income(req.start_date, req.end_date, log=_task_log)
+                if core_service.generate_abc_identity(req.start_date, req.end_date, log=_task_log) is False:
+                    raise RuntimeError("生成农行身份信息报送表失败")
+                if core_service.generate_abc_income(req.start_date, req.end_date, log=_task_log) is False:
+                    raise RuntimeError("生成农行收入信息报送表失败")
             if mode in ("all", "ll"):
-                core_service.generate_llpay_identity(req.start_date, req.end_date, log=_task_log)
-                core_service.generate_llpay_income(req.start_date, req.end_date, log=_task_log)
+                if core_service.generate_llpay_identity(req.start_date, req.end_date, log=_task_log) is False:
+                    raise RuntimeError("生成连连身份信息报送表失败")
+                if core_service.generate_llpay_income(req.start_date, req.end_date, log=_task_log) is False:
+                    raise RuntimeError("生成连连收入信息报送表失败")
             if mode in ("all", "merge"):
-                core_service.merge_tax_reports(log=_task_log)
+                if core_service.merge_tax_reports(log=_task_log) is False:
+                    raise RuntimeError("合并税局报送表失败")
             _task_log("税局报送表处理完成", "SUCCESS")
             ok = True
         except Exception as ex:

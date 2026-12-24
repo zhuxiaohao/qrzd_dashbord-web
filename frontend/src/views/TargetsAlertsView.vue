@@ -249,7 +249,7 @@ onMounted(loadAll)
 .lv-danger .alert-level { color: var(--status-err); }
 .lv-warn .alert-level { color: var(--status-warn); }
 .lv-info .alert-level { color: var(--primary); }
-.alert-body { display: flex; flex-direction: column; gap: 2px; flex: 1; }
+.alert-body { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
 .alert-body b { font-weight: 600; color: var(--text-main); }
 .alert-cat { flex: none; color: var(--text-muted); font-size: 11px; }
 @media (max-width: 768px) {
