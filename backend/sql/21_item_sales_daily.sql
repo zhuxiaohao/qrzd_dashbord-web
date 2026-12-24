@@ -23,16 +23,16 @@ CREATE TABLE IF NOT EXISTS `qrzd_stats_item_sales_daily` (
   KEY `idx_item_sales_press` (`press`, `stat_date`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='运营统计-商品销量日宽表（订单明细口径）';
 
--- 出版社映射：按商品名聚合取 MAX(press)
-DROP TABLE IF EXISTS qrzd_tmp_item_press;
-CREATE TABLE qrzd_tmp_item_press (
+-- 出版社映射：按商品名聚合取 MAX(press)（P3-02：会话级 TEMPORARY TABLE）
+DROP TEMPORARY TABLE IF EXISTS qrzd_tmp_item_press;
+CREATE TEMPORARY TABLE qrzd_tmp_item_press (
   `name` VARCHAR(180) NOT NULL,
   `press` VARCHAR(180) DEFAULT NULL,
   PRIMARY KEY (`name`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 INSERT INTO qrzd_tmp_item_press (name, press)
-SELECT name, MAX(press) FROM qrzd_item
-WHERE press IS NOT NULL AND press <> '' GROUP BY name;
+SELECT LEFT(name, 180), MAX(LEFT(press, 180)) FROM qrzd_item
+WHERE press IS NOT NULL AND press <> '' GROUP BY LEFT(name, 180);
 
 DELETE FROM qrzd_stats_item_sales_daily;
 
@@ -40,17 +40,17 @@ INSERT INTO qrzd_stats_item_sales_daily
   (stat_date, name, press, orders, quantity, gmv, updated_at)
 SELECT
   DATE(d.created_at) AS stat_date,
-  d.name,
+  LEFT(d.name, 180) AS name,
   p.press,
   COUNT(*) AS orders,
   SUM(d.quantity) AS quantity,
   SUM(d.fee * d.quantity) AS gmv,
   NOW()
 FROM qrzd_trade_detail d
-LEFT JOIN qrzd_tmp_item_press p ON p.name = d.name
+LEFT JOIN qrzd_tmp_item_press p ON p.name = LEFT(d.name, 180)
 WHERE d.status = 0
   AND d.trade_status IN (2, 3, 4, 5, 9, 14)
   AND d.created_at < CURDATE()
-GROUP BY DATE(d.created_at), d.name, p.press;
+GROUP BY DATE(d.created_at), LEFT(d.name, 180), p.press;
 
-DROP TABLE IF EXISTS qrzd_tmp_item_press;
+DROP TEMPORARY TABLE IF EXISTS qrzd_tmp_item_press;

@@ -88,11 +88,12 @@ function logout() {
 }
 
 async function init() {
+  const isFinance = ['admin', 'finance'].includes(state.user?.role)
   try {
     const [periodRes, merchantRes, configRes] = await Promise.all([
       api.getPeriods(),
       api.getMerchants(false),
-      api.getConfig().catch(() => ({}))
+      isFinance ? api.getConfig().catch(() => ({})) : Promise.resolve({})
     ])
     state.periods = periodRes.periods || []
     const def = state.periods.find(p => p.default) || state.periods[0]
@@ -111,7 +112,7 @@ async function init() {
     state.merchantStatus = '商户加载失败 (网络异常)'
     state.error = '连接后端服务失败，请确认 API 服务已启动'
   }
-  startPolling()
+  if (isFinance) startPolling()
 }
 
 function applyPeriod(period) {

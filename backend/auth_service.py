@@ -3,7 +3,7 @@
 登录认证与权限（qrzd_admin 主登录源 + 本地兜底账号）
 
 登录源（双通道）：
-1. qrzd_admin（主）：征订系统管理员表，密码为 Shiro MD5（盐由 QRZD_SHIRO_SALT 配置，迭代 2 次）。
+1. qrzd_admin（主）：征订系统管理员表，密码为 Shiro MD5（wx@wx@666@xw 盐，迭代 2 次）。
    - 仅允许 status=0 且 admin_account_status=1（正常）的账号；
    - 仅允许 admin_type=2（微校网内部账号）登录；admin_type=1（商家/代理商组织）返回无权限；
    - 看板角色映射（看板只有 admin / ops / finance 三个角色）：
@@ -18,6 +18,7 @@
 Token：base64url(payload).hmac_sha256，HMAC 密钥取环境变量 QRZD_TOKEN_SECRET。
 """
 import base64
+from collections import OrderedDict
 import hashlib
 import hmac
 import json
@@ -25,6 +26,10 @@ import os
 import sys
 import threading
 import time
+
+from env_loader import load_dotenv_once
+
+load_dotenv_once()
 
 # token 有效期（12 小时）；到期前前端自动调用 /api/auth/refresh 续签
 TOKEN_TTL_SECONDS = 12 * 3600
@@ -75,7 +80,7 @@ ROLE_LABELS = {"admin": "管理员", "ops": "运营", "finance": "财务"}
 
 # 各角色可见的页面（与前端 App.vue 导航菜单严格一致）
 _OPS_PAGES = [
-    "dashboard", "business", "product", "own_magazines", "user", "region", "channel",
+    "dashboard", "business", "annual", "product", "own_magazines", "user", "region", "channel",
     "subscription", "pay", "school", "targets", "screen", "platform", "silent_merchants",
 ]
 _FINANCE_PAGES = ["tax", "detail", "finance"]
@@ -88,7 +93,11 @@ ROLE_PAGES = {
 # ==============================================================================
 # qrzd_admin 认证参数（与 Java 端 MyShiroRealm / AccountServiceImpl 保持一致）
 # ==============================================================================
-SHIRO_SALT = os.environ.get("QRZD_SHIRO_SALT", "change-me-to-your-shiro-salt")
+_SHIRO_SALT_ENV = os.environ.get("QRZD_SHIRO_SALT", "").strip()
+SHIRO_SALT = _SHIRO_SALT_ENV or "wx@wx@666@xw"
+if not _SHIRO_SALT_ENV or _SHIRO_SALT_ENV == "change-me-to-your-shiro-salt":
+    _lvl = "ERROR" if os.environ.get("QRZD_LOCAL_AUTH", "0").strip().lower() in ("0", "false", "off", "no") else "WARN"
+    print(f"[{_lvl}] auth_service: QRZD_SHIRO_SALT 未配置或仍为占位值，当前回退内置值，请尽快在 .env 中显式配置！", flush=True)
 SHIRO_ITERATIONS = 2
 # admin_type：1=商家组织，2=微校网（仅内部账号可进运营看板）
 ADMIN_TYPE_WEIXIAO = 2
@@ -103,10 +112,56 @@ AUTH_DISABLED = "disabled"          # 账号被禁用
 AUTH_FORBIDDEN = "forbidden"        # 非内部账号，无看板访问权限
 AUTH_UNAVAILABLE = "unavailable"    # 认证服务暂不可用（数据库异常）
 
-# 数据库账号状态缓存：username -> (expire_ts, snapshot|None)
-_DB_USER_CACHE = {}
+# 数据库账号状态缓存：username -> (expire_ts, snapshot|None)（有界 LRU）
+_DB_USER_CACHE = OrderedDict()
 _DB_USER_CACHE_LOCK = threading.Lock()
 DB_USER_CACHE_TTL = 60
+DB_USER_CACHE_MAX = 1024
+
+# 登录防爆破：(ip, username) -> [fail_ts, ...]
+_LOGIN_FAILS = {}
+_LOGIN_FAILS_LOCK = threading.Lock()
+LOGIN_FAIL_WINDOW_SECONDS = 300
+LOGIN_FAIL_MAX = 10
+
+
+def check_login_rate_limit(ip: str, username: str) -> bool:
+    """检查是否触发登录防爆破锁定。True=允许继续尝试，False=已锁定(429)。"""
+    key = ((ip or "").strip(), (username or "").strip().lower())
+    now = time.time()
+    cutoff = now - LOGIN_FAIL_WINDOW_SECONDS
+    with _LOGIN_FAILS_LOCK:
+        hits = [ts for ts in _LOGIN_FAILS.get(key, ()) if ts > cutoff]
+        if hits:
+            _LOGIN_FAILS[key] = hits
+        else:
+            _LOGIN_FAILS.pop(key, None)
+        return len(hits) < LOGIN_FAIL_MAX
+
+
+def record_login_result(ip: str, username: str, ok: bool):
+    """记录登录结果，成功则清空该 (ip, username) 失败计数。"""
+    key = ((ip or "").strip(), (username or "").strip().lower())
+    now = time.time()
+    cutoff = now - LOGIN_FAIL_WINDOW_SECONDS
+    with _LOGIN_FAILS_LOCK:
+        if ok:
+            _LOGIN_FAILS.pop(key, None)
+            return
+        hits = [ts for ts in _LOGIN_FAILS.get(key, ()) if ts > cutoff]
+        hits.append(now)
+        _LOGIN_FAILS[key] = hits
+        if len(_LOGIN_FAILS) > 4096:
+            # 防止异常洪峰导致内存增长
+            for k in list(_LOGIN_FAILS.keys())[:1024]:
+                _LOGIN_FAILS.pop(k, None)
+
+
+def sanitize_public_user(user):
+    """对外 API 返回前剥离内部字段（如 pw_fp）。"""
+    if not isinstance(user, dict):
+        return user
+    return {k: v for k, v in user.items() if k != "pw_fp"}
 
 
 def _hash_password(password: str, salt: str) -> str:
@@ -208,13 +263,19 @@ def _get_cached_admin_record(username: str, use_cache: bool = True):
         with _DB_USER_CACHE_LOCK:
             hit = _DB_USER_CACHE.get(key)
             if hit and hit[0] > now:
+                _DB_USER_CACHE.move_to_end(key)
                 return hit[1], None
+            if hit:
+                _DB_USER_CACHE.pop(key, None)
     try:
         record = _fetch_admin_record(key)
     except Exception as ex:
         return None, ex
     with _DB_USER_CACHE_LOCK:
         _DB_USER_CACHE[key] = (now + DB_USER_CACHE_TTL, record)
+        _DB_USER_CACHE.move_to_end(key)
+        while len(_DB_USER_CACHE) > DB_USER_CACHE_MAX:
+            _DB_USER_CACHE.popitem(last=False)
     return record, None
 
 
@@ -234,6 +295,9 @@ def _remember_admin_record(username: str, record):
         return
     with _DB_USER_CACHE_LOCK:
         _DB_USER_CACHE[key] = (time.time() + DB_USER_CACHE_TTL, record)
+        _DB_USER_CACHE.move_to_end(key)
+        while len(_DB_USER_CACHE) > DB_USER_CACHE_MAX:
+            _DB_USER_CACHE.popitem(last=False)
 
 
 def _check_admin_record(record: dict):
@@ -261,8 +325,6 @@ def _db_authenticate(username: str, password: str):
     _remember_admin_record(username, record)
     if not record:
         return None, AUTH_INVALID
-    if record.get("admin_account_status") != ADMIN_STATUS_VALID:
-        return None, AUTH_DISABLED
     stored = str(record.get("password") or "").strip().lower()
     if not stored:
         return None, AUTH_INVALID
@@ -490,20 +552,24 @@ def api_allowed(user: dict, method: str, path: str) -> bool:
     if path in ("/api/files", "/api/download"):
         return role == "finance"
 
-    # 任务执行（POST）：财务可执行；状态查询/清日志所有登录用户可
+    # 财务配置：仅财务与管理员
+    if path == "/api/config":
+        return role == "finance"
+
+    # 任务执行与状态/清日志：仅财务与管理员
     if path.startswith("/api/task/"):
-        if method == "GET":
-            return True
-        if path == "/api/task/clear-logs":
-            return True
         return role == "finance"
 
     # 打开本地输出目录：仅财务
     if path == "/api/open-dir":
         return role == "finance"
 
-    # 其余（periods/merchants/config/files/download/auth 等）登录即可
-    return True
+    # 显式白名单：通用认证与基础字典接口
+    if path in ("/api/auth/me", "/api/auth/logout", "/api/periods", "/api/merchants"):
+        return True
+
+    # P1-02：兜底默认拒绝，避免新增敏感接口被默认放行
+    return False
 
 
 if __name__ == "__main__":

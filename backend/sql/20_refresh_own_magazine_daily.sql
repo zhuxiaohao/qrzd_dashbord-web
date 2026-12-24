@@ -14,7 +14,7 @@ INSERT INTO qrzd_stats_own_magazine_daily
   (stat_date, name, orders, quantity, gmv, updated_at)
 SELECT
   DATE(d.created_at) AS stat_date,
-  d.name,
+  LEFT(d.name, 180) AS name,
   COUNT(*) AS orders,
   SUM(d.quantity) AS quantity,
   SUM(d.fee * d.quantity) AS gmv,
@@ -32,4 +32,4 @@ WHERE d.status = 0
     OR d.name LIKE '%奶龙来了%'
     OR d.name LIKE '%兴趣英语%'
   )
-GROUP BY DATE(d.created_at), d.name;
+GROUP BY DATE(d.created_at), LEFT(d.name, 180);

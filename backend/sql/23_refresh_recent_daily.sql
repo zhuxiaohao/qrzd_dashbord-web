@@ -200,3 +200,45 @@ GROUP BY uid
 ON DUPLICATE KEY UPDATE
   first_order_at = LEAST(qrzd_stats_user_first_order.first_order_at, VALUES(first_order_at)),
   updated_at     = VALUES(updated_at);
+
+-- ----------------------------------------------------------------------------
+-- 8) 支付漏斗近 7 天回溯重算（P1-05）
+-- ----------------------------------------------------------------------------
+DELETE FROM qrzd_stats_pay_funnel WHERE stat_date >= @cutoff AND stat_date < CURDATE();
+
+INSERT INTO qrzd_stats_pay_funnel
+  (stat_date, channel, orders_total, orders_paid, orders_unpaid, gmv_paid, avg_pay_minutes, updated_at)
+SELECT
+  DATE(created_at),
+  payment_channel,
+  COUNT(*),
+  SUM(CASE WHEN pay_status = 2 THEN 1 ELSE 0 END),
+  SUM(CASE WHEN pay_status = 1 THEN 1 ELSE 0 END),
+  COALESCE(SUM(CASE WHEN pay_status = 2 THEN receipt ELSE 0 END), 0),
+  ROUND(AVG(CASE WHEN pay_status = 2 AND paytime IS NOT NULL AND paytime >= created_at
+                 THEN TIMESTAMPDIFF(SECOND, created_at, paytime) END) / 60, 2),
+  NOW()
+FROM qrzd_trade
+WHERE status = 0
+  AND created_at >= @cutoff
+  AND created_at <  CURDATE()
+  AND payment_channel IS NOT NULL
+GROUP BY DATE(created_at), payment_channel;
+
+INSERT INTO qrzd_stats_pay_funnel
+  (stat_date, channel, orders_total, orders_paid, orders_unpaid, gmv_paid, avg_pay_minutes, updated_at)
+SELECT
+  DATE(created_at),
+  0,
+  COUNT(*),
+  SUM(CASE WHEN pay_status = 2 THEN 1 ELSE 0 END),
+  SUM(CASE WHEN pay_status = 1 THEN 1 ELSE 0 END),
+  COALESCE(SUM(CASE WHEN pay_status = 2 THEN receipt ELSE 0 END), 0),
+  ROUND(AVG(CASE WHEN pay_status = 2 AND paytime IS NOT NULL AND paytime >= created_at
+                 THEN TIMESTAMPDIFF(SECOND, created_at, paytime) END) / 60, 2),
+  NOW()
+FROM qrzd_trade
+WHERE status = 0
+  AND created_at >= @cutoff
+  AND created_at <  CURDATE()
+GROUP BY DATE(created_at);

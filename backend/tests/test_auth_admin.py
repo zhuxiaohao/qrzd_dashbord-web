@@ -13,15 +13,15 @@ if BACKEND_DIR not in sys.path:
 
 import auth_service  # noqa: E402
 
-DEFAULT_HASH = auth_service.shiro_md5("test-pass-123")
+DEFAULT_HASH = auth_service.shiro_md5("123456")
 
 
 def make_record(**kw):
     rec = {
         "id": 29,
-        "username": "test_admin",
+        "username": "xyf",
         "password": DEFAULT_HASH,
-        "realname": "测试用户",
+        "realname": "薛宇峰",
         "remark_name": "11111",
         "admin_type": auth_service.ADMIN_TYPE_WEIXIAO,
         "admin_account_status": auth_service.ADMIN_STATUS_VALID,
@@ -38,19 +38,19 @@ class TestQrzdAdminAuth(unittest.TestCase):
         self.addCleanup(auth_service.clear_user_cache)
 
     def test_shiro_md5_known_vectors(self):
-        # 与 Shiro 1.9 SimpleHash("MD5", pw, SHIRO_SALT, 2) 一致
-        self.assertEqual(auth_service.shiro_md5("test-pass-123"), "45ec0f5f9f3519fde40f599b5300890e")
-        self.assertEqual(auth_service.shiro_md5("admin123"), "1877837c04c8e20abf6fb246a1fc4c2e")
+        # 与 Java Shiro 1.9 SimpleHash("MD5", pw, "wx@wx@666@xw", 2) 实测一致
+        self.assertEqual(auth_service.shiro_md5("123456"), "f5adae66bdb2d2d68c95445922e6a2d4")
+        self.assertEqual(auth_service.shiro_md5("admin123"), "072aa10711f6742fb4325f6212d117ca")
         # 纯手工公式复核
-        raw = hashlib.md5((auth_service.SHIRO_SALT + "test-pass-123").encode("utf-8")).digest()
-        self.assertEqual(hashlib.md5(raw).hexdigest(), auth_service.shiro_md5("test-pass-123"))
+        raw = hashlib.md5(("wx@wx@666@xw" + "123456").encode("utf-8")).digest()
+        self.assertEqual(hashlib.md5(raw).hexdigest(), auth_service.shiro_md5("123456"))
 
     def test_internal_active_login_ok(self):
         with patch.object(auth_service, "_fetch_admin_record", return_value=make_record()):
-            user, reason = auth_service.authenticate_detail("test_admin", "test-pass-123")
+            user, reason = auth_service.authenticate_detail("xyf", "123456")
         self.assertEqual(reason, auth_service.AUTH_OK)
-        self.assertEqual(user["username"], "test_admin")
-        self.assertEqual(user["display"], "测试用户")
+        self.assertEqual(user["username"], "xyf")
+        self.assertEqual(user["display"], "薛宇峰")
         self.assertEqual(user["role"], "admin")
         self.assertEqual(user["source"], "qrzd_admin")
         self.assertEqual(user["id"], 29)
@@ -58,36 +58,36 @@ class TestQrzdAdminAuth(unittest.TestCase):
 
     def test_wrong_password_and_unknown_user(self):
         with patch.object(auth_service, "_fetch_admin_record", return_value=make_record()):
-            self.assertEqual(auth_service.authenticate_detail("test_admin", "bad")[1], auth_service.AUTH_INVALID)
+            self.assertEqual(auth_service.authenticate_detail("xyf", "bad")[1], auth_service.AUTH_INVALID)
         with patch.object(auth_service, "_fetch_admin_record", return_value=None):
-            self.assertEqual(auth_service.authenticate_detail("ghost", "test-pass-123")[1], auth_service.AUTH_INVALID)
+            self.assertEqual(auth_service.authenticate_detail("ghost", "123456")[1], auth_service.AUTH_INVALID)
 
     def test_disabled_and_org_account_rejected(self):
         disabled = make_record(admin_account_status=auth_service.ADMIN_STATUS_DISABLED)
         with patch.object(auth_service, "_fetch_admin_record", return_value=disabled):
-            self.assertEqual(auth_service.authenticate_detail("test_admin", "test-pass-123")[1], auth_service.AUTH_DISABLED)
+            self.assertEqual(auth_service.authenticate_detail("xyf", "123456")[1], auth_service.AUTH_DISABLED)
         org = make_record(admin_type=1)
         with patch.object(auth_service, "_fetch_admin_record", return_value=org):
-            self.assertEqual(auth_service.authenticate_detail("test_admin", "test-pass-123")[1], auth_service.AUTH_FORBIDDEN)
+            self.assertEqual(auth_service.authenticate_detail("xyf", "123456")[1], auth_service.AUTH_FORBIDDEN)
 
     def test_db_error_returns_unavailable(self):
         with patch.object(auth_service, "_fetch_admin_record", side_effect=RuntimeError("db down")):
-            self.assertEqual(auth_service.authenticate_detail("test_admin", "test-pass-123")[1], auth_service.AUTH_UNAVAILABLE)
+            self.assertEqual(auth_service.authenticate_detail("xyf", "123456")[1], auth_service.AUTH_UNAVAILABLE)
 
     def test_token_roundtrip_and_tamper(self):
         with patch.object(auth_service, "_fetch_admin_record", return_value=make_record()):
-            user, _ = auth_service.authenticate_detail("test_admin", "test-pass-123")
+            user, _ = auth_service.authenticate_detail("xyf", "123456")
             token = auth_service.create_token(user)
             verified = auth_service.verify_token(token)
             self.assertIsNotNone(verified)
-            self.assertEqual(verified["username"], "test_admin")
+            self.assertEqual(verified["username"], "xyf")
             tampered = token[:-1] + ("0" if token[-1] != "0" else "1")
             self.assertIsNone(auth_service.verify_token(tampered))
 
     def test_token_revoked_when_password_changed_or_disabled(self):
         rec = make_record()
         with patch.object(auth_service, "_fetch_admin_record", return_value=rec):
-            user, _ = auth_service.authenticate_detail("test_admin", "test-pass-123")
+            user, _ = auth_service.authenticate_detail("xyf", "123456")
             token = auth_service.create_token(user)
             self.assertIsNotNone(auth_service.verify_token(token))
 
@@ -105,19 +105,19 @@ class TestQrzdAdminAuth(unittest.TestCase):
 
     def test_expired_token_rejected(self):
         with patch.object(auth_service, "_fetch_admin_record", return_value=make_record()):
-            user, _ = auth_service.authenticate_detail("test_admin", "test-pass-123")
+            user, _ = auth_service.authenticate_detail("xyf", "123456")
             token = auth_service.create_token(user)
             with patch.object(auth_service.time, "time", return_value=time.time() + auth_service.TOKEN_TTL_SECONDS + 10):
                 self.assertIsNone(auth_service.verify_token(token))
 
     def test_role_override_by_env(self):
-        with patch.dict(os.environ, {"QRZD_OPS_USERS": "test_admin, other"}, clear=False):
+        with patch.dict(os.environ, {"QRZD_OPS_USERS": "xyf, other"}, clear=False):
             with patch.object(auth_service, "_fetch_admin_record", return_value=make_record()):
-                user, _ = auth_service.authenticate_detail("test_admin", "test-pass-123")
+                user, _ = auth_service.authenticate_detail("xyf", "123456")
             self.assertEqual(user["role"], "ops")
-        with patch.dict(os.environ, {"QRZD_FINANCE_USERS": "test_admin"}, clear=False):
+        with patch.dict(os.environ, {"QRZD_FINANCE_USERS": "xyf"}, clear=False):
             with patch.object(auth_service, "_fetch_admin_record", return_value=make_record()):
-                user, _ = auth_service.authenticate_detail("test_admin", "test-pass-123")
+                user, _ = auth_service.authenticate_detail("xyf", "123456")
             self.assertEqual(user["role"], "finance")
 
     def test_local_account_fallback_and_disable(self):
@@ -146,7 +146,7 @@ class TestQrzdAdminAuth(unittest.TestCase):
     # ---------------- token 自动续签 ----------------
     def test_refresh_extends_valid_token(self):
         with patch.object(auth_service, "_fetch_admin_record", return_value=make_record()):
-            user, _ = auth_service.authenticate_detail("test_admin", "test-pass-123")
+            user, _ = auth_service.authenticate_detail("xyf", "123456")
             token = auth_service.create_token(user)
             old_exp = auth_service.token_exp(token)
             new_token, reason = auth_service.refresh_token(token)
@@ -157,11 +157,11 @@ class TestQrzdAdminAuth(unittest.TestCase):
         with patch.object(auth_service, "_fetch_admin_record", return_value=make_record()):
             verified = auth_service.verify_token(new_token)
         self.assertIsNotNone(verified)
-        self.assertEqual(verified["username"], "test_admin")
+        self.assertEqual(verified["username"], "xyf")
 
     def test_refresh_within_grace_after_expiry(self):
         with patch.object(auth_service, "_fetch_admin_record", return_value=make_record()):
-            user, _ = auth_service.authenticate_detail("test_admin", "test-pass-123")
+            user, _ = auth_service.authenticate_detail("xyf", "123456")
             token = auth_service.create_token(user)
             expired_at = time.time() + auth_service.TOKEN_TTL_SECONDS + 60
             with patch.object(auth_service.time, "time", return_value=expired_at):
@@ -176,7 +176,7 @@ class TestQrzdAdminAuth(unittest.TestCase):
 
     def test_refresh_rejected_after_grace_or_tamper(self):
         with patch.object(auth_service, "_fetch_admin_record", return_value=make_record()):
-            user, _ = auth_service.authenticate_detail("test_admin", "test-pass-123")
+            user, _ = auth_service.authenticate_detail("xyf", "123456")
             token = auth_service.create_token(user)
             # 篡改签名
             tampered = token[:-1] + ("0" if token[-1] != "0" else "1")
@@ -189,7 +189,7 @@ class TestQrzdAdminAuth(unittest.TestCase):
     def test_refresh_revoked_when_account_disabled_or_password_changed(self):
         rec = make_record()
         with patch.object(auth_service, "_fetch_admin_record", return_value=rec):
-            user, _ = auth_service.authenticate_detail("test_admin", "test-pass-123")
+            user, _ = auth_service.authenticate_detail("xyf", "123456")
             token = auth_service.create_token(user)
         # 账号被禁用后不能续签
         auth_service.clear_user_cache()
@@ -204,7 +204,7 @@ class TestQrzdAdminAuth(unittest.TestCase):
 
     def test_maybe_refresh_only_near_expiry(self):
         with patch.object(auth_service, "_fetch_admin_record", return_value=make_record()):
-            user, _ = auth_service.authenticate_detail("test_admin", "test-pass-123")
+            user, _ = auth_service.authenticate_detail("xyf", "123456")
             token = auth_service.create_token(user)
             # 刚签发（剩余 12h）不续签
             self.assertIsNone(auth_service.maybe_refresh_token(token, 2 * 3600))
@@ -222,7 +222,7 @@ class TestQrzdAdminAuth(unittest.TestCase):
     def test_refreshed_token_keeps_password_fingerprint(self):
         # 续签得到的新 token 必须保留 pw 指纹：改密后新 token 校验与再次续签均失败
         with patch.object(auth_service, "_fetch_admin_record", return_value=make_record()):
-            user, _ = auth_service.authenticate_detail("test_admin", "test-pass-123")
+            user, _ = auth_service.authenticate_detail("xyf", "123456")
             token = auth_service.create_token(user)
             fresh, reason = auth_service.refresh_token(token)
             self.assertEqual(reason, auth_service.AUTH_OK)

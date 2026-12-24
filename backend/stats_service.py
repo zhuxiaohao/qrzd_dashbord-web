@@ -8,6 +8,7 @@
 - 统一口径：status = 0 AND trade_status IN (2,3,4,5,9,14)
 """
 import copy
+import os
 import re
 import threading
 import time
@@ -32,6 +33,36 @@ CACHE_MAX_SIZE = 256
 _cache_lock = threading.Lock()
 _cache_store = OrderedDict()
 _inflight_locks = {}
+_job_probe_ts = 0.0
+_job_probe_ver = None
+_JOB_PROBE_INTERVAL = 30.0
+
+
+def _maybe_invalidate_for_worker():
+    """P1-05：每 30 秒探针检查 qrzd_stats_job_state.MAX(updated_at)，worker 刷新后自动清空 web 缓存。"""
+    global _job_probe_ts, _job_probe_ver
+    now = time.time()
+    if now - _job_probe_ts < _JOB_PROBE_INTERVAL:
+        return
+    with _cache_lock:
+        if now - _job_probe_ts < _JOB_PROBE_INTERVAL:
+            return
+        _job_probe_ts = now
+    try:
+        conn = _conn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SELECT MAX(updated_at) AS ver FROM qrzd_stats_job_state")
+                row = cur.fetchone()
+                ver = str(row.get("ver") or "") if row else ""
+        finally:
+            conn.close()
+        if _job_probe_ver is not None and ver and ver != _job_probe_ver:
+            clear_cache()
+        if ver:
+            _job_probe_ver = ver
+    except Exception:
+        pass
 
 
 def clear_cache():
@@ -41,37 +72,40 @@ def clear_cache():
 
 
 def _cache(key, ttl, fn):
-    """Single-Flight + 有界 LRU + TTL 缓存，返回深拷贝防止调用方污染。"""
+    """Single-Flight + 有界 LRU + TTL 缓存，自动拼入当日日期防午夜脏读，返回深拷贝防止调用方污染。"""
+    if os.environ.get("QRZD_RUN_SCHEDULER", "1").strip().lower() in ("0", "false", "no", "off"):
+        _maybe_invalidate_for_worker()
+    day_key = f"{date.today().isoformat()}:{key}"
     now = time.time()
     with _cache_lock:
-        item = _cache_store.get(key)
+        item = _cache_store.get(day_key)
         if item is not None and item[0] > now:
-            _cache_store.move_to_end(key)
+            _cache_store.move_to_end(day_key)
             return copy.deepcopy(item[1])
-        key_lock = _inflight_locks.get(key)
+        key_lock = _inflight_locks.get(day_key)
         if key_lock is None:
             key_lock = threading.Lock()
-            _inflight_locks[key] = key_lock
+            _inflight_locks[day_key] = key_lock
 
     with key_lock:
         now = time.time()
         with _cache_lock:
-            item = _cache_store.get(key)
+            item = _cache_store.get(day_key)
             if item is not None and item[0] > now:
-                _cache_store.move_to_end(key)
+                _cache_store.move_to_end(day_key)
                 return copy.deepcopy(item[1])
         try:
             val = fn()
             with _cache_lock:
-                _cache_store[key] = (time.time() + ttl, copy.deepcopy(val))
-                _cache_store.move_to_end(key)
+                _cache_store[day_key] = (time.time() + ttl, copy.deepcopy(val))
+                _cache_store.move_to_end(day_key)
                 while len(_cache_store) > CACHE_MAX_SIZE:
                     _cache_store.popitem(last=False)
             return copy.deepcopy(val)
         finally:
             with _cache_lock:
-                if _inflight_locks.get(key) is key_lock and not key_lock.locked():
-                    _inflight_locks.pop(key, None)
+                if _inflight_locks.get(day_key) is key_lock and not key_lock.locked():
+                    _inflight_locks.pop(day_key, None)
 
 
 def _conn():
@@ -543,6 +577,9 @@ def _wide_sum(start, end):
 
 def _range_users(start, end):
     def compute():
+        snap = _user_period_snapshot_read(start, end)
+        if snap is not None:
+            return snap["period_users"]
         r = _one(f"""
             SELECT COUNT(DISTINCT uid) AS c
             FROM qrzd_trade
@@ -1104,39 +1141,118 @@ def get_product_analytics(days=90, limit=10, start=None, end=None):
 # ==============================================================================
 # 六、用户分析
 # ==============================================================================
-def _user_period_metrics(start, end):
+USER_PERIOD_SNAPSHOT_TABLE = "qrzd_stats_user_period_snapshot"
+USER_PERIOD_PRESETS = (30, 90, 365)
+
+
+def _user_period_metrics_live(start, end):
     sdt = start.strftime("%Y-%m-%d 00:00:00")
     edt = (end + timedelta(days=1)).strftime("%Y-%m-%d 00:00:00")
+    new_u = _one("""
+        SELECT COUNT(*) AS c
+        FROM qrzd_stats_user_first_order
+        WHERE first_order_at >= %s AND first_order_at < %s
+    """, (sdt, edt))
+    rp = _one(f"""
+        SELECT COUNT(*) AS users,
+               SUM(CASE WHEN cnt >= 2 THEN 1 ELSE 0 END) AS repeat_users
+        FROM (
+            SELECT uid, COUNT(*) AS cnt
+            FROM qrzd_trade
+            WHERE status = 0
+              AND trade_status IN {STATUS_SQL}
+              AND created_at >= %s
+              AND created_at <  %s
+              AND uid IS NOT NULL
+            GROUP BY uid
+        ) x
+    """, (sdt, edt))
+    period_users = int(_num(rp.get("users")))
+    new_users = _num(new_u.get("c"))
+    return {
+        "period_users": period_users,
+        "new_users": new_users,
+        "old_users": max(0, period_users - new_users),
+        "repeat_users": _num(rp.get("repeat_users")),
+    }
 
-    def compute():
-        # 新客：首单时间落在区间内的用户（首单必然在本区间内，直接按 first_order_at 范围统计，快）
-        new_u = _one("""
-            SELECT COUNT(*) AS c
-            FROM qrzd_stats_user_first_order
-            WHERE first_order_at >= %s AND first_order_at < %s
-        """, (sdt, edt))
-        period_users = _range_users(start, end)
-        rp = _one(f"""
-            SELECT COUNT(*) AS users,
-                   SUM(CASE WHEN cnt >= 2 THEN 1 ELSE 0 END) AS repeat_users
-            FROM (
-                SELECT uid, COUNT(*) AS cnt
-                FROM qrzd_trade
-                WHERE status = 0
-                  AND trade_status IN {STATUS_SQL}
-                  AND created_at >= %s
-                  AND created_at <  %s
-                  AND uid IS NOT NULL
-                GROUP BY uid
-            ) x
-        """, (sdt, edt))
-        new_users = _num(new_u.get("c"))
+
+def _user_period_snapshot_read(start, end):
+    """优先从快照表读取（毫秒级，容许 2 天内快照）。"""
+    try:
+        rows = _query(f"""
+            SELECT period_users, new_users, old_users, repeat_users
+            FROM {USER_PERIOD_SNAPSHOT_TABLE}
+            WHERE start_date = %s AND end_date = %s
+            LIMIT 1
+        """, (start.isoformat(), end.isoformat()))
+        if not rows:
+            return None
+        r = rows[0]
         return {
-            "period_users": period_users,
-            "new_users": new_users,
-            "old_users": max(0, period_users - new_users),
-            "repeat_users": _num(rp.get("repeat_users")),
+            "period_users": int(_num(r.get("period_users"))),
+            "new_users": int(_num(r.get("new_users"))),
+            "old_users": int(_num(r.get("old_users"))),
+            "repeat_users": int(_num(r.get("repeat_users"))),
         }
+    except Exception:
+        return None
+
+
+def write_user_period_snapshots(presets=USER_PERIOD_PRESETS):
+    """写入常用周期（30/90/365 天，含当期与上期）的用户指标快照，供秒开读取。"""
+    today = date.today()
+    targets = []
+    seen = set()
+    for d in presets:
+        s, e = _resolve_range(d, None, None)
+        span = (e - s).days + 1
+        for pair in ((s, e), (s - timedelta(days=span), s - timedelta(days=1))):
+            if pair not in seen:
+                seen.add(pair)
+                targets.append(pair)
+
+    conn = _conn()
+    try:
+        cur = conn.cursor()
+        cur.execute(f"""
+            CREATE TABLE IF NOT EXISTS `{USER_PERIOD_SNAPSHOT_TABLE}` (
+              `start_date`   DATE     NOT NULL COMMENT '区间开始日期',
+              `end_date`     DATE     NOT NULL COMMENT '区间结束日期',
+              `period_users` INT      NOT NULL DEFAULT 0 COMMENT '去重下单用户数',
+              `new_users`    INT      NOT NULL DEFAULT 0 COMMENT '新客数',
+              `old_users`    INT      NOT NULL DEFAULT 0 COMMENT '老客数',
+              `repeat_users` INT      NOT NULL DEFAULT 0 COMMENT '周期内复购用户数',
+              `updated_at`   DATETIME NOT NULL COMMENT '写入时间',
+              PRIMARY KEY (`start_date`, `end_date`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='运营统计-常用周期用户指标快照'
+        """)
+        for s, e in targets:
+            m = _user_period_metrics_live(s, e)
+            cur.execute(f"""
+                INSERT INTO {USER_PERIOD_SNAPSHOT_TABLE}
+                  (start_date, end_date, period_users, new_users, old_users, repeat_users, updated_at)
+                VALUES (%s,%s,%s,%s,%s,%s,NOW())
+                ON DUPLICATE KEY UPDATE
+                  period_users = VALUES(period_users),
+                  new_users    = VALUES(new_users),
+                  old_users    = VALUES(old_users),
+                  repeat_users = VALUES(repeat_users),
+                  updated_at   = VALUES(updated_at)
+            """, (s.isoformat(), e.isoformat(), m["period_users"], m["new_users"], m["old_users"], m["repeat_users"]))
+        conn.commit()
+    finally:
+        conn.close()
+    clear_cache()
+    return len(targets)
+
+
+def _user_period_metrics(start, end):
+    def compute():
+        snap = _user_period_snapshot_read(start, end)
+        if snap is not None:
+            return snap
+        return _user_period_metrics_live(start, end)
 
     return _cache(f"user_metrics:{start}:{end}", TTL_HEAVY, compute)
 
@@ -1266,6 +1382,212 @@ def _retention(weeks=8):
     return _cache(f"retention:{weeks}", TTL_HEAVY, compute)
 
 
+def _semester_bounds(today=None, count=6):
+    """生成最近 count 个自然学期区间（按时间升序）：春季 2-7 月 / 秋季 8-次年1 月。"""
+    t = today or date.today()
+    if 2 <= t.month <= 7:
+        cur_y, cur_half = t.year, 0  # 0=春季, 1=秋季
+    elif t.month == 1:
+        cur_y, cur_half = t.year - 1, 1
+    else:
+        cur_y, cur_half = t.year, 1
+
+    items = []
+    y, h = cur_y, cur_half
+    for i in range(max(1, int(count))):
+        if h == 0:
+            s = date(y, 2, 1)
+            e = date(y, 8, 1)
+            label = f"{y} 春季"
+            y_prev, h_prev = y - 1, 1
+        else:
+            s = date(y, 8, 1)
+            e = date(y + 1, 2, 1)
+            label = f"{y} 秋季"
+            y_prev, h_prev = y, 0
+        items.append({
+            "semester": label,
+            "start": s,
+            "end": e,
+            "ongoing": (i == 0),
+        })
+        y, h = y_prev, h_prev
+    items.reverse()
+    return items
+
+
+def _semester_retention_preagg(count=6):
+    """优先读取预聚合表 qrzd_stats_semester_retention（毫秒级）。返回 (list, ok)。"""
+    try:
+        rows = _query("""
+            SELECT semester, prev_semester, sem_start, sem_end,
+                   prev_users, cur_users, retained_users
+            FROM qrzd_stats_semester_retention
+            ORDER BY sem_start DESC
+            LIMIT %s
+        """, (count,))
+        if not rows:
+            return [], False
+        rows = list(reversed(rows))
+        cur_sem_label = _semester_bounds(date.today(), count=1)[0]["semester"]
+        out = []
+        for r in rows:
+            prev_u = int(_num(r.get("prev_users")))
+            cur_u = int(_num(r.get("cur_users")))
+            retained = int(_num(r.get("retained_users")))
+            rate = round(retained / prev_u * 100, 2) if prev_u > 0 else 0
+            out.append({
+                "semester": r["semester"],
+                "prev_semester": r["prev_semester"],
+                "start": str(r["sem_start"]),
+                "end": str(r["sem_end"]),
+                "ongoing": (r["semester"] == cur_sem_label),
+                "prev_users": prev_u,
+                "cur_users": cur_u,
+                "retained_users": retained,
+                "other_users": max(0, cur_u - retained),
+                "retention_rate": rate,
+            })
+        return out, True
+    except Exception:
+        return [], False
+
+
+def write_semester_retention_snapshot(count=8):
+    """计算并写入学期跨期留存预聚合表（兼容 MySQL 5.6 + RDS GTID，无临时表，单次扫描）。"""
+    sems = _semester_bounds(date.today(), count=max(2, int(count)))
+    s_dt = sems[0]["start"].strftime("%Y-%m-%d 00:00:00")
+    e_dt = sems[-1]["end"].strftime("%Y-%m-%d 00:00:00")
+    rows = _query(f"""
+        SELECT DISTINCT
+          CASE
+            WHEN MONTH(created_at) BETWEEN 2 AND 7 THEN CONCAT(YEAR(created_at), ' 春季')
+            WHEN MONTH(created_at) = 1             THEN CONCAT(YEAR(created_at) - 1, ' 秋季')
+            ELSE CONCAT(YEAR(created_at), ' 秋季')
+          END AS sem,
+          uid
+        FROM qrzd_trade
+        WHERE status = 0
+          AND trade_status IN {STATUS_SQL}
+          AND created_at >= %s AND created_at < %s
+          AND uid IS NOT NULL
+    """, (s_dt, e_dt))
+    by_sem = {}
+    for r in rows:
+        by_sem.setdefault(r["sem"], set()).add(r["uid"])
+
+    to_write = []
+    for idx in range(1, len(sems)):
+        prev_sem = sems[idx - 1]
+        cur_sem = sems[idx]
+        prev_set = by_sem.get(prev_sem["semester"], set())
+        cur_set = by_sem.get(cur_sem["semester"], set())
+        prev_u = len(prev_set)
+        cur_u = len(cur_set)
+        retained = len(prev_set & cur_set) if (prev_u and cur_u) else 0
+        to_write.append((
+            cur_sem["semester"],
+            prev_sem["semester"],
+            cur_sem["start"].isoformat(),
+            (cur_sem["end"] - timedelta(days=1)).isoformat(),
+            prev_u,
+            cur_u,
+            retained,
+        ))
+
+    conn = _conn()
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS `qrzd_stats_semester_retention` (
+              `semester`       VARCHAR(16) NOT NULL COMMENT '学期，如 2026 秋季',
+              `prev_semester`  VARCHAR(16) NOT NULL COMMENT '对比上学期，如 2026 春季',
+              `sem_start`      DATE        NOT NULL COMMENT '学期开始日期',
+              `sem_end`        DATE        NOT NULL COMMENT '学期结束日期(含)',
+              `prev_users`     INT         NOT NULL DEFAULT 0 COMMENT '上学期下单去重用户数',
+              `cur_users`      INT         NOT NULL DEFAULT 0 COMMENT '本学期下单去重用户数',
+              `retained_users` INT         NOT NULL DEFAULT 0 COMMENT '两学期交集用户数',
+              `updated_at`     DATETIME    NOT NULL COMMENT '刷新时间',
+              PRIMARY KEY (`semester`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='运营统计-学期跨期留存预聚合(单次扫描物化)'
+        """)
+        for rec in to_write:
+            cur.execute("""
+                INSERT INTO qrzd_stats_semester_retention
+                  (semester, prev_semester, sem_start, sem_end, prev_users, cur_users, retained_users, updated_at)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,NOW())
+                ON DUPLICATE KEY UPDATE
+                  prev_semester  = VALUES(prev_semester),
+                  sem_start      = VALUES(sem_start),
+                  sem_end        = VALUES(sem_end),
+                  prev_users     = VALUES(prev_users),
+                  cur_users      = VALUES(cur_users),
+                  retained_users = VALUES(retained_users),
+                  updated_at     = VALUES(updated_at)
+            """, rec)
+        conn.commit()
+    finally:
+        conn.close()
+    clear_cache()
+    return len(to_write)
+
+
+def _semester_retention(count=6):
+    """学期跨期留存（方案 A）：优先读预聚合表（毫秒级），表缺失时单次扫描回退。"""
+    count = max(2, min(int(count or 6), 10))
+
+    def compute():
+        pre, ok = _semester_retention_preagg(count)
+        if ok:
+            return pre
+        # 回退：单次扫描 qrzd_trade 拉取每学期去重用户集合并计算交集（避免 13 次全表扫）
+        sems = _semester_bounds(date.today(), count=count + 1)
+        s_dt = sems[0]["start"].strftime("%Y-%m-%d 00:00:00")
+        e_dt = sems[-1]["end"].strftime("%Y-%m-%d 00:00:00")
+        rows = _query(f"""
+            SELECT DISTINCT
+              CASE
+                WHEN MONTH(created_at) BETWEEN 2 AND 7 THEN CONCAT(YEAR(created_at), ' 春季')
+                WHEN MONTH(created_at) = 1             THEN CONCAT(YEAR(created_at) - 1, ' 秋季')
+                ELSE CONCAT(YEAR(created_at), ' 秋季')
+              END AS sem,
+              uid
+            FROM qrzd_trade
+            WHERE status = 0
+              AND trade_status IN {STATUS_SQL}
+              AND created_at >= %s AND created_at < %s
+              AND uid IS NOT NULL
+        """, (s_dt, e_dt))
+        by_sem = {}
+        for r in rows:
+            by_sem.setdefault(r["sem"], set()).add(r["uid"])
+        out = []
+        for idx in range(1, len(sems)):
+            prev_sem = sems[idx - 1]
+            cur_sem = sems[idx]
+            prev_set = by_sem.get(prev_sem["semester"], set())
+            cur_set = by_sem.get(cur_sem["semester"], set())
+            prev_u = len(prev_set)
+            cur_u = len(cur_set)
+            retained = len(prev_set & cur_set) if (prev_u and cur_u) else 0
+            rate = round(retained / prev_u * 100, 2) if prev_u > 0 else 0
+            out.append({
+                "semester": cur_sem["semester"],
+                "prev_semester": prev_sem["semester"],
+                "start": cur_sem["start"].isoformat(),
+                "end": (cur_sem["end"] - timedelta(days=1)).isoformat(),
+                "ongoing": cur_sem["ongoing"],
+                "prev_users": prev_u,
+                "cur_users": cur_u,
+                "retained_users": retained,
+                "other_users": max(0, cur_u - retained),
+                "retention_rate": rate,
+            })
+        return out
+
+    return _cache(f"semester_retention:{count}", TTL_HEAVY, compute)
+
+
 def get_user_analytics(days=90, weeks=8, start=None, end=None):
     days = max(1, min(int(days), 1095))
     weeks = max(1, min(int(weeks), 12))
@@ -1324,6 +1646,7 @@ def get_user_analytics(days=90, weeks=8, start=None, end=None):
         "compare": compare,
         "new_user_trend": _cache(f"new_user_trend:{start}:{end}", TTL_HISTORY, new_user_trend),
         "retention": _retention(weeks),
+        "semester_retention": _semester_retention(6),
         "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
     }
 

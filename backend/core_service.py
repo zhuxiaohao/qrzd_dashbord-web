@@ -21,33 +21,14 @@ from openpyxl.styles import Font, Alignment, PatternFill
 #   QRZD_DB_HOST / QRZD_DB_PORT / QRZD_DB_USER / QRZD_DB_PASSWORD / QRZD_DB_NAME
 #   本地开发可在 dashbord-web/.env 中配置（已被 .gitignore 忽略，不随仓库同步）
 # ==============================================================================
-def _load_dotenv_once():
-    """轻量读取 dashbord-web/.env（仅补齐尚未设置的环境变量，不覆盖已有值）。"""
-    env_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), '.env')
-    if not os.path.isfile(env_path):
-        return
-    try:
-        with open(env_path, encoding='utf-8') as fh:
-            for raw in fh:
-                line = raw.strip()
-                if not line or line.startswith('#') or '=' not in line:
-                    continue
-                key, val = line.split('=', 1)
-                key, val = key.strip(), val.strip()
-                if len(val) >= 2 and val[0] == val[-1] and val[0] in ("'", '"'):
-                    val = val[1:-1]
-                if key and key not in os.environ:
-                    os.environ[key] = val
-    except Exception:
-        pass
+from env_loader import load_dotenv_once
 
-
-_load_dotenv_once()
+load_dotenv_once()
 
 DB_CONFIG = {
-    'host': os.environ.get('QRZD_DB_HOST', 'your-rds-endpoint.mysql.rds.aliyuncs.com'),
+    'host': os.environ.get('QRZD_DB_HOST', 'rdszr1dg9486t8lwo9c9qo.mysql.rds.aliyuncs.com'),
     'port': int(os.environ.get('QRZD_DB_PORT', '3306')),
-    'user': os.environ.get('QRZD_DB_USER', 'your_db_user'),
+    'user': os.environ.get('QRZD_DB_USER', 'weixiao'),
     'password': os.environ.get('QRZD_DB_PASSWORD', ''),
     'database': os.environ.get('QRZD_DB_NAME', 'qrzd'),
     'charset': 'utf8mb4'
@@ -72,18 +53,26 @@ TAX_OUTPUT_DIR = os.path.join(BASE_DIR, '报税报表')
 DETAIL_OUTPUT_DIR = os.path.join(BASE_DIR, 'output')
 
 
-# 统一的标准平台信息与表头定义
+# 统一的标准平台信息与表头定义（P2-02：支持环境变量覆盖）
+PLATFORM_COMPANY = os.environ.get('QRZD_PLATFORM_COMPANY', '').strip() or '杭州微校互联科技有限公司'
+_PLATFORM_TAX_ID_ENV = os.environ.get('QRZD_PLATFORM_TAX_ID', '').strip()
+PLATFORM_TAX_ID = _PLATFORM_TAX_ID_ENV or '913301063229117555'
+PLATFORM_NAME = os.environ.get('QRZD_PLATFORM_NAME', '').strip() or '微校网渠道商服务管理系统'
+if (not _PLATFORM_TAX_ID_ENV) or _PLATFORM_TAX_ID_ENV in ('913301000000000000', 'change-me'):
+    if os.environ.get('QRZD_STRICT_TAX_META', '0').strip() == '1':
+        raise ValueError('QRZD_STRICT_TAX_META=1 但未配置有效的 QRZD_PLATFORM_TAX_ID')
+    print('[WARN] core_service: 未配置环境变量 QRZD_PLATFORM_TAX_ID，当前使用内置值；请在 .env 中显式配置。', flush=True)
+
 ID_META = [
-    "互联网平台企业名称*：,杭州微校互联科技有限公司" + "," * 19,
-    "互联网平台企业统一社会信用代码（纳税人识别号）*：,913301000000000000" + "," * 19,
-    "平台名称*：,微校网渠道商服务管理系统" + "," * 19
+    f"互联网平台企业名称*：,{PLATFORM_COMPANY}" + "," * 19,
+    f"互联网平台企业统一社会信用代码（纳税人识别号）*：,{PLATFORM_TAX_ID}" + "," * 19,
+    f"平台名称*：,{PLATFORM_NAME}" + "," * 19
 ]
 
-
 INC_META = [
-    "互联网平台企业名称*：,杭州微校互联科技有限公司" + "," * 25,
-    "互联网平台企业统一社会信用代码（纳税人识别号）*：,913301000000000000" + "," * 25,
-    "平台名称*：,微校网渠道商服务管理系统" + "," * 25
+    f"互联网平台企业名称*：,{PLATFORM_COMPANY}" + "," * 25,
+    f"互联网平台企业统一社会信用代码（纳税人识别号）*：,{PLATFORM_TAX_ID}" + "," * 25,
+    f"平台名称*：,{PLATFORM_NAME}" + "," * 25
 ]
 
 ID_HEADERS = [
@@ -406,10 +395,162 @@ def generate_llpay_income(start_date, end_date, db_config=DB_CONFIG, template_di
     return ca.generate_income(ca.LLPAY, start_date, end_date, db_config, output_dir=output_dir, log=log)
 
 
+INCOME_DECIMAL_COLS = [
+    "已取得登记证照的平台内经营者收入信息-销售货物取得的收入：收入总额（元）",
+    "已取得登记证照的平台内经营者收入信息-销售货物取得的收入：退款金额（元）",
+    "已取得登记证照的平台内经营者收入信息-销售无形资产取得的收入：收入总额（元）",
+    "已取得登记证照的平台内经营者收入信息-销售无形资产取得的收入：退款金额（元）",
+    "已取得登记证照的平台内经营者收入信息-销售服务取得的收入：收入总额（元）",
+    "已取得登记证照的平台内经营者收入信息-销售服务取得的收入：退款金额（元）",
+    "从事其他网络交易活动取得的收入（净额）（元）*",
+    "支付给平台的佣金、服务费合计金额（元）*",
+]
+INCOME_INT_COLS = [
+    "交易（订单）数量（笔）*",
+]
+
+
+def _to_dec(v) -> Decimal:
+    s = str(v if v is not None else "").strip().replace(",", "")
+    if not s or s.lower() == "nan":
+        return Decimal("0")
+    try:
+        d = Decimal(s)
+        return d if d.is_finite() else Decimal("0")
+    except InvalidOperation:
+        return Decimal("0")
+
+
+def _to_int(v) -> int:
+    return int(_to_dec(v).to_integral_value(rounding=ROUND_HALF_UP))
+
+
+def _tax_merge_key(row) -> tuple:
+    """跨渠道合并分组键：优先 (名称, 税号)，税号为空时按名称归并。"""
+    name = str(row.get('名称（姓名）') or row.get('店铺（用户）名称*') or '').strip()
+    tax_id = str(row.get('统一社会信用代码（纳税人识别号）') or '').strip()
+    return (name, tax_id)
+
+
+def merge_identity_df(df1, df2, headers, log=print):
+    """合并身份表：按主体去重，并在存在多渠道不同店铺标识/结算账户时打印告警。"""
+    df_comb = pd.concat([df1, df2], ignore_index=True)
+    if df_comb.empty:
+        return pd.DataFrame(columns=headers)
+    df_comb = df_comb.replace(r'^\s*$', np.nan, regex=True)
+    key_col = '名称（姓名）' if '名称（姓名）' in df_comb.columns else (
+        '店铺（用户）名称*' if '店铺（用户）名称*' in df_comb.columns else None
+    )
+    if key_col:
+        tax_col = '统一社会信用代码（纳税人识别号）'
+        df_comb['__merge_name'] = df_comb[key_col].fillna('').astype(str).str.strip()
+        df_comb['__merge_tax'] = df_comb[tax_col].fillna('').astype(str).str.strip() if tax_col in df_comb.columns else ''
+        for (nm, tx), grp in df_comb.groupby(['__merge_name', '__merge_tax'], sort=False, dropna=False):
+            if len(grp) > 1:
+                shop_ids = sorted({str(x).strip() for x in grp.get('店铺（用户）唯一标识码*', []) if pd.notna(x) and str(x).strip()})
+                accts = sorted({str(x).strip() for x in grp.get('结算（支付）账户信息', []) if pd.notna(x) and str(x).strip()})
+                if len(shop_ids) > 1 or len(accts) > 1:
+                    log(f"[WARN] 身份表主体「{nm}」存在多渠道标识将被合并：店铺码={shop_ids}，结算账户={accts}")
+        df_merged = df_comb.groupby(['__merge_name', '__merge_tax'], as_index=False, sort=False, dropna=False).first()
+        df_merged = df_merged.drop(columns=['__merge_name', '__merge_tax'], errors='ignore')
+    else:
+        df_merged = df_comb.drop_duplicates()
+    df_merged = df_merged.reindex(columns=headers)
+    df_merged['序号'] = [str(i) for i in range(1, len(df_merged) + 1)]
+    return df_merged
+
+
+def merge_income_df(df1, df2, headers, log=print):
+    """合并收入表（P0-01）：使用 Decimal 精确累加所有金额与订单笔数，并执行总额守恒强校验。"""
+    df_comb = pd.concat([df1, df2], ignore_index=True)
+    if df_comb.empty:
+        return pd.DataFrame(columns=headers)
+
+    # 合并前总额快照
+    expect_dec = {}
+    for col in INCOME_DECIMAL_COLS:
+        s1 = sum((_to_dec(v) for v in df1[col]), Decimal("0")) if col in df1.columns else Decimal("0")
+        s2 = sum((_to_dec(v) for v in df2[col]), Decimal("0")) if col in df2.columns else Decimal("0")
+        expect_dec[col] = s1 + s2
+    expect_int = {}
+    for col in INCOME_INT_COLS:
+        s1 = sum((_to_int(v) for v in df1[col]), 0) if col in df1.columns else 0
+        s2 = sum((_to_int(v) for v in df2[col]), 0) if col in df2.columns else 0
+        expect_int[col] = s1 + s2
+
+    grouped = {}
+    key_order = []
+    # 当同一主体在另一渠道税号为空时，关联到已知税号分组键
+    name_to_key = {}
+    for _, row in df_comb.iterrows():
+        raw_name, raw_tax = _tax_merge_key(row)
+        if raw_tax:
+            key = (raw_name, raw_tax)
+            name_to_key.setdefault(raw_name, key)
+        else:
+            key = name_to_key.get(raw_name, (raw_name, ''))
+        if key not in grouped:
+            base = {h: '' for h in headers}
+            for h in headers:
+                if h in row.index and pd.notna(row[h]):
+                    sval = str(row[h]).strip()
+                    if sval.lower() != 'nan':
+                        base[h] = sval
+            for col in INCOME_DECIMAL_COLS:
+                base[col] = Decimal("0")
+            for col in INCOME_INT_COLS:
+                base[col] = 0
+            grouped[key] = base
+            key_order.append(key)
+        else:
+            base = grouped[key]
+            # 补齐缺失的文本信息
+            for h in headers:
+                if h in INCOME_DECIMAL_COLS or h in INCOME_INT_COLS or h == '序号':
+                    continue
+                if not base.get(h) and h in row.index and pd.notna(row[h]):
+                    sval = str(row[h]).strip()
+                    if sval.lower() != 'nan':
+                        base[h] = sval
+        for col in INCOME_DECIMAL_COLS:
+            if col in row.index:
+                grouped[key][col] += _to_dec(row[col])
+        for col in INCOME_INT_COLS:
+            if col in row.index:
+                grouped[key][col] += _to_int(row[col])
+
+    rows_out = []
+    for idx, key in enumerate(key_order, 1):
+        rec = dict(grouped[key])
+        rec['序号'] = str(idx)
+        for col in INCOME_DECIMAL_COLS:
+            rec[col] = format_number_val(rec[col], '0')
+        for col in INCOME_INT_COLS:
+            rec[col] = str(int(rec[col]))
+        rows_out.append(rec)
+
+    df_merged = pd.DataFrame(rows_out).reindex(columns=headers)
+
+    # 总额守恒强校验
+    for col, expected in expect_dec.items():
+        actual = sum((_to_dec(v) for v in df_merged[col]), Decimal("0")) if col in df_merged.columns else Decimal("0")
+        if actual != expected:
+            msg = f"[ERROR] 跨渠道收入表合并金额守恒校验失败: 列={col}, 期望={expected}, 实际={actual}"
+            log(msg)
+            raise ValueError(f"跨渠道收入表合并金额守恒校验失败: {col}")
+    for col, expected in expect_int.items():
+        actual = sum((_to_int(v) for v in df_merged[col]), 0) if col in df_merged.columns else 0
+        if actual != expected:
+            msg = f"[ERROR] 跨渠道收入表合并笔数守恒校验失败: 列={col}, 期望={expected}, 实际={actual}"
+            log(msg)
+            raise ValueError(f"跨渠道收入表合并笔数守恒校验失败: {col}")
+    return df_merged
+
+
 def merge_tax_reports(tax_output_dir=TAX_OUTPUT_DIR, log=print):
     """跨渠道合并身份表与收入表，生成最终符合税局规范的 CSV"""
     log(">> 开始合并农行与连连报送数据（去重与表头校准）...")
-    
+
     def find_latest_file(pattern, fallback):
         matches = glob.glob(os.path.join(tax_output_dir, pattern))
         if matches:
@@ -424,30 +565,9 @@ def merge_tax_reports(tax_output_dir=TAX_OUTPUT_DIR, log=print):
         for enc in ['utf-8-sig', 'gbk', 'gb18030', 'utf-8']:
             try:
                 return pd.read_csv(filepath, encoding=enc, skiprows=3, dtype=str)
-            except:
+            except Exception:
                 continue
         return pd.DataFrame()
-
-    def merge_df(f1, f2, headers):
-        df1 = read_csv_data(f1)
-        df2 = read_csv_data(f2)
-        df_comb = pd.concat([df1, df2], ignore_index=True)
-        if df_comb.empty:
-            return pd.DataFrame(columns=headers)
-        
-        subset = []
-        if '名称（姓名）' in df_comb.columns:
-            subset.append('名称（姓名）')
-        elif '店铺（用户）名称*' in df_comb.columns:
-            subset.append('店铺（用户）名称*')
-        if not subset:
-            subset = df_comb.columns.tolist()
-
-        df_comb = df_comb.replace(r'^\s*$', np.nan, regex=True)
-        df_merged = df_comb.groupby(subset, as_index=False, dropna=False).first()
-        df_merged = df_merged.reindex(columns=headers)
-        df_merged['序号'] = [str(i) for i in range(1, len(df_merged) + 1)]
-        return df_merged
 
     # 1. 合并身份表
     id_f1 = find_latest_file("农行*《平台内的经营者和从业人员身份信息报送表》导入模板.csv", "农行-《平台内的经营者和从业人员身份信息报送表》导入模板.csv")
@@ -455,7 +575,7 @@ def merge_tax_reports(tax_output_dir=TAX_OUTPUT_DIR, log=print):
     log(f"合并身份表源1: {os.path.basename(id_f1)}")
     log(f"合并身份表源2: {os.path.basename(id_f2)}")
 
-    id_df = merge_df(id_f1, id_f2, ID_HEADERS)
+    id_df = merge_identity_df(read_csv_data(id_f1), read_csv_data(id_f2), ID_HEADERS, log=log)
     if not id_df.empty:
         id_df['信息状态标识*'] = '01'
         if '专业服务机构标识' in id_df.columns:
@@ -465,13 +585,13 @@ def merge_tax_reports(tax_output_dir=TAX_OUTPUT_DIR, log=print):
         out_id = os.path.join(tax_output_dir, "《平台内的经营者和从业人员身份信息报送表》导入模板.csv")
         save_standard_csv(ID_META, id_df, ID_HEADERS, out_id, encoding='gbk', log=log)
 
-    # 2. 合并收入表
+    # 2. 合并收入表（精确累加 + 守恒校验）
     inc_f1 = find_latest_file("农行*《平台内的经营者和从业人员收入信息报送表》导入模板.csv", "农行-《平台内的经营者和从业人员收入信息报送表》导入模板.csv")
     inc_f2 = find_latest_file("连连*《平台内的经营者和从业人员收入信息报送表》导入模板.csv", "连连-《平台内的经营者和从业人员收入信息报送表》导入模板.csv")
     log(f"合并收入表源1: {os.path.basename(inc_f1)}")
     log(f"合并收入表源2: {os.path.basename(inc_f2)}")
 
-    inc_df = merge_df(inc_f1, inc_f2, INC_HEADERS)
+    inc_df = merge_income_df(read_csv_data(inc_f1), read_csv_data(inc_f2), INC_HEADERS, log=log)
     if not inc_df.empty:
         unlicensed_cols = [c for c in INC_HEADERS if '未取得登记证照' in c]
         for idx, row in inc_df.iterrows():
@@ -481,24 +601,6 @@ def merge_tax_reports(tax_output_dir=TAX_OUTPUT_DIR, log=print):
                     inc_df.at[idx, c] = ''
                 for c in ['姓名', '证件类型', '证件号码', '国家或地区']:
                     inc_df.at[idx, c] = ''
-
-            # 金额数值格式化
-            c_inc = '已取得登记证照的平台内经营者收入信息-销售货物取得的收入：收入总额（元）'
-            c_ref = '已取得登记证照的平台内经营者收入信息-销售货物取得的收入：退款金额（元）'
-            inc_df.at[idx, c_inc] = format_number_val(row.get(c_inc), '0')
-            inc_df.at[idx, c_ref] = format_number_val(row.get(c_ref), '0')
-
-            for c in [
-                '已取得登记证照的平台内经营者收入信息-销售无形资产取得的收入：收入总额（元）',
-                '已取得登记证照的平台内经营者收入信息-销售无形资产取得的收入：退款金额（元）',
-                '已取得登记证照的平台内经营者收入信息-销售服务取得的收入：收入总额（元）',
-                '已取得登记证照的平台内经营者收入信息-销售服务取得的收入：退款金额（元）',
-                '从事其他网络交易活动取得的收入（净额）（元）*'
-            ]:
-                inc_df.at[idx, c] = format_number_val(row.get(c), '0')
-
-            inc_df.at[idx, '支付给平台的佣金、服务费合计金额（元）*'] = format_number_val(row.get('支付给平台的佣金、服务费合计金额（元）*'), '0')
-            inc_df.at[idx, '交易（订单）数量（笔）*'] = format_number_val(row.get('交易（订单）数量（笔）*'), '0')
 
         out_inc = os.path.join(tax_output_dir, "《平台内的经营者和从业人员收入信息报送表》导入模板.csv")
         save_standard_csv(INC_META, inc_df, INC_HEADERS, out_inc, encoding='gbk', log=log)
@@ -825,7 +927,7 @@ def export_finance_fixed_merchants(start_date, end_date, db_config=DB_CONFIG, ou
                 t.trade_status AS `订单状态`,
                 t.receipt AS `订单金额`,
                 IFNULL(t.refund_fee, 0) AS `退款金额`,
-                ROUND((t.receipt - IFNULL(t.refund_fee, 0)) * 0.99, 2) AS `退款后净额`,
+                (t.receipt - IFNULL(t.refund_fee, 0)) - ROUND((t.receipt - IFNULL(t.refund_fee, 0)) * 0.01, 2) AS `退款后净额`,
                 CASE WHEN t.trade_status IN (2, 3, 4, 5, 9, 14) THEN '是' ELSE '否' END AS `是否计入报表明细`,
                 wd.created_at AS `提款单时间`,
                 t.created_at  AS `订单时间`,

@@ -11,7 +11,13 @@ AUDIT_EXACT = {
     "/api/reports/download",
     "/api/dq/run",
     "/api/analytics/unpaid",
+    "/api/analytics/unpaid/page",
     "/api/analytics/unrenewed",
+    "/api/analytics/unrenewed/page",
+    "/api/download",
+    "/api/task/tax",
+    "/api/task/detail",
+    "/api/task/finance",
 }
 AUDIT_PREFIXES = ("/api/export/",)
 

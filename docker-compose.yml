@@ -10,7 +10,8 @@
 #   3) 默认只监听 127.0.0.1:8000，由宿主机 Nginx 反代域名；
 #      注意：web 必须用 server.py __main__ 启动（单进程），不要开多 worker/多副本
 #
-# 端口规划：
+# 与同服务器 xiaobukuaipao 的端口隔离：
+#   xiaobukuaipao：80/443（宿主机 Nginx）· 8787（backend）· 8090（PocketBase）
 #   本项目       ：8000（仅本机回环，可 .env 的 QRZD_HOST_PORT 调整）· 不占用 80/443
 #
 # 兼容 docker-compose v1（1.27+）与 docker compose v2，未写 version 字段。
@@ -33,17 +34,23 @@ services:
       # P7：web 进程不跑调度，由 qrzd-worker 独占（避免两进程重复刷新）
       QRZD_RUN_SCHEDULER: "0"
       # 数据库连接（阿里云 RDS MySQL · 服务器与 RDS 同 VPC 时用 -vpc-rw 内网地址）
-      QRZD_DB_HOST: "${QRZD_DB_HOST:-your-rds-vpc-endpoint.mysql.rds.aliyuncs.com}"
+      QRZD_DB_HOST: "${QRZD_DB_HOST:-rdszr1dg9486t8lwo9c9596-vpc-rw.mysql.rds.aliyuncs.com}"
       QRZD_DB_PORT: "${QRZD_DB_PORT:-3306}"
-      QRZD_DB_USER: "${QRZD_DB_USER:-your_db_user}"
+      QRZD_DB_USER: "${QRZD_DB_USER:-weixiao}"
       QRZD_DB_PASSWORD: "${QRZD_DB_PASSWORD:-}"
       QRZD_DB_NAME: "${QRZD_DB_NAME:-qrzd}"
       # 登录 token 签名密钥（生产必须覆盖为随机长串）
       QRZD_TOKEN_SECRET: "${QRZD_TOKEN_SECRET:-qrzd-ops-center-dev-secret-change-me}"
-      # 允许跨域来源（同源反代时设为实际域名，如 https://dashboard.example.com）
+      # 允许跨域来源（同源反代时设为实际域名，如 https://data.51weixiao.com）
       QRZD_CORS_ORIGINS: "${QRZD_CORS_ORIGINS:-*}"
       # 登录源：默认启用本地固定账号兜底（1）；设为 0 仅允许 qrzd_admin 内部账号登录
       QRZD_LOCAL_AUTH: "${QRZD_LOCAL_AUTH:-1}"
+      # qrzd_admin 账号密码 Shiro 盐（生产请通过 .env 显式注入）
+      QRZD_SHIRO_SALT: "${QRZD_SHIRO_SALT:-}"
+      # 税局报送平台元信息（生产可通过 .env 覆盖）
+      QRZD_PLATFORM_COMPANY: "${QRZD_PLATFORM_COMPANY:-杭州微校互联科技有限公司}"
+      QRZD_PLATFORM_TAX_ID: "${QRZD_PLATFORM_TAX_ID:-}"
+      QRZD_PLATFORM_NAME: "${QRZD_PLATFORM_NAME:-微校网渠道商服务管理系统}"
       # qrzd_admin 账号角色覆盖（默认全部映射为 admin；逗号分隔用户名）
       QRZD_OPS_USERS: "${QRZD_OPS_USERS:-}"
       QRZD_FINANCE_USERS: "${QRZD_FINANCE_USERS:-}"
@@ -76,14 +83,18 @@ services:
       PYTHONUNBUFFERED: "1"
       # worker 内嵌调度，读取与 web 相同的数据库/密钥配置
       QRZD_RUN_SCHEDULER: "1"
-      QRZD_DB_HOST: "${QRZD_DB_HOST:-your-rds-vpc-endpoint.mysql.rds.aliyuncs.com}"
+      QRZD_DB_HOST: "${QRZD_DB_HOST:-rdszr1dg9486t8lwo9c9596-vpc-rw.mysql.rds.aliyuncs.com}"
       QRZD_DB_PORT: "${QRZD_DB_PORT:-3306}"
-      QRZD_DB_USER: "${QRZD_DB_USER:-your_db_user}"
+      QRZD_DB_USER: "${QRZD_DB_USER:-weixiao}"
       QRZD_DB_PASSWORD: "${QRZD_DB_PASSWORD:-}"
       QRZD_DB_NAME: "${QRZD_DB_NAME:-qrzd}"
       QRZD_TOKEN_SECRET: "${QRZD_TOKEN_SECRET:-qrzd-ops-center-dev-secret-change-me}"
       QRZD_CORS_ORIGINS: "${QRZD_CORS_ORIGINS:-*}"
       QRZD_LOCAL_AUTH: "${QRZD_LOCAL_AUTH:-1}"
+      QRZD_SHIRO_SALT: "${QRZD_SHIRO_SALT:-}"
+      QRZD_PLATFORM_COMPANY: "${QRZD_PLATFORM_COMPANY:-杭州微校互联科技有限公司}"
+      QRZD_PLATFORM_TAX_ID: "${QRZD_PLATFORM_TAX_ID:-}"
+      QRZD_PLATFORM_NAME: "${QRZD_PLATFORM_NAME:-微校网渠道商服务管理系统}"
       QRZD_OPS_USERS: "${QRZD_OPS_USERS:-}"
       QRZD_FINANCE_USERS: "${QRZD_FINANCE_USERS:-}"
     volumes:

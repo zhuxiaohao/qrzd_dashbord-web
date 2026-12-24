@@ -48,7 +48,7 @@ CREATE TABLE IF NOT EXISTS `qrzd_stats_rfm_snapshot` (
 -- ----------------------------------------------------------------------------
 -- 1) MAU 全量回填（按月去重）
 -- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS `qrzd_tmp_user_month` (
+CREATE TEMPORARY TABLE `qrzd_tmp_user_month` (
   `period_month` VARCHAR(7) NOT NULL,
   `uid`          BIGINT     NOT NULL,
   PRIMARY KEY (`period_month`, `uid`)
@@ -70,14 +70,14 @@ SELECT period_month, COUNT(*), NOW()
 FROM qrzd_tmp_user_month
 GROUP BY period_month;
 
-DROP TABLE IF EXISTS qrzd_tmp_user_month;
+DROP TEMPORARY TABLE IF EXISTS qrzd_tmp_user_month;
 
 -- ----------------------------------------------------------------------------
 -- 2) 周留存物化全量回填
 --    week_users   = 本周去重活跃用户数
 --    retained_users = |本周活跃 ∩ 下周活跃|  (相邻两周交集)
 -- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS `qrzd_tmp_week_uid` (
+CREATE TEMPORARY TABLE `qrzd_tmp_week_uid` (
   `week_start` DATE   NOT NULL,
   `uid`        BIGINT NOT NULL,
   PRIMARY KEY (`week_start`, `uid`)
@@ -115,4 +115,4 @@ LEFT JOIN (
   GROUP BY a.week_start
 ) r ON r.week_start = w.week_start;
 
-DROP TABLE IF EXISTS qrzd_tmp_week_uid;
+DROP TEMPORARY TABLE IF EXISTS qrzd_tmp_week_uid;

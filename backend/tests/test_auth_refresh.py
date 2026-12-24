@@ -11,15 +11,15 @@ if BACKEND_DIR not in sys.path:
 
 import auth_service  # noqa: E402
 
-DEFAULT_HASH = auth_service.shiro_md5("test-pass-123")
+DEFAULT_HASH = auth_service.shiro_md5("123456")
 
 
 def make_record(**kw):
     rec = {
         "id": 29,
-        "username": "test_admin",
+        "username": "xyf",
         "password": DEFAULT_HASH,
-        "realname": "测试用户",
+        "realname": "薛宇峰",
         "remark_name": "11111",
         "admin_type": auth_service.ADMIN_TYPE_WEIXIAO,
         "admin_account_status": auth_service.ADMIN_STATUS_VALID,
@@ -44,7 +44,7 @@ class TestAuthRefreshApi(unittest.TestCase):
 
     def _login(self):
         with patch.object(auth_service, "_fetch_admin_record", return_value=make_record()):
-            resp = self.client.post("/api/auth/login", json={"username": "test_admin", "password": "test-pass-123"})
+            resp = self.client.post("/api/auth/login", json={"username": "xyf", "password": "123456"})
         self.assertEqual(resp.status_code, 200)
         return resp.json()["token"]
 
@@ -62,7 +62,7 @@ class TestAuthRefreshApi(unittest.TestCase):
         self.assertTrue(body["token"])
         self.assertNotEqual(body["token"], token)
         self.assertEqual(body["expires_in"], auth_service.TOKEN_TTL_SECONDS)
-        self.assertEqual(body["user"]["username"], "test_admin")
+        self.assertEqual(body["user"]["username"], "xyf")
         # 新 token 可访问受保护接口
         with patch.object(auth_service, "_fetch_admin_record", return_value=make_record()):
             me = self.client.get("/api/auth/me", headers={"Authorization": f"Bearer {body['token']}"})

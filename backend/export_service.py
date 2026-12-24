@@ -144,11 +144,13 @@ def _build_user(days, start=None, end=None):
     _style_sheet(ws2, ["日期", "新增用户数"],
                  [[r["date"], r["new_users"]] for r in d["new_user_trend"]])
 
-    ws3 = wb.create_sheet("周留存")
+    ws3 = wb.create_sheet("学期跨期留存")
     _style_sheet(
         ws3,
-        ["周开始", "周下单用户数", "次周留存用户数", "留存率(%)"],
-        [[r["week_start"], r["week_users"], r["retained_users"], r["retention_rate"]] for r in d["retention"]],
+        ["学期", "对比上学期", "上学期用户数", "本学期下单用户数", "上学期老客留存数", "跨学期留存率(%)", "状态"],
+        [[r["semester"], r["prev_semester"], r["prev_users"], r["cur_users"],
+          r["retained_users"], r["retention_rate"], "进行中" if r.get("ongoing") else "已结束"]
+         for r in d.get("semester_retention") or []],
     )
     return _save(wb), f"用户分析_{_today_str()}.xlsx"
 
@@ -395,6 +397,42 @@ def _build_silent_merchants(days, start=None, end=None):
 
 
 _BUILDERS["silent_merchants"] = _build_silent_merchants
+
+
+def _build_own_magazines(days=90, start=None, end=None):
+    """P2-01：自研杂志导出（系列汇总 / 每日趋势 / 商品明细 3 张 Sheet）。"""
+    d = stats_service.get_own_magazines_analytics(days, start=start, end=end)
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "系列汇总"
+    _style_sheet(
+        ws,
+        ["自研杂志系列", "销量(册)", "明细行数", "销售额(元)", "销量占比(%)", "销售额占比(%)", "商品名数"],
+        [[r["label"], r["quantity"], r["orders"], r["gmv"],
+          r["order_share"], r["gmv_share"], len(r.get("names") or [])]
+         for r in d.get("items") or []],
+    )
+
+    ws2 = wb.create_sheet("每日趋势")
+    _style_sheet(
+        ws2,
+        ["日期", "销量(册)", "明细行数", "销售额(元)"],
+        [[r["date"], r["quantity"], r.get("orders", 0), r.get("gmv", 0)]
+         for r in d.get("trend") or []],
+    )
+
+    ws3 = wb.create_sheet("商品明细")
+    label_map = {it["key"]: it["label"] for it in (d.get("items") or [])}
+    _style_sheet(
+        ws3,
+        ["系列", "订单明细商品名称", "销量(册)", "明细行数", "销售额(元)"],
+        [[label_map.get(r["group"], r["group"]), r["name"], r["quantity"], r["orders"], r["gmv"]]
+         for r in d.get("breakdown") or []],
+    )
+    return _save(wb), f"自研杂志销量分析_{_today_str()}.xlsx"
+
+
+_BUILDERS["own_magazines"] = _build_own_magazines
 
 
 def _build_annual(days=90, start=None, end=None):

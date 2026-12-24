@@ -50,6 +50,8 @@ GROUP BY e.expire_month, e.school_id, e.grade_name;
 SET @day_start = DATE_SUB(CURDATE(), INTERVAL 1 DAY);
 SET @day_end   = CURDATE();
 
+DELETE FROM qrzd_stats_pay_funnel WHERE stat_date = @day_start;
+
 INSERT INTO qrzd_stats_pay_funnel
   (stat_date, channel, orders_total, orders_paid, orders_unpaid, gmv_paid, avg_pay_minutes, updated_at)
 SELECT
@@ -67,14 +69,7 @@ WHERE status = 0
   AND created_at >= @day_start
   AND created_at <  @day_end
   AND payment_channel IS NOT NULL
-GROUP BY payment_channel
-ON DUPLICATE KEY UPDATE
-  orders_total    = VALUES(orders_total),
-  orders_paid     = VALUES(orders_paid),
-  orders_unpaid   = VALUES(orders_unpaid),
-  gmv_paid        = VALUES(gmv_paid),
-  avg_pay_minutes = VALUES(avg_pay_minutes),
-  updated_at      = VALUES(updated_at);
+GROUP BY payment_channel;
 
 INSERT INTO qrzd_stats_pay_funnel
   (stat_date, channel, orders_total, orders_paid, orders_unpaid, gmv_paid, avg_pay_minutes, updated_at)
@@ -91,14 +86,9 @@ SELECT
 FROM qrzd_trade
 WHERE status = 0
   AND created_at >= @day_start
-  AND created_at <  @day_end
-ON DUPLICATE KEY UPDATE
-  orders_total    = VALUES(orders_total),
-  orders_paid     = VALUES(orders_paid),
-  orders_unpaid   = VALUES(orders_unpaid),
-  gmv_paid        = VALUES(gmv_paid),
-  avg_pay_minutes = VALUES(avg_pay_minutes),
-  updated_at      = VALUES(updated_at);
+  AND created_at <  @day_end;
+
+DELETE FROM qrzd_stats_school_daily WHERE stat_date = @day_start;
 
 INSERT INTO qrzd_stats_school_daily
   (stat_date, school_id, orders, users, gmv, refund_orders, refund_amount, updated_at)
@@ -117,11 +107,4 @@ WHERE status = 0
   AND created_at >= @day_start
   AND created_at <  @day_end
   AND school_id > 0
-GROUP BY school_id
-ON DUPLICATE KEY UPDATE
-  orders        = VALUES(orders),
-  users         = VALUES(users),
-  gmv           = VALUES(gmv),
-  refund_orders = VALUES(refund_orders),
-  refund_amount = VALUES(refund_amount),
-  updated_at    = VALUES(updated_at);
+GROUP BY school_id;

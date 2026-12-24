@@ -37,6 +37,7 @@ JOB_STATE_TABLE = "qrzd_stats_job_state"
 
 _scheduler = None
 _lock = threading.Lock()
+_run_lock = threading.Lock()
 _status = {
     "started": False,
     "started_at": None,
@@ -114,7 +115,32 @@ def _record(name):
     def wrapper(fn):
         def inner():
             t0 = time.time()
+            # P1-05：进程内互斥锁 + MySQL GET_LOCK 防止 daily/today/repair 并发撞车
+            if not _run_lock.acquire(blocking=False):
+                print(f"[INFO] scheduler: 跳过 {name}（已有刷新任务正在运行）", flush=True)
+                return
+            lock_conn = None
+            got_db_lock = False
             try:
+                if name in ("last_daily", "last_today", "last_repair"):
+                    try:
+                        lock_conn = core_service.get_db_connection(core_service.DB_CONFIG, pooled=False)
+                        with lock_conn.cursor() as cur:
+                            cur.execute("SELECT GET_LOCK('qrzd_stats_refresh', 0) AS lk")
+                            row = cur.fetchone()
+                            got_db_lock = bool(row and row.get("lk") == 1)
+                        if not got_db_lock:
+                            print(f"[INFO] scheduler: 跳过 {name}（其他实例持有 qrzd_stats_refresh 锁）", flush=True)
+                            return
+                    except Exception:
+                        # 无法获取锁连接时降级放行（避免测试或瞬时抖动阻塞）
+                        got_db_lock = False
+                        if lock_conn is not None:
+                            try:
+                                lock_conn.close()
+                            except Exception:
+                                pass
+                            lock_conn = None
                 n = fn()
                 _status[name] = {
                     "ok": True,
@@ -132,7 +158,20 @@ def _record(name):
                 }
                 traceback.print_exc()
             finally:
-                _persist_state(name, _status[name])
+                if lock_conn is not None:
+                    try:
+                        if got_db_lock:
+                            with lock_conn.cursor() as cur:
+                                cur.execute("SELECT RELEASE_LOCK('qrzd_stats_refresh')")
+                    except Exception:
+                        pass
+                    try:
+                        lock_conn.close()
+                    except Exception:
+                        pass
+                _run_lock.release()
+                if name in _status and _status[name] is not None:
+                    _persist_state(name, _status[name])
                 stats_service.clear_cache()
         return inner
     return wrapper
@@ -159,6 +198,16 @@ def run_daily_refresh():
     # 商品销量日宽表（订单明细口径）：重算近 3 天
     try:
         n += _run_sql_file("22_refresh_item_sales_daily.sql")
+    except Exception:
+        traceback.print_exc()
+    # 学期跨期留存预聚合（毫秒级读路径，兼容 RDS GTID）
+    try:
+        stats_service.write_semester_retention_snapshot(8)
+    except Exception:
+        traceback.print_exc()
+    # 常用周期（30/90/365 天）用户指标快照（确保用户分析页秒开）
+    try:
+        stats_service.write_user_period_snapshots()
     except Exception:
         traceback.print_exc()
     # RFM 每日快照（P4）：365 天窗口（表未建时跳过）
@@ -215,7 +264,7 @@ def run_monthly_report():
 
 JOB_DEFS = (
     ("daily_refresh", run_daily_refresh, {"hour": 2, "minute": 0}),
-    ("today_refresh", run_today_refresh, {"minute": "*/30"}),
+    ("today_refresh", run_today_refresh, {"minute": "5,35"}),
     ("recent_repair", run_recent_repair, {"minute": "10,40"}),
     ("weekly_report", run_weekly_report, {"day_of_week": "mon", "hour": 8, "minute": 0}),
     ("monthly_report", run_monthly_report, {"day": "1", "hour": 8, "minute": 0}),

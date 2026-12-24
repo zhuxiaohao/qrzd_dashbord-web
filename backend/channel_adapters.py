@@ -16,12 +16,28 @@
 import json
 import os
 from datetime import datetime
+from decimal import Decimal
 
 import pandas as pd
 
 import core_service as core
 
 STATUS_OK_SQL = "status = 0 AND trade_status IN (2, 3, 4, 5, 9, 14)"
+
+
+def _safe_json_loads(raw, label="", log=print):
+    """安全解析 JSON 字段，防止单条脏数据中断全渠道报税。"""
+    if not raw:
+        return {}
+    if isinstance(raw, dict):
+        return raw
+    try:
+        val = json.loads(raw)
+        return val if isinstance(val, dict) else {}
+    except Exception as ex:
+        if log:
+            log(f"[WARN] JSON 解析失败({label}): {ex}")
+        return {}
 
 
 # ==============================================================================
@@ -126,7 +142,7 @@ def build_income_row(idx, name, merchant_id, tax_id, inc, ref, comm, cnt):
         "证件类型": "",
         "证件号码": "",
         "国家或地区": "",
-        "收入来源的互联网平台名称*": "微校网渠道商服务管理系统",
+        "收入来源的互联网平台名称*": core.PLATFORM_NAME,
         "收入来源的店铺（用户）名称*": name,
         "收入来源的店铺（用户）唯一标识码*": merchant_id,
         "已取得登记证照的平台内经营者收入信息-销售货物取得的收入：收入总额（元）": core.format_number_val(inc),
@@ -194,6 +210,8 @@ class ChannelAdapter:
             rows = [m for m in rows
                     if m["merchant_id"] in tokens or any(t in m["merchant_name"] for t in tokens)]
             log(f"按过滤条件筛选后商户数: {len(rows)} 个")
+            if not rows:
+                log(f"[WARN] 过滤条件「{merchant_filter}」在{self.label}渠道未匹配到任何商户")
         else:
             log(f"将处理全部{self.label}{self.filter_merchant_word}: {len(rows)} 个")
         return rows
@@ -361,10 +379,10 @@ class LlpayAdapter(ChannelAdapter):
         for r in rows:
             mid = str(r.get("merchant_no", "") or "").strip()
             name = str(r.get("merchant_name", "") or "").strip()
-            basic = json.loads(r["basic_info"]) if r.get("basic_info") else {}
-            legal = json.loads(r["legalrept_info"]) if r.get("legalrept_info") else {}
-            contact = json.loads(r["contacts_info"]) if r.get("contacts_info") else {}
-            acct = json.loads(r["linked_acct_info"]) if r.get("linked_acct_info") else {}
+            basic = _safe_json_loads(r.get("basic_info"), f"{mid}.basic_info", log=log)
+            legal = _safe_json_loads(r.get("legalrept_info"), f"{mid}.legalrept_info", log=log)
+            contact = _safe_json_loads(r.get("contacts_info"), f"{mid}.contacts_info", log=log)
+            acct = _safe_json_loads(r.get("linked_acct_info"), f"{mid}.linked_acct_info", log=log)
             tax_id = basic.get("uni_soc_cre_code") or basic.get("company_cert_no") or ""
             addr = basic.get("business_address") or basic.get("registered_address") or ""
             out.append({
@@ -477,14 +495,14 @@ def generate_income(adapter, start_date, end_date, db_config, output_dir=None, l
             if adapter.key == "abc":
                 tax_id = m["tax_id"]
             else:
-                basic = json.loads(m["basic_info"]) if m.get("basic_info") else {}
+                basic = _safe_json_loads(m.get("basic_info"), f"{m_no}.basic_info", log=log)
                 tax_id = basic.get("uni_soc_cre_code") or basic.get("company_cert_no") or ""
             t_data = summary.get(m_no, {})
             data_rows.append(build_income_row(
                 idx, m_name, m_no, str(tax_id).strip(),
-                float(t_data.get("total_income") or 0.0),
-                float(t_data.get("total_refund") or 0.0),
-                float(t_data.get("total_commission") or 0.0),
+                Decimal(str(t_data.get("total_income") or 0)),
+                Decimal(str(t_data.get("total_refund") or 0)),
+                Decimal(str(t_data.get("total_commission") or 0)),
                 int(t_data.get("order_count") or 0),
             ))
 

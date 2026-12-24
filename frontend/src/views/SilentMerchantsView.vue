@@ -75,7 +75,7 @@ onMounted(load)
         <Icon name="alert" />沉默商户监控
         <button class="btn-outline" style="margin-left:auto" @click="exportExcel">导出 Excel</button>
       </div>
-      <p class="desc">商户长期无订单可能被渠道暂停交易。按最后有订单日期分级：提醒 30-59 天、重点关注 60-89 天、高风险 ≥90 天。</p>
+      <p class="desc">商户长期无订单可能被渠道暂停交易。按最后有订单日期分级：提醒 30-59 天、重点关注 60-89 天、高风险 ≥90 天。<br/>提示：杂志按学期征订，寒暑假及非征订季（1–2 月、7–8 月）订单自然回落，建议优先关注「高风险 ≥90 天」或「跨学期 ≥180 天」无订单商户。</p>
       <div class="filters">
         <input v-model="q" class="ipt" placeholder="搜索商户名称 / 商户号" @keyup.enter="onFilter" />
         <select v-model="channel" class="ipt" @change="onFilter">
@@ -88,6 +88,7 @@ onMounted(load)
           <option :value="30">≥30天无订单</option>
           <option :value="60">≥60天无订单</option>
           <option :value="90">≥90天无订单</option>
+          <option :value="180">≥180天（跨学期）无订单</option>
         </select>
         <button class="btn-primary" @click="onFilter">筛选</button>
       </div>

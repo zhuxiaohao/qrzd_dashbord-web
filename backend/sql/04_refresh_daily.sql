@@ -12,8 +12,10 @@ SET @day_start = DATE_SUB(CURDATE(), INTERVAL 1 DAY);
 SET @day_end   = CURDATE();
 
 -- ----------------------------------------------------------------------------
--- 1) 日宽表（渠道 1/2）
+-- 1) 日宽表（渠道 1/2 + 全渠道汇总 channel = 0）：先 DELETE 再 INSERT 消除退款幽灵行
 -- ----------------------------------------------------------------------------
+DELETE FROM qrzd_stats_daily WHERE stat_date = @stat_date;
+
 INSERT INTO qrzd_stats_daily
   (stat_date, channel, orders, active_users, gmv, refund_orders, refund_amount, updated_at)
 SELECT
@@ -31,14 +33,7 @@ WHERE status = 0
   AND created_at >= @day_start
   AND created_at <  @day_end
   AND payment_channel IS NOT NULL
-GROUP BY payment_channel
-ON DUPLICATE KEY UPDATE
-  orders        = VALUES(orders),
-  active_users  = VALUES(active_users),
-  gmv           = VALUES(gmv),
-  refund_orders = VALUES(refund_orders),
-  refund_amount = VALUES(refund_amount),
-  updated_at    = VALUES(updated_at);
+GROUP BY payment_channel;
 
 -- ----------------------------------------------------------------------------
 -- 2) 日宽表（全渠道汇总 channel = 0）
@@ -58,18 +53,13 @@ FROM qrzd_trade
 WHERE status = 0
   AND trade_status IN (2, 3, 4, 5, 9, 14)
   AND created_at >= @day_start
-  AND created_at <  @day_end
-ON DUPLICATE KEY UPDATE
-  orders        = VALUES(orders),
-  active_users  = VALUES(active_users),
-  gmv           = VALUES(gmv),
-  refund_orders = VALUES(refund_orders),
-  refund_amount = VALUES(refund_amount),
-  updated_at    = VALUES(updated_at);
+  AND created_at <  @day_end;
 
 -- ----------------------------------------------------------------------------
 -- 3) 商户日宽表
 -- ----------------------------------------------------------------------------
+DELETE FROM qrzd_stats_merchant_daily WHERE stat_date = @stat_date;
+
 INSERT INTO qrzd_stats_merchant_daily
   (stat_date, merchant_no, merchant_name, orders, gmv, updated_at)
 SELECT
@@ -94,16 +84,13 @@ WHERE t.status = 0
   AND t.created_at <  @day_end
   AND t.merchant_no IS NOT NULL
   AND t.merchant_no <> ''
-GROUP BY t.merchant_no, COALESCE(m.sub_mer_name, ll.merchant_name, t.merchant_no)
-ON DUPLICATE KEY UPDATE
-  merchant_name = VALUES(merchant_name),
-  orders        = VALUES(orders),
-  gmv           = VALUES(gmv),
-  updated_at    = VALUES(updated_at);
+GROUP BY t.merchant_no, COALESCE(m.sub_mer_name, ll.merchant_name, t.merchant_no);
 
 -- ----------------------------------------------------------------------------
 -- 4) 套餐日宽表
 -- ----------------------------------------------------------------------------
+DELETE FROM qrzd_stats_pack_daily WHERE stat_date = @stat_date;
+
 INSERT INTO qrzd_stats_pack_daily
   (stat_date, item_pack_id, title, orders, gmv, updated_at)
 SELECT
@@ -121,16 +108,13 @@ WHERE t.status = 0
   AND t.created_at <  @day_end
   AND t.item_pack_id IS NOT NULL
   AND t.item_pack_id > 0
-GROUP BY t.item_pack_id, p.title
-ON DUPLICATE KEY UPDATE
-  title      = VALUES(title),
-  orders     = VALUES(orders),
-  gmv        = VALUES(gmv),
-  updated_at = VALUES(updated_at);
+GROUP BY t.item_pack_id, p.title;
 
 -- ----------------------------------------------------------------------------
 -- 5) 区域日宽表
 -- ----------------------------------------------------------------------------
+DELETE FROM qrzd_stats_region_daily WHERE stat_date = @stat_date;
+
 INSERT INTO qrzd_stats_region_daily
   (stat_date, province_id, city_id, province_name, city_name, orders, gmv, updated_at)
 SELECT
@@ -150,17 +134,13 @@ WHERE t.status = 0
   AND t.created_at >= @day_start
   AND t.created_at <  @day_end
   AND t.province_id IS NOT NULL
-GROUP BY IFNULL(t.province_id, 0), IFNULL(t.city_id, 0), p.name, c.name
-ON DUPLICATE KEY UPDATE
-  province_name = VALUES(province_name),
-  city_name     = VALUES(city_name),
-  orders        = VALUES(orders),
-  gmv           = VALUES(gmv),
-  updated_at    = VALUES(updated_at);
+GROUP BY IFNULL(t.province_id, 0), IFNULL(t.city_id, 0), p.name, c.name;
 
 -- ----------------------------------------------------------------------------
 -- 6) 小时宽表（当天 24 小时）
 -- ----------------------------------------------------------------------------
+DELETE FROM qrzd_stats_hourly WHERE stat_hour >= @day_start AND stat_hour < @day_end;
+
 INSERT INTO qrzd_stats_hourly
   (stat_hour, orders, users, updated_at)
 SELECT
@@ -173,11 +153,7 @@ WHERE status = 0
   AND trade_status IN (2, 3, 4, 5, 9, 14)
   AND created_at >= @day_start
   AND created_at <  @day_end
-GROUP BY DATE_FORMAT(created_at, '%Y-%m-%d %H:00:00')
-ON DUPLICATE KEY UPDATE
-  orders     = VALUES(orders),
-  users      = VALUES(users),
-  updated_at = VALUES(updated_at);
+GROUP BY DATE_FORMAT(created_at, '%Y-%m-%d %H:00:00');
 
 -- ----------------------------------------------------------------------------
 -- 7) 用户首单（当天产生首单的新用户）

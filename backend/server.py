@@ -8,21 +8,23 @@
   3. 提供快捷周期计算、商户列表加载、输出目录浏览与文件下载。
 
 启动：
-  python web_api/server.py            # 默认 127.0.0.1:8000
-  python web_api/server.py --port 8100
+  python server.py            # 默认 127.0.0.1:8000
+  python server.py --port 8100
 """
+from collections import deque
 import os
 import sys
 import re
 import calendar
+import ipaddress
 import mimetypes
 import threading
 import argparse
-import subprocess
 import traceback
 import zipfile
 from datetime import datetime
 from typing import Optional
+from urllib.parse import quote
 
 # 修正 Windows 下 mimetypes 对 .js/.css 映射缺失的问题，
 # 否则 StaticFiles 返回 text/plain，浏览器会拒绝执行 ES module
@@ -54,23 +56,34 @@ from pydantic import BaseModel  # noqa: E402
 from dateutil.relativedelta import relativedelta  # noqa: E402
 
 # ==============================================================================
-# 应用初始化
+# 应用初始化（P1-01：CORSMiddleware 在所有 @app.middleware 之后注册，成为最外层）
 # ==============================================================================
 app = FastAPI(title="征订运营数据中心-数据看板 API", version="1.0.0")
 
-# CORS 可配置：默认 *（内网/开发）；生产用环境变量 QRZD_CORS_ORIGINS 指定域名（逗号分隔）
-_CORS_ORIGINS = [o.strip() for o in os.environ.get("QRZD_CORS_ORIGINS", "*").split(",") if o.strip()]
-_ALLOW_WILDCARD = "*" in _CORS_ORIGINS
-if _ALLOW_WILDCARD:
-    print("[WARN] server: CORS 允许 *，已禁用 allow_credentials；生产环境请配置 QRZD_CORS_ORIGINS。")
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=_CORS_ORIGINS or ["*"],
-    allow_credentials=not _ALLOW_WILDCARD,
-    allow_methods=["*"],
-    allow_headers=["*"],
-    expose_headers=["X-New-Token"],
-)
+
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    """P2-04：统一兜底未捕获异常，服务端打印完整堆栈，对外返回脱敏提示。"""
+    traceback.print_exc()
+    return JSONResponse(status_code=500, content={"detail": "服务内部错误，请稍后重试或联系管理员"})
+
+
+def _client_ip(request: Request) -> str:
+    """P1-03：仅当直连来源为回环或私网反代时信任 X-Real-IP / X-Forwarded-For 第一跳。"""
+    direct = request.client.host if request.client else ""
+    try:
+        ip_obj = ipaddress.ip_address(direct)
+        trusted = ip_obj.is_loopback or ip_obj.is_private
+    except ValueError:
+        trusted = False
+    if trusted:
+        real_ip = (request.headers.get("x-real-ip") or "").strip()
+        if real_ip:
+            return real_ip[:64]
+        xff = (request.headers.get("x-forwarded-for") or "").strip()
+        if xff:
+            return xff.split(",")[0].strip()[:64]
+    return direct[:64]
 
 
 @app.middleware("http")
@@ -138,11 +151,26 @@ async def audit_guard(request, call_next):
                 path=path,
                 query=str(request.url.query or "")[:500],
                 status_code=response.status_code,
-                ip=(request.client.host if request.client else ""),
+                ip=_client_ip(request),
             )
     except Exception:
         pass
     return response
+
+
+# CORS 可配置：最后注册 => Starlette LIFO 最外层，确保 401/403 响应同样携带 CORS 头
+_CORS_ORIGINS = [o.strip() for o in os.environ.get("QRZD_CORS_ORIGINS", "*").split(",") if o.strip()]
+_ALLOW_WILDCARD = "*" in _CORS_ORIGINS
+if _ALLOW_WILDCARD:
+    print("[WARN] server: CORS 允许 *，已禁用 allow_credentials；生产环境请配置 QRZD_CORS_ORIGINS。")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_CORS_ORIGINS or ["*"],
+    allow_credentials=not _ALLOW_WILDCARD,
+    allow_methods=["*"],
+    allow_headers=["*"],
+    expose_headers=["X-New-Token"],
+)
 
 
 # 输出目录（与 core_service 探测结果一致）
@@ -283,8 +311,21 @@ class TaskState:
             self.progress = 0.0
             self.indeterminate = False
             self.success = None
-            self.logs = []
+            self.logs = deque(maxlen=2000)
             self._log_seq = 0
+
+    def try_start(self, status_text: str, indeterminate: bool = True) -> bool:
+        """原子检查并置位 running，消除 TOCTOU 并发竞态（P1-04）。"""
+        with self._lock:
+            if self.running:
+                return False
+            self.running = True
+            self.status_text = status_text
+            self.progress = 0.0
+            self.indeterminate = indeterminate
+            self.success = None
+            self._log_seq += 1
+            return True
 
     def start(self, status_text: str, indeterminate: bool = True):
         with self._lock:
@@ -334,7 +375,7 @@ class TaskState:
 
     def clear_logs(self):
         with self._lock:
-            self.logs = []
+            self.logs = deque(maxlen=2000)
 
 
 TASK = TaskState()
@@ -537,8 +578,12 @@ class LoginRequest(BaseModel):
 
 
 @app.post("/api/auth/login")
-def api_login(req: LoginRequest):
+def api_login(req: LoginRequest, request: Request):
+    ip = _client_ip(request)
+    if not auth_service.check_login_rate_limit(ip, req.username):
+        raise HTTPException(status_code=429, detail="登录失败次数过多，请 5 分钟后再试")
     user, reason = auth_service.authenticate_detail(req.username, req.password)
+    auth_service.record_login_result(ip, req.username, bool(user))
     if not user:
         if reason == auth_service.AUTH_DISABLED:
             raise HTTPException(status_code=403, detail="账号已被禁用，请先在征订系统中启用")
@@ -548,7 +593,7 @@ def api_login(req: LoginRequest):
             raise HTTPException(status_code=503, detail="认证服务暂时不可用，请稍后重试")
         raise HTTPException(status_code=401, detail="账号或密码错误")
     token = auth_service.create_token(user)
-    return {"ok": True, "token": token, "user": user}
+    return {"ok": True, "token": token, "user": auth_service.sanitize_public_user(user)}
 
 
 @app.get("/api/auth/me")
@@ -556,7 +601,7 @@ def api_me(request: Request):
     user = getattr(request.state, "user", None)
     if not user:
         raise HTTPException(status_code=401, detail="未登录")
-    return {"ok": True, "user": user}
+    return {"ok": True, "user": auth_service.sanitize_public_user(user)}
 
 
 @app.post("/api/auth/logout")
@@ -567,9 +612,8 @@ def api_logout():
 
 @app.post("/api/auth/refresh")
 def api_refresh(request: Request):
-    """token 续签：携带当前 token（允许已过期但在宽限期内的旧 token），返回新 token 与用户信息。
+    """token 续签：仅支持 Authorization: Bearer <token> 请求头（允许已过期但在宽限期内的旧 token）。
 
-    token 可由 Authorization: Bearer 头或请求体 token 字段传入。
     返回 401 表示 token 无效 / 超出宽限期 / 账号已失效，需要重新登录。
     """
     token = ""
@@ -587,7 +631,7 @@ def api_refresh(request: Request):
         "token": new_token,
         "expires_in": auth_service.TOKEN_TTL_SECONDS,
         "exp": auth_service.token_exp(new_token),
-        "user": user,
+        "user": auth_service.sanitize_public_user(user),
     }
 
 
@@ -595,8 +639,24 @@ def api_refresh(request: Request):
 # 基础接口
 # ==============================================================================
 @app.get("/api/health")
-def health():
-    return {"ok": True, "time": datetime.now().isoformat()}
+def health(deep: int = Query(0)):
+    res = {"ok": True, "time": datetime.now().isoformat()}
+    if deep:
+        try:
+            conn = core_service.get_db_connection(core_service.DB_CONFIG)
+            try:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT 1 AS ok")
+                    cur.fetchone()
+            finally:
+                conn.close()
+            res["db"] = True
+        except Exception as ex:
+            res["ok"] = False
+            res["db"] = False
+            res["db_error"] = type(ex).__name__
+            return JSONResponse(status_code=503, content=res)
+    return res
 
 
 @app.get("/api/periods")
@@ -611,6 +671,7 @@ def api_config():
         "tax_output_dir": TAX_OUTPUT_DIR,
         "detail_output_dir": DETAIL_OUTPUT_DIR,
         "merged_subdir": MERGED_SUBDIR,
+        "can_open_dir": sys.platform == "win32",
     }
 
 
@@ -1100,10 +1161,9 @@ def api_clear_logs():
 
 
 def _start_task(status_text, target_fn, indeterminate=True):
-    """统一任务启动器：保证同一时刻只有一个任务运行。"""
-    if TASK.running:
+    """统一任务启动器：原子加锁保证同一时刻只有一个任务运行（P1-04）。"""
+    if not TASK.try_start(status_text, indeterminate=indeterminate):
         return False
-    TASK.start(status_text, indeterminate=indeterminate)
 
     def runner():
         try:
@@ -1164,6 +1224,33 @@ def api_task_tax(req: TaskRequest):
     return {"ok": True, "task": "tax", "mode": mode}
 
 
+def _resolve_detail_filters(target_info: Optional[dict], is_all: bool) -> tuple:
+    """P0-02：返回 (run_abc, abc_filter, run_ll, ll_filter)，修复单渠道商户筛选恒为空串缺陷。"""
+    if is_all:
+        return True, "", True, ""
+    if not target_info:
+        raise ValueError("未找到目标商户映射信息")
+    ch = str(target_info.get("channel") or "").strip().lower()
+    if ch == "abc":
+        mid = str(target_info.get("id") or "").strip()
+        if not mid:
+            raise ValueError("农行商户号为空")
+        return True, mid, False, ""
+    if ch == "llpay":
+        mid = str(target_info.get("id") or "").strip()
+        if not mid:
+            raise ValueError("连连商户号为空")
+        return False, "", True, mid
+    if ch == "both":
+        ids = target_info.get("ids") or {}
+        abc_mid = str(ids.get("abc") or "").strip()
+        ll_mid = str(ids.get("llpay") or "").strip()
+        if not abc_mid and not ll_mid:
+            raise ValueError("双渠道商户缺少有效商户号")
+        return bool(abc_mid), abc_mid, bool(ll_mid), ll_mid
+    raise ValueError(f"不支持的商户渠道类型: {ch}")
+
+
 # ---- 模块二：商户明细导出 ---------------------------------------------------
 @app.post("/api/task/detail")
 def api_task_detail(req: TaskRequest):
@@ -1185,31 +1272,20 @@ def api_task_detail(req: TaskRequest):
             if target_info is None and not is_all:
                 _task_log(f"[WARN] 未找到商户「{selected}」，请刷新商户列表后重试", "WARN")
                 raise ValueError(f"未知商户: {selected}")
-            ids = (target_info or {}).get("ids") or {}
-            target_channel = (target_info or {}).get("channel")
-            filter_target = ids.get("abc", "") if target_channel == "abc" else (
-                ids.get("llpay", "") if target_channel == "llpay" else (target_info or {}).get("id", "")
-            )
-            # 「农行+连连」合并项：两渠道各取自己的商户号分别导出
-            abc_filter = ids.get("abc") if target_channel == "both" else (
-                filter_target if target_channel == "abc" else ""
-            )
-            ll_filter = ids.get("llpay") if target_channel == "both" else (
-                filter_target if target_channel == "llpay" else ""
-            )
+            run_abc, abc_filter, run_ll, ll_filter = _resolve_detail_filters(target_info, is_all)
 
             split_month = bool(req.split_by_month)
-            if is_all or target_channel in ("abc", "both"):
+            if run_abc:
                 files = core_service.export_abc_order_details(
                     req.start_date, req.end_date, split_by_month=split_month,
-                    merchant_filter=abc_filter or "", log=_task_log, progress_callback=_task_progress,
+                    merchant_filter=abc_filter, log=_task_log, progress_callback=_task_progress,
                 )
                 exported_files.extend(files or [])
 
-            if is_all or target_channel in ("llpay", "both"):
+            if run_ll:
                 files = core_service.export_llpay_withdraw_details(
                     req.start_date, req.end_date, split_by_month=split_month,
-                    merchant_filter=ll_filter or "", log=_task_log, progress_callback=_task_progress,
+                    merchant_filter=ll_filter, log=_task_log, progress_callback=_task_progress,
                 )
                 exported_files.extend(files or [])
 
@@ -1243,16 +1319,14 @@ def api_task_finance(req: TaskRequest):
         ok = False
         before = _snapshot_output_files(DETAIL_OUTPUT_DIR)
         try:
-            selected = req.finance_selection or ""
+            selected = (req.finance_selection or "").strip()
             selected_name = None
-            if "贝乐" in selected:
-                selected_name = "杭州贝乐文化传播有限公司"
-            elif "经纬" in selected:
-                selected_name = "杭州经纬图书有限公司"
-            elif "微笑" in selected:
-                selected_name = "湖州微笑教育科技有限公司"
-            elif "博学好少年" in selected:
-                selected_name = "浙江博学好少年教育科技发展有限公司"
+            if selected and "全部" not in selected:
+                for m in core_service.FINANCE_FIXED_MERCHANTS:
+                    mname = m.get("merchant_name", "")
+                    if mname and (mname in selected or selected in mname):
+                        selected_name = mname
+                        break
 
             core_service.export_finance_fixed_merchants(
                 start_date=req.start_date,
@@ -1280,6 +1354,58 @@ def api_task_finance(req: TaskRequest):
 # ==============================================================================
 # 文件浏览与下载
 # ==============================================================================
+_ZIP_COUNT_CACHE = {}
+_ZIP_COUNT_LOCK = threading.Lock()
+
+
+def _cached_zip_file_count(full_path: str, stat_res) -> Optional[int]:
+    """P2-04：按 (path, mtime_ns, size) 缓存 zip 文件数，避免 /api/files 重复解压。"""
+    key = (full_path, getattr(stat_res, "st_mtime_ns", int(stat_res.st_mtime)), stat_res.st_size)
+    with _ZIP_COUNT_LOCK:
+        if key in _ZIP_COUNT_CACHE:
+            return _ZIP_COUNT_CACHE[key]
+    cnt = None
+    try:
+        with zipfile.ZipFile(full_path) as zf:
+            cnt = len(zf.namelist())
+    except Exception:
+        cnt = None
+    with _ZIP_COUNT_LOCK:
+        if len(_ZIP_COUNT_CACHE) > 256:
+            _ZIP_COUNT_CACHE.clear()
+        _ZIP_COUNT_CACHE[key] = cnt
+    return cnt
+
+
+def _resolve_category_dir(category: str) -> str:
+    """P0-04：统一解析文件分类目录，正确支持 merged 子目录。"""
+    cat = (category or "").strip().lower()
+    if cat == "tax":
+        return TAX_OUTPUT_DIR
+    if cat in ("detail", "output"):
+        return DETAIL_OUTPUT_DIR
+    if cat == "merged":
+        return os.path.join(DETAIL_OUTPUT_DIR, MERGED_SUBDIR)
+    raise HTTPException(status_code=400, detail=f"未知的文件分类: {category}")
+
+
+def _safe_resolve_file(base_dir: str, rel_path: str) -> str:
+    """P0-05：使用 realpath + commonpath 防御同前缀目录绕过与软链逃逸。"""
+    if not rel_path or "\x00" in rel_path or os.path.isabs(rel_path):
+        raise HTTPException(status_code=400, detail="非法路径")
+    base_real = os.path.realpath(base_dir)
+    full_real = os.path.realpath(os.path.join(base_real, rel_path))
+    try:
+        common = os.path.commonpath([base_real, full_real])
+    except ValueError:
+        raise HTTPException(status_code=400, detail="非法路径")
+    if common != base_real or full_real == base_real:
+        raise HTTPException(status_code=400, detail="非法路径")
+    if not os.path.isfile(full_real):
+        raise HTTPException(status_code=404, detail="文件不存在")
+    return full_real
+
+
 def _safe_list_dir(directory, base_label):
     if not os.path.isdir(directory):
         return {"ok": True, "dir": base_label, "exists": False, "files": [], "packages": []}
@@ -1297,12 +1423,7 @@ def _safe_list_dir(directory, base_label):
                 if in_package:
                     if fn.lower().endswith(".zip"):
                         parts = rel_root.split("/")
-                        file_count = None
-                        try:
-                            with zipfile.ZipFile(full) as zf:
-                                file_count = len(zf.namelist())
-                        except Exception:
-                            pass
+                        file_count = _cached_zip_file_count(full, stat)
                         packages.append({
                             "name": fn,
                             "rel_path": rel.replace("\\", "/"),
@@ -1330,31 +1451,25 @@ def _safe_list_dir(directory, base_label):
 
 @app.get("/api/files")
 def api_files(category: str = Query("tax")):
-    if category == "tax":
-        return _safe_list_dir(TAX_OUTPUT_DIR, "tax")
-    elif category in ("detail", "output"):
-        return _safe_list_dir(DETAIL_OUTPUT_DIR, "detail")
-    elif category == "merged":
-        return _safe_list_dir(os.path.join(DETAIL_OUTPUT_DIR, MERGED_SUBDIR), "merged")
-    else:
-        raise HTTPException(status_code=400, detail="未知的文件分类")
+    base = _resolve_category_dir(category)
+    label = "detail" if (category or "").strip().lower() in ("detail", "output") else (category or "").strip().lower()
+    return _safe_list_dir(base, label)
 
 
 @app.get("/api/download")
 def api_download(category: str = Query("tax"), rel_path: str = Query(...)):
-    base = TAX_OUTPUT_DIR if category == "tax" else DETAIL_OUTPUT_DIR
-    full = os.path.abspath(os.path.join(base, rel_path))
-    # 路径穿越防护
-    if not full.startswith(os.path.abspath(base)):
-        raise HTTPException(status_code=400, detail="非法路径")
-    if not os.path.isfile(full):
-        raise HTTPException(status_code=404, detail="文件不存在")
-    return FileResponse(full, filename=os.path.basename(full))
+    base = _resolve_category_dir(category)
+    full = _safe_resolve_file(base, rel_path)
+    filename = os.path.basename(full)
+    headers = {"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"}
+    return FileResponse(full, filename=filename, headers=headers)
 
 
 @app.post("/api/open-dir")
 def api_open_dir(category: str = Query("tax")):
-    directory = TAX_OUTPUT_DIR if category == "tax" else DETAIL_OUTPUT_DIR
+    if sys.platform != "win32":
+        return {"ok": False, "msg": "当前运行在服务端 Linux 环境，请直接点击文件右侧下载"}
+    directory = _resolve_category_dir(category)
     if not os.path.isdir(directory):
         return {"ok": False, "msg": "目标目录尚未生成"}
     try:
@@ -1364,8 +1479,6 @@ def api_open_dir(category: str = Query("tax")):
         return {"ok": False, "msg": f"打开失败: {ex}"}
 
 
-# ==============================================================================
-# 静态前端托管（构建后的 dist 目录）
 # ==============================================================================
 # 静态前端托管（构建后的 dist 目录）
 # ==============================================================================

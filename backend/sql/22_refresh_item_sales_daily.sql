@@ -14,15 +14,21 @@ INSERT INTO qrzd_stats_item_sales_daily
   (stat_date, name, press, orders, quantity, gmv, updated_at)
 SELECT
   DATE(d.created_at) AS stat_date,
-  d.name,
-  (SELECT MAX(i.press) FROM qrzd_item i WHERE i.name = d.name AND i.press IS NOT NULL AND i.press <> '') AS press,
+  LEFT(d.name, 180) AS name,
+  p.press,
   COUNT(*) AS orders,
   SUM(d.quantity) AS quantity,
   SUM(d.fee * d.quantity) AS gmv,
   NOW()
 FROM qrzd_trade_detail d
+LEFT JOIN (
+  SELECT LEFT(i.name, 180) AS name, MAX(LEFT(i.press, 180)) AS press
+  FROM qrzd_item i
+  WHERE i.press IS NOT NULL AND i.press <> ''
+  GROUP BY LEFT(i.name, 180)
+) p ON p.name = LEFT(d.name, 180)
 WHERE d.status = 0
   AND d.trade_status IN (2, 3, 4, 5, 9, 14)
   AND d.created_at >= @cutoff
   AND d.created_at < CURDATE()
-GROUP BY DATE(d.created_at), d.name;
+GROUP BY DATE(d.created_at), LEFT(d.name, 180), p.press;

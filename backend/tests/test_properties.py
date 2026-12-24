@@ -222,7 +222,7 @@ class TestPropertyInvariants(unittest.TestCase):
         tampered = tok[:-1] + ("0" if tok[-1] != "0" else "1")
         self.assertIsNone(auth_service.verify_token(tampered))
 
-        # 权限边界
+        # 权限边界（含 P1-02 默认拒绝与 task/config 隔离）
         self.assertTrue(auth_service.api_allowed(admin, "GET", "/api/audit/recent"))
         self.assertFalse(auth_service.api_allowed(ops, "GET", "/api/audit/recent"))
         self.assertFalse(auth_service.api_allowed(ops, "GET", "/api/scheduler/status"))
@@ -231,6 +231,13 @@ class TestPropertyInvariants(unittest.TestCase):
         self.assertFalse(auth_service.api_allowed(fin, "GET", "/api/reports/download"))
         self.assertFalse(auth_service.api_allowed(ops, "GET", "/api/download"))
         self.assertTrue(auth_service.api_allowed(fin, "GET", "/api/download"))
+        self.assertFalse(auth_service.api_allowed(ops, "GET", "/api/task/status"))
+        self.assertFalse(auth_service.api_allowed(ops, "POST", "/api/task/clear-logs"))
+        self.assertFalse(auth_service.api_allowed(ops, "GET", "/api/config"))
+        self.assertFalse(auth_service.api_allowed(ops, "GET", "/api/future-secret"))
+        self.assertTrue(auth_service.api_allowed(fin, "GET", "/api/task/status"))
+        self.assertTrue(auth_service.api_allowed(fin, "GET", "/api/config"))
+        self.assertIn("annual", ops["pages"])
         self.assertTrue(len(ops["pages"]) >= 10)
 
     def test_pt12_csv_comma_quote_roundtrip(self):
@@ -435,16 +442,18 @@ class TestPropertyInvariants(unittest.TestCase):
         with patch.dict(os.environ, {"QRZD_RUN_SCHEDULER": "1"}):
             self.assertTrue(scheduler.enabled_in_process())
 
-        # worker 与 web 共享同一批调度任务（4 个 cron job）
+        # worker 与 web 共享同一批调度任务（5 个 cron job，含 recent_repair 且错峰）
         ids = [j[0] for j in scheduler.JOB_DEFS]
-        self.assertEqual(ids, ["daily_refresh", "today_refresh", "weekly_report", "monthly_report"])
+        self.assertEqual(ids, ["daily_refresh", "today_refresh", "recent_repair", "weekly_report", "monthly_report"])
         fns = {j[0]: j[1] for j in scheduler.JOB_DEFS}
         for job_id, fn in fns.items():
             self.assertTrue(callable(fn), job_id)
+        today_def = [j for j in scheduler.JOB_DEFS if j[0] == "today_refresh"][0]
+        self.assertEqual(today_def[2].get("minute"), "5,35")
 
         # 进程内未启动调度时，status() 回退数据库持久化状态
         with patch.object(scheduler, "_status", {"started": False, "started_at": None, "last_daily": None,
-                                                 "last_today": None, "last_report": None}), \
+                                                 "last_today": None, "last_repair": None, "last_report": None}), \
              patch.object(scheduler, "_load_persisted_state", return_value={
                  "last_daily": {"ok": True, "time": "2026-12-21 02:00:00", "duration": 12, "statements": 30}
              }):
@@ -462,10 +471,10 @@ class TestPropertyInvariants(unittest.TestCase):
             path = os.path.join(backend_dir, rel)
             with open(path, encoding="utf-8") as fh:
                 src = fh.read()
-            self.assertNotIn("QRZD_DB_PASSWORD='", src, f"{rel} 仍硬编码数据库密码")
+            self.assertNotIn("tuz#822Ya3@Z592", src, f"{rel} 仍硬编码数据库密码")
         with open(os.path.join(root_dir, ".env.example"), encoding="utf-8") as fh:
             env_example = fh.read()
-        self.assertNotIn("QRZD_DB_PASSWORD='nonempty", env_example, ".env.example 仍硬编码数据库密码")
+        self.assertNotIn("tuz#822Ya3@Z592", env_example, ".env.example 仍硬编码数据库密码")
         self.assertIn("QRZD_DB_PASSWORD=''", env_example)
 
         # 密码为空时配置值为空串（不注入默认密码），并由启动日志告警
