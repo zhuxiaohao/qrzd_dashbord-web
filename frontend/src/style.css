@@ -397,9 +397,9 @@ button, input, select { font-family: inherit; }
 /* 报表与导出双栏工作台 */
 .report-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
   gap: var(--gap-md);
-  align-items: start;
+  align-items: stretch;
 }
 .report-layout > * { min-width: 0; }
 .report-main,
@@ -407,11 +407,138 @@ button, input, select { font-family: inherit; }
 .report-form-wrap {
   display: flex;
   flex-direction: column;
-  gap: var(--gap-md);
   min-width: 0;
 }
-.report-side .console-body {
-  height: 168px;
+.report-main-card {
+  gap: 0;
+}
+.report-side {
+  gap: var(--gap-md);
+}
+.report-side > .report-files-card {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.report-form-wrap {
+  gap: 0;
+}
+.report-form-wrap .error-banner {
+  margin-bottom: 12px;
+}
+.tax-summary {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--text-sub);
+}
+.tax-summary b {
+  color: var(--text-main);
+  font-weight: 600;
+}
+.tax-actions {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+.tax-actions-primary,
+.tax-actions-secondary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.run-section {
+  margin-top: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface-subtle);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.run-section.open {
+  flex: 1;
+}
+.status-bar-trigger {
+  width: 100%;
+  border: none;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.14s;
+}
+.status-bar-trigger:hover {
+  background: var(--border-subtle);
+}
+.status-bar-trigger .status-text {
+  font-size: 12.5px;
+  font-weight: 500;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.status-bar-trigger .progress-track {
+  flex: 0 1 116px;
+  min-width: 72px;
+}
+.status-bar-trigger .status-pct {
+  min-width: 38px;
+}
+.status-log-badge {
+  font-size: 11px;
+  color: var(--text-muted);
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-badge);
+  padding: 1px 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.status-toggle-cue {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--primary);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.status-toggle-cue svg {
+  transition: transform 0.15s ease;
+}
+.status-toggle-cue svg.rotated {
+  transform: rotate(90deg);
+}
+.console-embedded {
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.console-embedded .console-head {
+  padding: 8px 12px;
+}
+.console-embedded .console-body {
+  height: auto;
+  min-height: 168px;
+  max-height: 300px;
+  flex: 1;
+  padding: 10px 12px;
+}
+.console-count {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+  background: var(--border-subtle);
+  padding: 0 6px;
+  border-radius: var(--radius-badge);
 }
 .field-period {
   flex: 1;
@@ -504,7 +631,103 @@ button, input, select { font-family: inherit; }
 }
 .section-banner b { color: var(--text-main); font-weight: 600; }
 
-/* ============ 时间范围卡片 ============ */
+/* ============ 顶部通栏时间范围条 ============ */
+.time-bar-card {
+  padding: 10px 20px;
+}
+.time-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.time-bar-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-main);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.time-bar-label svg {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+.time-period-select {
+  height: 34px;
+  min-width: 228px;
+  max-width: 280px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  padding: 0 10px;
+  font-size: 13px;
+  color: var(--text-main);
+  background: var(--card-bg);
+  outline: none;
+  transition: border-color 0.15s;
+}
+.time-period-select:focus {
+  border-color: var(--primary);
+}
+.time-range-summary {
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.time-custom-fields {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.time-custom-field {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.time-custom-prefix {
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.time-custom-field .readonly-group {
+  display: flex;
+  gap: 6px;
+}
+.time-custom-field .readonly-group input {
+  width: 168px;
+  height: 34px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  padding: 0 10px;
+  background: var(--surface-subtle);
+  color: var(--text-sub);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  outline: none;
+}
+.time-custom-field .icon-btn {
+  height: 34px;
+  width: 34px;
+}
+.time-bar-sep {
+  font-size: 12px;
+  color: var(--text-faint);
+}
+.time-custom-toggle {
+  margin-left: auto;
+  height: 32px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.date-pop.date-pop-end {
+  left: auto;
+  right: 0;
+}
 .time-row {
   display: flex;
   align-items: flex-end;
@@ -1357,6 +1580,48 @@ button, input, select { font-family: inherit; }
   .kpi-split {
     flex-direction: column;
     gap: 2px;
+  }
+  .time-bar-card {
+    padding: 12px 14px;
+  }
+  .time-bar-row {
+    gap: 8px;
+  }
+  .time-period-select {
+    flex: 1 1 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .time-custom-fields {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .time-custom-field {
+    width: 100%;
+  }
+  .time-custom-field .readonly-group {
+    flex: 1;
+    min-width: 0;
+  }
+  .time-custom-field .readonly-group input {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+  }
+  .time-bar-sep {
+    display: none;
+  }
+  .time-custom-toggle {
+    margin-left: 0;
+  }
+  .status-bar-trigger {
+    flex-wrap: wrap;
+    gap: 6px 8px;
+  }
+  .status-bar-trigger .progress-track {
+    flex: 1 1 100%;
+    order: 4;
   }
   .time-row {
     flex-direction: column;

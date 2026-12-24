@@ -10,6 +10,9 @@ BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
 
+import tests.test_helpers as test_helpers  # noqa: E402
+test_helpers.install_test_local_users()
+
 import auth_service  # noqa: E402
 import server  # noqa: E402
 

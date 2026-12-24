@@ -21,13 +21,13 @@ def _save(wb):
 
 
 def _style_sheet(ws, headers, rows):
-    ws.append(headers)
+    ws.append([core_service.sanitize_spreadsheet_cell(h) for h in headers])
     for cell in ws[1]:
         cell.font = Font(bold=True)
         cell.fill = PatternFill("solid", fgColor="E2E8F0")
         cell.alignment = Alignment(vertical="center")
     for row in rows:
-        ws.append(row)
+        ws.append([core_service.sanitize_spreadsheet_cell(v) for v in row])
     for i, h in enumerate(headers, 1):
         width = max(12, min(48, len(str(h)) * 2 + 4))
         ws.column_dimensions[get_column_letter(i)].width = width

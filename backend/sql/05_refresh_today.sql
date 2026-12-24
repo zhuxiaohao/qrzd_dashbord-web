@@ -13,7 +13,7 @@ SET @stat_date      = CURDATE();
 -- ----------------------------------------------------------------------------
 -- 1) 日宽表（渠道 1/2）
 -- ----------------------------------------------------------------------------
-DELETE FROM qrzd_stats_daily WHERE stat_date = CURDATE();
+DELETE FROM qrzd_stats_daily WHERE stat_date = @stat_date;
 
 INSERT INTO qrzd_stats_daily
   (stat_date, channel, orders, active_users, gmv, refund_orders, refund_amount, updated_at)
@@ -57,7 +57,7 @@ WHERE status = 0
 -- ----------------------------------------------------------------------------
 -- 3) 商户日宽表
 -- ----------------------------------------------------------------------------
-DELETE FROM qrzd_stats_merchant_daily WHERE stat_date = CURDATE();
+DELETE FROM qrzd_stats_merchant_daily WHERE stat_date = @stat_date;
 
 INSERT INTO qrzd_stats_merchant_daily
   (stat_date, merchant_no, merchant_name, orders, gmv, updated_at)
@@ -88,7 +88,7 @@ GROUP BY t.merchant_no, COALESCE(m.sub_mer_name, ll.merchant_name, t.merchant_no
 -- ----------------------------------------------------------------------------
 -- 4) 套餐日宽表
 -- ----------------------------------------------------------------------------
-DELETE FROM qrzd_stats_pack_daily WHERE stat_date = CURDATE();
+DELETE FROM qrzd_stats_pack_daily WHERE stat_date = @stat_date;
 
 INSERT INTO qrzd_stats_pack_daily
   (stat_date, item_pack_id, title, orders, gmv, updated_at)
@@ -112,7 +112,7 @@ GROUP BY t.item_pack_id, p.title;
 -- ----------------------------------------------------------------------------
 -- 5) 区域日宽表
 -- ----------------------------------------------------------------------------
-DELETE FROM qrzd_stats_region_daily WHERE stat_date = CURDATE();
+DELETE FROM qrzd_stats_region_daily WHERE stat_date = @stat_date;
 
 INSERT INTO qrzd_stats_region_daily
   (stat_date, province_id, city_id, province_name, city_name, orders, gmv, updated_at)

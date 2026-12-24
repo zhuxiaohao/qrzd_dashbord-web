@@ -23,3 +23,19 @@ ALTER TABLE qrzd_trade
 --    加速 COUNT(DISTINCT uid) / 用户指标（可选，视 EXPLAIN 结果决定）
 ALTER TABLE qrzd_trade
   ADD INDEX idx_stats_uid_status_created (uid, status, created_at);
+
+-- 4) 支付漏斗索引（DATA-10）：加速 05/11/12/23 支付转化统计
+ALTER TABLE qrzd_trade
+  ADD INDEX idx_stats_status_pay_created (status, pay_status, created_at);
+
+-- 5) 到期批次索引（DATA-10）：加速订阅续订 provide_end_time 区间扫描
+ALTER TABLE qrzd_trade
+  ADD INDEX idx_stats_status_ts_expire (status, trade_status, provide_end_time);
+
+-- 6) 单校档案索引（DATA-10）：加速学校维度查询
+ALTER TABLE qrzd_trade
+  ADD INDEX idx_stats_school_status_ts_created (school_id, status, trade_status, created_at);
+
+-- 7) 商品明细表索引（DATA-10）：加速自研杂志与商品销量刷新
+ALTER TABLE qrzd_trade_detail
+  ADD INDEX idx_td_status_ts_created (status, trade_status, created_at);

@@ -50,13 +50,24 @@ function openRegionDrawer(level) {
   loadRegionDrawer()
 }
 
+let chinaMapPromise = null
 async function ensureMap() {
+  if (echarts.getMap('china')) {
+    mapReady.value = true
+    return
+  }
   try {
-    const resp = await fetch('/china.json')
-    const geo = await resp.json()
+    if (!chinaMapPromise) {
+      chinaMapPromise = fetch('/china.json').then(resp => {
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
+        return resp.json()
+      })
+    }
+    const geo = await chinaMapPromise
     echarts.registerMap('china', geo)
     mapReady.value = true
   } catch (e) {
+    chinaMapPromise = null
     mapReady.value = false
   }
 }

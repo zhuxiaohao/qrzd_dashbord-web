@@ -130,14 +130,14 @@ const merchantsOption = computed(() => {
 
 const packsOption = computed(() => {
   const list = (data.value?.top_packs || []).map(x => ({ name: x.title, value: x.orders }))
-  return miniBarOption(list, 'name', 'value', '#64748B', v => fmtMoney(v))
+  return miniBarOption(list, 'name', 'value', '#64748B', v => fmtNum(v))
 })
 
 onMounted(() => {
   updateScale()
   window.addEventListener('resize', updateScale)
   load()
-  dataTimer = setInterval(load, 60000)
+  dataTimer = setInterval(() => { if (!document.hidden) load() }, 60000)
   clockTimer = setInterval(() => { now.value = new Date() }, 1000)
 })
 

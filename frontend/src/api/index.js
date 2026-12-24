@@ -123,8 +123,12 @@ async function request(path, options = {}) {
   absorbNewToken(resp)
 
   if (resp.status === 401) {
-    // token 过期但仍在服务端宽限期内时，自动续签并重试原请求，用户无感知
+    // FE-09：若其他并发请求已刷新出新 token，直接用新 token 重试，避免重复 refresh
     if (token && !skipUnauthorized && !_authRetried) {
+      const current = getToken()
+      if (current && current !== token) {
+        return request(path, { ...options, _authRetried: true })
+      }
       const fresh = await refreshToken()
       if (fresh) return request(path, { ...options, _authRetried: true })
     }
@@ -234,12 +238,13 @@ async function _blobDownload(url, fallbackName, timeoutMs = 0) {
   const doFetch = () => {
     const token = getToken()
     const opts = { headers: token ? { Authorization: `Bearer ${token}` } : {} }
+    let tid = null
     if (timeoutMs > 0) {
       const ctrl = new AbortController()
       opts.signal = ctrl.signal
-      setTimeout(() => ctrl.abort(), timeoutMs)
+      tid = setTimeout(() => ctrl.abort(), timeoutMs)
     }
-    return fetch(url, opts)
+    return fetch(url, opts).finally(() => { if (tid) clearTimeout(tid) })
   }
   let resp = await doFetch()
   absorbNewToken(resp)

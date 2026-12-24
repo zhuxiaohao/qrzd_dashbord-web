@@ -4,8 +4,14 @@ from datetime import datetime
 
 import core_service
 
-# 需要留痕的接口（路径精确匹配）与路径前缀
+# 需要留痕的接口（路径精确匹配）与路径前缀（BE-14：补齐认证与审计查询）
 AUDIT_EXACT = {
+    "/api/auth/login",
+    "/api/auth/refresh",
+    "/api/auth/logout",
+    "/api/audit/recent",
+    "/api/audit/page",
+    "/api/task/clear-logs",
     "/api/targets",
     "/api/reports/generate",
     "/api/reports/download",
@@ -53,8 +59,9 @@ def log(username, role, method, path, query="", status_code=0, ip=""):
             conn.commit()
         finally:
             conn.close()
-    except Exception:
-        pass
+    except Exception as ex:
+        import sys
+        print(f"[ERROR] audit_service.log failed: {ex}", file=sys.stderr, flush=True)
 
 
 def recent(limit=100):

@@ -5,7 +5,7 @@ import Icon from '../components/Icon.vue'
 import EChart from '../components/EChart.vue'
 import DataDrawer from '../components/DataDrawer.vue'
 import AnalyticsRange from '../components/AnalyticsRange.vue'
-import { fmtNum, fmtMoney } from '../utils/format'
+import { fmtNum, fmtMoney, escapeHtml } from '../utils/format'
 import {
   CHART_COLORS, MONO_FONT, BASE_TOOLTIP, categoryAxis, valueAxis, topLegend,
   cartesianGrid, lineSeries, barSeries
@@ -132,9 +132,10 @@ const detailTrendOption = computed(() => {
       trigger: 'axis',
       ...BASE_TOOLTIP,
       formatter: (ps) => {
+        if (!ps || !ps.length) return ''
         const r = t[ps[0].dataIndex]
         if (!r) return ''
-        return `${r.date}<br/>订单 ${fmtNum(r.orders)} 笔<br/>GMV ¥${fmtMoney(r.gmv)}`
+        return `${escapeHtml(r.date)}<br/>订单 ${fmtNum(r.orders)} 笔<br/>GMV ¥${fmtMoney(r.gmv)}`
       }
     },
     legend: topLegend(['订单数', 'GMV']),
@@ -159,9 +160,10 @@ const detailGradeOption = computed(() => {
       axisPointer: { type: 'shadow' },
       ...BASE_TOOLTIP,
       formatter: (ps) => {
+        if (!ps || !ps.length) return ''
         const g = gs[ps[0].dataIndex]
         if (!g) return ''
-        return `${g.grade_name}<br/>订单 ${fmtNum(g.orders)} 笔<br/>GMV ¥${fmtMoney(g.gmv)}<br/>账号 ${fmtNum(g.accounts)}`
+        return `${escapeHtml(g.grade_name)}<br/>订单 ${fmtNum(g.orders)} 笔<br/>GMV ¥${fmtMoney(g.gmv)}<br/>账号 ${fmtNum(g.accounts)}`
       }
     },
     grid: { left: 8, right: 56, bottom: 12, top: 24, containLabel: true },

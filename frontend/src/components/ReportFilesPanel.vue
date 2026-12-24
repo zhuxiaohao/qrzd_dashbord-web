@@ -17,10 +17,49 @@ const drawerQuery = ref('')
 const drawerPage = ref(1)
 const drawerPageSize = ref(20)
 const pkgBusy = ref('')
+/** 农行、连连分渠道明细折叠态（默认折叠） */
+const channelDetailsOpen = ref(false)
 
-const title = computed(() => props.category === 'tax' ? '税局报送输出文件' : '对账单输出文件')
+const isTax = computed(() => props.category === 'tax')
+const title = computed(() => isTax.value ? '税局报送输出文件' : '对账单输出文件')
 const files = computed(() => state.fileCache[props.category] || [])
-const recent = computed(() => files.value.slice(0, 6))
+/** 过滤税局目录中的非报表脚本与缓存文件 */
+const visibleFiles = computed(() => {
+  if (!isTax.value) return files.value
+  return files.value.filter(f => {
+    const name = (f?.name || '').toLowerCase()
+    const rel = (f?.rel_path || '').toLowerCase()
+    return !rel.includes('__pycache__') && !name.endsWith('.py') && !name.endsWith('.pyc')
+  })
+})
+/** 判断是否为合并去重后的最终税局报送文件 */
+function isFinalTaxFile(f) {
+  const name = f?.name || ''
+  return name.startsWith('《平台内的经营者和从业人员') && name.endsWith('.csv')
+}
+/** 税局最终报送文件（固定按身份表、收入表排序） */
+const finalTaxFiles = computed(() => {
+  if (!isTax.value) return []
+  const rank = (name) => (name.includes('身份信息') ? 0 : name.includes('收入信息') ? 1 : 2)
+  return visibleFiles.value.filter(isFinalTaxFile).sort((a, b) => rank(a.name) - rank(b.name))
+})
+/** 税局分渠道明细及其他非最终报送文件 */
+const nonFinalTaxFiles = computed(() => (isTax.value ? visibleFiles.value.filter(f => !isFinalTaxFile(f)) : []))
+/** 农行分渠道明细文件 */
+const abcTaxFiles = computed(() => nonFinalTaxFiles.value.filter(f => (f.name || '').startsWith('农行')))
+/** 连连分渠道明细文件 */
+const llTaxFiles = computed(() => nonFinalTaxFiles.value.filter(f => (f.name || '').startsWith('连连')))
+/** 税局目录下其余历史数据文件 */
+const otherTaxFiles = computed(() =>
+  nonFinalTaxFiles.value.filter(f => !(f.name || '').startsWith('农行') && !(f.name || '').startsWith('连连'))
+)
+/** 返回最终报送表的短标签 */
+function taxFinalTag(name) {
+  if ((name || '').includes('身份信息')) return '身份表'
+  if ((name || '').includes('收入信息')) return '收入表'
+  return '报送表'
+}
+const recent = computed(() => visibleFiles.value.slice(0, 8))
 const allPackages = computed(() => state.packageCache[props.category] || [])
 const packages = computed(() =>
   props.module ? allPackages.value.filter(p => !p.module || p.module === props.module) : allPackages.value
@@ -30,7 +69,7 @@ const packagesOpen = computed(() => !!state.packageOpen[props.category])
 
 const filteredFiles = computed(() => {
   const kw = drawerQuery.value.trim().toLowerCase()
-  return kw ? files.value.filter(f => (f.name || '').toLowerCase().includes(kw)) : files.value
+  return kw ? visibleFiles.value.filter(f => (f.name || '').toLowerCase().includes(kw)) : visibleFiles.value
 })
 const pagedFiles = computed(() => {
   const start = (drawerPage.value - 1) * drawerPageSize.value
@@ -89,7 +128,10 @@ function onTogglePackages() {
 }
 
 onMounted(refresh)
-watch(() => props.category, refresh)
+watch(() => props.category, () => {
+  channelDetailsOpen.value = false
+  refresh()
+})
 watch(() => state.running, (running, prev) => {
   if (prev && !running) refresh()
 })
@@ -100,10 +142,10 @@ watch(() => state.running, (running, prev) => {
     <div class="card-title">
       <Icon name="folder" :size="16" />
       <span>{{ title }}</span>
-      <span class="meta mono" v-if="files.length">{{ files.length }}</span>
+      <span class="meta mono" v-if="visibleFiles.length">{{ visibleFiles.length }}</span>
       <div class="report-files-actions">
         <button
-          v-if="latestPkg"
+          v-if="!isTax && latestPkg"
           class="btn-mini pkg-btn"
           type="button"
           :disabled="!!pkgBusy"
@@ -115,7 +157,7 @@ watch(() => state.running, (running, prev) => {
         <button class="btn-mini" type="button" :disabled="loading" @click="refresh">
           <Icon name="refresh" :size="12" />刷新
         </button>
-        <button v-if="files.length > 6" class="btn-more" type="button" @click="drawerOpen = true; drawerPage = 1">
+        <button v-if="visibleFiles.length > (isTax ? 0 : 8)" class="btn-more" type="button" @click="drawerOpen = true; drawerPage = 1">
           查看全部 <Icon name="chevron" :size="13" />
         </button>
       </div>
@@ -123,50 +165,179 @@ watch(() => state.running, (running, prev) => {
 
     <div v-if="err" class="error-banner" style="margin-bottom:8px">{{ err }}</div>
 
-    <div v-if="packages.length" class="pkg-box">
-      <div class="pkg-latest">
-        <Icon name="box" :size="15" />
-        <div class="pkg-main">
-          <span class="pkg-name" :title="latestPkg.name">{{ latestPkg.name }}</span>
-          <span class="pkg-meta">
-            本次任务打包<span v-if="latestPkg.file_count != null"> · {{ latestPkg.file_count }} 个文件</span> · {{ fmtSize(latestPkg.size) }} · {{ latestPkg.mtime }}
-          </span>
+    <template v-if="isTax">
+      <div class="tax-top-zone">
+        <div class="files-subhead">
+          <span>最终报送文件</span>
+          <span class="files-subhead-hint">合并去重后的税局标准导入表</span>
         </div>
-        <a href="javascript:void(0)" class="pkg-link" @click.prevent="onDownloadPackage(latestPkg)">
-          {{ pkgBusy === latestPkg.rel_path ? '下载中...' : '下载' }}
-        </a>
+        <div v-if="loading && !visibleFiles.length" class="file-empty">加载中...</div>
+        <div v-else-if="!finalTaxFiles.length" class="file-empty compact-empty">暂无最终报送文件，点击左侧生成按钮后将自动展示</div>
+        <div v-else class="final-file-list">
+          <div v-for="f in finalTaxFiles" :key="f.category + f.rel_path" class="final-file-item">
+            <Icon name="file" :size="16" />
+            <div class="file-main">
+              <div class="final-name-row">
+                <span class="final-tag">{{ taxFinalTag(f.name) }}</span>
+                <span class="fname" :title="f.name">{{ f.name }}</span>
+              </div>
+              <span class="fmeta">{{ fmtSize(f.size) }} · {{ f.mtime }}</span>
+            </div>
+            <a href="javascript:void(0)" class="final-dl-btn" @click.prevent="onDownload(f)">
+              <Icon name="download" :size="12" />下载
+            </a>
+          </div>
+        </div>
+
+        <div v-if="packages.length" class="pkg-box tax-pkg-box">
+          <div class="pkg-latest">
+            <Icon name="box" :size="15" />
+            <div class="pkg-main">
+              <span class="pkg-name" :title="latestPkg.name">{{ latestPkg.name }}</span>
+              <span class="pkg-meta">
+                本次任务打包<span v-if="latestPkg.file_count != null"> · {{ latestPkg.file_count }} 个文件</span> · {{ fmtSize(latestPkg.size) }} · {{ latestPkg.mtime }}
+              </span>
+            </div>
+            <button
+              class="btn-mini pkg-btn"
+              type="button"
+              :disabled="!!pkgBusy"
+              @click="onDownloadPackage(latestPkg)"
+            >
+              <Icon name="download" :size="12" />{{ pkgBusy === latestPkg.rel_path ? '下载中...' : '打包下载' }}
+            </button>
+            <button
+              v-if="packages.length > 1"
+              class="pkg-toggle"
+              type="button"
+              :aria-expanded="packagesOpen"
+              @click="onTogglePackages"
+            >
+              历史 {{ packages.length }} 个 <Icon name="chevron" :size="12" :class="{ rotated: packagesOpen }" />
+            </button>
+          </div>
+          <div v-if="packagesOpen" class="pkg-history">
+            <div v-for="p in packages" :key="p.rel_path" class="pkg-history-item">
+              <span class="pkg-hname" :title="p.name">{{ p.name }}</span>
+              <span class="pkg-hmeta">{{ p.file_count != null ? p.file_count + ' 个文件 · ' : '' }}{{ fmtSize(p.size) }} · {{ p.mtime }}</span>
+              <a href="javascript:void(0)" class="pkg-link" @click.prevent="onDownloadPackage(p)">
+                {{ pkgBusy === p.rel_path ? '下载中...' : '下载' }}
+              </a>
+            </div>
+          </div>
+        </div>
+        <div v-else class="pkg-box tax-pkg-box pkg-placeholder">
+          <div class="pkg-latest">
+            <Icon name="box" :size="15" />
+            <div class="pkg-main">
+              <span class="pkg-name">打包下载</span>
+              <span class="pkg-meta">执行生成任务后自动生成 ZIP 压缩包，支持一次下载全部文件</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="channel-collapse">
         <button
-          v-if="packages.length > 1"
-          class="pkg-toggle"
           type="button"
-          :aria-expanded="packagesOpen"
-          @click="onTogglePackages"
+          class="channel-collapse-head"
+          :aria-expanded="channelDetailsOpen"
+          @click="channelDetailsOpen = !channelDetailsOpen"
         >
-          历史 {{ packages.length }} 个 <Icon name="chevron" :size="12" :class="{ rotated: packagesOpen }" />
+          <Icon name="chevron" :size="13" class="collapse-chevron" :class="{ rotated: channelDetailsOpen }" />
+          <span class="channel-collapse-title">农行、连连明细</span>
+          <span class="channel-collapse-meta mono">
+            农行 {{ abcTaxFiles.length }} · 连连 {{ llTaxFiles.length }}<template v-if="otherTaxFiles.length"> · 其他 {{ otherTaxFiles.length }}</template>
+          </span>
+          <span class="channel-collapse-cue">{{ channelDetailsOpen ? '收起' : '展开' }}</span>
         </button>
+        <div v-if="channelDetailsOpen" class="channel-collapse-body">
+          <div v-if="!nonFinalTaxFiles.length" class="file-empty compact-empty">暂无农行、连连分渠道明细文件</div>
+          <template v-else>
+            <div v-if="abcTaxFiles.length" class="channel-group">
+              <div class="channel-group-title">农行明细（{{ abcTaxFiles.length }}）</div>
+              <div v-for="f in abcTaxFiles" :key="f.category + f.rel_path" class="file-item compact-file-item">
+                <Icon name="file" :size="14" />
+                <div class="file-main">
+                  <span class="fname" :title="f.name">{{ f.name }}</span>
+                  <span class="fmeta">{{ fmtSize(f.size) }} · {{ f.mtime }}</span>
+                </div>
+                <a href="javascript:void(0)" @click.prevent="onDownload(f)">下载</a>
+              </div>
+            </div>
+            <div v-if="llTaxFiles.length" class="channel-group">
+              <div class="channel-group-title">连连明细（{{ llTaxFiles.length }}）</div>
+              <div v-for="f in llTaxFiles" :key="f.category + f.rel_path" class="file-item compact-file-item">
+                <Icon name="file" :size="14" />
+                <div class="file-main">
+                  <span class="fname" :title="f.name">{{ f.name }}</span>
+                  <span class="fmeta">{{ fmtSize(f.size) }} · {{ f.mtime }}</span>
+                </div>
+                <a href="javascript:void(0)" @click.prevent="onDownload(f)">下载</a>
+              </div>
+            </div>
+            <div v-if="otherTaxFiles.length" class="channel-group">
+              <div class="channel-group-title">其他历史文件（{{ otherTaxFiles.length }}）</div>
+              <div v-for="f in otherTaxFiles" :key="f.category + f.rel_path" class="file-item compact-file-item">
+                <Icon name="file" :size="14" />
+                <div class="file-main">
+                  <span class="fname" :title="f.name">{{ f.name }}</span>
+                  <span class="fmeta">{{ fmtSize(f.size) }} · {{ f.mtime }}</span>
+                </div>
+                <a href="javascript:void(0)" @click.prevent="onDownload(f)">下载</a>
+              </div>
+            </div>
+          </template>
+        </div>
       </div>
-      <div v-if="packagesOpen" class="pkg-history">
-        <div v-for="p in packages" :key="p.rel_path" class="pkg-history-item">
-          <span class="pkg-hname" :title="p.name">{{ p.name }}</span>
-          <span class="pkg-hmeta">{{ p.file_count != null ? p.file_count + ' 个文件 · ' : '' }}{{ fmtSize(p.size) }} · {{ p.mtime }}</span>
-          <a href="javascript:void(0)" class="pkg-link" @click.prevent="onDownloadPackage(p)">
-            {{ pkgBusy === p.rel_path ? '下载中...' : '下载' }}
+    </template>
+
+    <template v-else>
+      <div v-if="packages.length" class="pkg-box">
+        <div class="pkg-latest">
+          <Icon name="box" :size="15" />
+          <div class="pkg-main">
+            <span class="pkg-name" :title="latestPkg.name">{{ latestPkg.name }}</span>
+            <span class="pkg-meta">
+              本次任务打包<span v-if="latestPkg.file_count != null"> · {{ latestPkg.file_count }} 个文件</span> · {{ fmtSize(latestPkg.size) }} · {{ latestPkg.mtime }}
+            </span>
+          </div>
+          <a href="javascript:void(0)" class="pkg-link" @click.prevent="onDownloadPackage(latestPkg)">
+            {{ pkgBusy === latestPkg.rel_path ? '下载中...' : '下载' }}
           </a>
+          <button
+            v-if="packages.length > 1"
+            class="pkg-toggle"
+            type="button"
+            :aria-expanded="packagesOpen"
+            @click="onTogglePackages"
+          >
+            历史 {{ packages.length }} 个 <Icon name="chevron" :size="12" :class="{ rotated: packagesOpen }" />
+          </button>
+        </div>
+        <div v-if="packagesOpen" class="pkg-history">
+          <div v-for="p in packages" :key="p.rel_path" class="pkg-history-item">
+            <span class="pkg-hname" :title="p.name">{{ p.name }}</span>
+            <span class="pkg-hmeta">{{ p.file_count != null ? p.file_count + ' 个文件 · ' : '' }}{{ fmtSize(p.size) }} · {{ p.mtime }}</span>
+            <a href="javascript:void(0)" class="pkg-link" @click.prevent="onDownloadPackage(p)">
+              {{ pkgBusy === p.rel_path ? '下载中...' : '下载' }}
+            </a>
+          </div>
         </div>
       </div>
-    </div>
-    <div v-if="loading && !files.length" class="file-empty">加载中...</div>
-    <div v-else-if="!recent.length" class="file-empty">暂无输出文件，执行任务后将自动刷新</div>
-    <div v-else class="file-list">
-      <div v-for="f in recent" :key="f.category + f.rel_path" class="file-item">
-        <Icon :name="(f.name || '').endsWith('.csv') ? 'file' : 'receipt'" :size="15" />
-        <div class="file-main">
-          <span class="fname" :title="f.name">{{ f.name }}</span>
-          <span class="fmeta">{{ fmtSize(f.size) }} · {{ f.mtime }}</span>
+      <div v-if="loading && !visibleFiles.length" class="file-empty">加载中...</div>
+      <div v-else-if="!recent.length" class="file-empty">暂无输出文件，执行任务后将自动刷新</div>
+      <div v-else class="file-list detail-file-list">
+        <div v-for="f in recent" :key="f.category + f.rel_path" class="file-item">
+          <Icon :name="(f.name || '').endsWith('.csv') ? 'file' : 'receipt'" :size="15" />
+          <div class="file-main">
+            <span class="fname" :title="f.name">{{ f.name }}</span>
+            <span class="fmeta">{{ fmtSize(f.size) }} · {{ f.mtime }}</span>
+          </div>
+          <a href="javascript:void(0)" @click.prevent="onDownload(f)">下载</a>
         </div>
-        <a href="javascript:void(0)" @click.prevent="onDownload(f)">下载</a>
       </div>
-    </div>
+    </template>
 
     <DataDrawer
       :open="drawerOpen"
@@ -328,5 +499,175 @@ watch(() => state.running, (running, prev) => {
 }
 .file-main .fmeta {
   font-size: 11px;
+}
+.tax-top-zone {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.files-subhead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-sub);
+}
+.files-subhead-hint {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--text-faint);
+}
+.final-file-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.final-file-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--primary-border);
+  border-radius: var(--radius-control);
+  background: var(--primary-soft);
+}
+.final-file-item > svg {
+  color: var(--primary);
+  flex-shrink: 0;
+}
+.final-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.final-name-row .fname {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-main);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.final-tag {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--primary);
+  background: var(--card-bg);
+  border: 1px solid var(--primary-border);
+  border-radius: var(--radius-badge);
+  padding: 0 6px;
+  line-height: 18px;
+  flex-shrink: 0;
+}
+.final-dl-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border: 1px solid var(--primary);
+  border-radius: var(--radius-control);
+  background: var(--card-bg);
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 0.15s, color 0.15s;
+}
+.final-dl-btn:hover {
+  background: var(--primary);
+  color: #FFFFFF;
+}
+.tax-pkg-box {
+  margin-bottom: 0;
+}
+.pkg-placeholder .pkg-latest > svg {
+  color: var(--text-muted);
+}
+.pkg-placeholder .pkg-name {
+  color: var(--text-sub);
+}
+.channel-collapse {
+  margin-top: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface-subtle);
+  overflow: hidden;
+}
+.channel-collapse-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border: none;
+  background: transparent;
+  color: var(--text-sub);
+  font-size: 12.5px;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.14s, color 0.14s;
+}
+.channel-collapse-head:hover {
+  background: var(--border-subtle);
+  color: var(--text-main);
+}
+.collapse-chevron {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  transition: transform 0.15s ease;
+}
+.collapse-chevron.rotated {
+  transform: rotate(90deg);
+}
+.channel-collapse-title {
+  font-weight: 500;
+  color: var(--text-main);
+  white-space: nowrap;
+}
+.channel-collapse-meta {
+  font-size: 11px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.channel-collapse-cue {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--primary);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.channel-collapse-body {
+  border-top: 1px solid var(--border);
+  background: var(--card-bg);
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 6px 10px;
+}
+.channel-group + .channel-group {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle);
+}
+.channel-group-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  padding: 2px 6px 4px;
+}
+.compact-file-item {
+  padding: 7px 6px;
+}
+.compact-empty {
+  padding: 14px 0;
+}
+.detail-file-list {
+  max-height: 360px;
 }
 </style>

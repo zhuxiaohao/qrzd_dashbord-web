@@ -3,7 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import * as api from '../api'
 import Icon from '../components/Icon.vue'
 import EChart from '../components/EChart.vue'
-import { fmtNum, fmtMoney } from '../utils/format'
+import { fmtNum, fmtMoney, escapeHtml } from '../utils/format'
 import { CHART_COLORS, MONO_FONT, BASE_TOOLTIP } from '../utils/chartTheme'
 import { useStore } from '../store'
 
@@ -98,15 +98,16 @@ const forecastOption = computed(() => {
       trigger: 'axis',
       ...BASE_TOOLTIP,
       formatter: (ps) => {
+        if (!ps || !ps.length) return ''
         const i = ps[0].dataIndex
-        const parts = [months[i]]
+        const parts = [escapeHtml(months[i])]
         for (const p of ps) {
           if (p.value === null || p.value === undefined) continue
-          const unit = p.seriesName === 'GMV' ? '¥' + fmtMoney(p.value) : fmtNum(p.value) + ' 单'
-          parts.push(`${p.marker}${p.seriesName} ${unit}`)
+          const unit = p.seriesName.includes('GMV') ? '¥' + fmtMoney(p.value) : fmtNum(p.value) + ' 单'
+          parts.push(`${p.marker}${escapeHtml(p.seriesName)} ${unit}`)
         }
         const fb = fc.find(x => x.month === months[i])
-        if (fb) parts.push(`<span style="color:#94A3B8">${fb.basis}</span>`)
+        if (fb) parts.push(`<span style="color:#94A3B8">${escapeHtml(fb.basis)}</span>`)
         return parts.join('<br/>')
       }
     },

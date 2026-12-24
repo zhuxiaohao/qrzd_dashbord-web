@@ -44,7 +44,9 @@ async function loadAll() {
   loading.value = true
   error.value = ''
   const jobs = [
-    api.getSchedulerStatus().then(r => { sched.value = r.data }).catch(() => {}),
+    isAdmin.value
+      ? api.getSchedulerStatus().then(r => { sched.value = r.data }).catch(() => {})
+      : Promise.resolve(),
     api.getDqLatest().then(r => { dq.value = r.data }).catch(() => {}),
     api.getReportsList().then(r => { reports.value = r.reports || [] }).catch(() => {}),
     isAdmin.value
@@ -56,6 +58,8 @@ async function loadAll() {
 }
 
 async function runDq() {
+  if (reportBusy.value === 'dq') return
+  reportBusy.value = 'dq'
   notice.value = ''
   error.value = ''
   try {
@@ -64,6 +68,8 @@ async function runDq() {
     notice.value = `校验完成：${r.data.passed}/${r.data.checked} 项通过（${r.data.check_date}）`
   } catch (e) {
     error.value = e.message || '校验失败'
+  } finally {
+    if (reportBusy.value === 'dq') reportBusy.value = ''
   }
 }
 

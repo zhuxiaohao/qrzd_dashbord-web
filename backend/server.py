@@ -52,6 +52,7 @@ import scheduler as scheduler_mod  # noqa: E402
 from fastapi import FastAPI, HTTPException, Query, Request, Response  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
+from starlette.concurrency import run_in_threadpool  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 from dateutil.relativedelta import relativedelta  # noqa: E402
 
@@ -88,13 +89,21 @@ def _client_ip(request: Request) -> str:
 
 @app.middleware("http")
 async def no_cache_html(request, call_next):
-    """HTML 页面禁用缓存，避免重建后预览面板/浏览器仍加载旧版 JS 引用。"""
+    """HTML 页面禁用缓存 + 下发安全响应头（FE-02）。"""
     response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     accept = request.headers.get("accept", "")
     if "text/html" in accept and not request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
         response.headers["Pragma"] = "no-cache"
         response.headers["Expires"] = "0"
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
+            "script-src 'self'; font-src 'self' data:; connect-src 'self'",
+        )
     return response
 
 
@@ -107,7 +116,7 @@ TOKEN_REFRESH_THRESHOLD_SECONDS = 2 * 3600
 
 @app.middleware("http")
 async def auth_guard(request, call_next):
-    """登录鉴权 + 角色权限拦截（OPTIONS 预检放行）。"""
+    """登录鉴权 + 角色权限拦截（BE-04：同步鉴权卸载至线程池，不阻塞事件循环）。"""
     path = request.url.path
     if request.method == "OPTIONS":
         return await call_next(request)
@@ -118,7 +127,7 @@ async def auth_guard(request, call_next):
     auth_header = request.headers.get("authorization", "")
     if auth_header.lower().startswith("bearer "):
         token = auth_header[7:].strip()
-    user = auth_service.verify_token(token)
+    user = await run_in_threadpool(auth_service.verify_token, token)
     if not user:
         return JSONResponse(status_code=401, content={"detail": "未登录或登录已过期"})
     if not auth_service.api_allowed(user, request.method, path):
@@ -128,7 +137,7 @@ async def auth_guard(request, call_next):
     # 滑动续签：token 剩余有效期不足阈值时，随响应附带新 token，前端自动替换并延长登录态
     try:
         if response.status_code < 400:
-            fresh = auth_service.maybe_refresh_token(token, TOKEN_REFRESH_THRESHOLD_SECONDS)
+            fresh = await run_in_threadpool(auth_service.maybe_refresh_token, token, TOKEN_REFRESH_THRESHOLD_SECONDS)
             if fresh:
                 response.headers["X-New-Token"] = fresh
     except Exception:
@@ -138,39 +147,40 @@ async def auth_guard(request, call_next):
 
 @app.middleware("http")
 async def audit_guard(request, call_next):
-    """敏感操作审计留痕（导出/名单查询/目标修改/报表生成/质量校验）。"""
+    """敏感操作审计留痕（BE-04：卸载至线程池执行，避免阻塞事件循环）。"""
     response = await call_next(request)
     try:
         path = request.url.path
         if path.startswith("/api/") and audit_service.should_audit(request.method, path):
             user = getattr(request.state, "user", None) or {}
-            audit_service.log(
-                username=user.get("username", ""),
-                role=user.get("role", ""),
-                method=request.method,
-                path=path,
-                query=str(request.url.query or "")[:500],
-                status_code=response.status_code,
-                ip=_client_ip(request),
+            await run_in_threadpool(
+                audit_service.log,
+                user.get("username", ""),
+                user.get("role", ""),
+                request.method,
+                path,
+                str(request.url.query or "")[:500],
+                response.status_code,
+                _client_ip(request),
             )
-    except Exception:
-        pass
+    except Exception as ex:
+        print(f"[ERROR] audit_guard: {ex}", file=sys.stderr, flush=True)
     return response
 
 
-# CORS 可配置：最后注册 => Starlette LIFO 最外层，确保 401/403 响应同样携带 CORS 头
-_CORS_ORIGINS = [o.strip() for o in os.environ.get("QRZD_CORS_ORIGINS", "*").split(",") if o.strip()]
+# CORS 可配置（BE-09/FE-05）：默认空=同源，显式暴露 X-New-Token 与 Content-Disposition
+_RAW_CORS = os.environ.get("QRZD_CORS_ORIGINS", "").strip()
+_CORS_ORIGINS = [o.strip() for o in _RAW_CORS.split(",") if o.strip()]
 _ALLOW_WILDCARD = "*" in _CORS_ORIGINS
-if _ALLOW_WILDCARD:
-    print("[WARN] server: CORS 允许 *，已禁用 allow_credentials；生产环境请配置 QRZD_CORS_ORIGINS。")
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=_CORS_ORIGINS or ["*"],
-    allow_credentials=not _ALLOW_WILDCARD,
-    allow_methods=["*"],
-    allow_headers=["*"],
-    expose_headers=["X-New-Token"],
-)
+if _CORS_ORIGINS:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=_CORS_ORIGINS,
+        allow_credentials=not _ALLOW_WILDCARD,
+        allow_methods=["*"],
+        allow_headers=["*"],
+        expose_headers=["X-New-Token", "Content-Disposition"],
+    )
 
 
 # 输出目录（与 core_service 探测结果一致）
@@ -605,8 +615,11 @@ def api_me(request: Request):
 
 
 @app.post("/api/auth/logout")
-def api_logout():
-    # token 无状态，前端清除本地 token 即完成登出
+def api_logout(request: Request):
+    """BE-05：登出时吊销当前 token 的 jti。"""
+    auth_header = request.headers.get("authorization", "")
+    if auth_header.lower().startswith("bearer "):
+        auth_service.revoke_token_jti(auth_header[7:].strip())
     return {"ok": True}
 
 
@@ -668,8 +681,6 @@ def api_periods():
 def api_config():
     return {
         "finance_merchants": core_service.FINANCE_FIXED_MERCHANTS,
-        "tax_output_dir": TAX_OUTPUT_DIR,
-        "detail_output_dir": DETAIL_OUTPUT_DIR,
         "merged_subdir": MERGED_SUBDIR,
         "can_open_dir": sys.platform == "win32",
     }
@@ -699,7 +710,7 @@ def api_stats_overview():
     try:
         return {"ok": True, "data": stats_service.get_overview()}
     except Exception as ex:
-        raise HTTPException(status_code=500, detail=f"统计查询失败: {ex}")
+        traceback.print_exc(); raise HTTPException(status_code=500, detail="统计查询失败，请稍后重试")
 
 
 @app.get("/api/stats/trend")
@@ -708,7 +719,7 @@ def api_stats_trend(days: int = Query(30, ge=1, le=90), unit: str = Query("day",
     try:
         return {"ok": True, "data": stats_service.get_trend(days=days, unit=unit)}
     except Exception as ex:
-        raise HTTPException(status_code=500, detail=f"趋势查询失败: {ex}")
+        traceback.print_exc(); raise HTTPException(status_code=500, detail="趋势查询失败，请稍后重试")
 
 
 @app.get("/api/stats/channels")
@@ -717,7 +728,7 @@ def api_stats_channels():
     try:
         return {"ok": True, "data": stats_service.get_channel_distribution()}
     except Exception as ex:
-        raise HTTPException(status_code=500, detail=f"渠道统计失败: {ex}")
+        traceback.print_exc(); raise HTTPException(status_code=500, detail="渠道统计失败，请稍后重试")
 
 
 @app.get("/api/stats/top-merchants")
@@ -726,7 +737,7 @@ def api_stats_top_merchants(limit: int = Query(10, ge=1, le=30)):
     try:
         return {"ok": True, "data": stats_service.get_top_merchants(limit=limit)}
     except Exception as ex:
-        raise HTTPException(status_code=500, detail=f"商户排行查询失败: {ex}")
+        traceback.print_exc(); raise HTTPException(status_code=500, detail="商户排行查询失败，请稍后重试")
 
 
 @app.get("/api/stats/hourly")
@@ -735,7 +746,7 @@ def api_stats_hourly():
     try:
         return {"ok": True, "data": stats_service.get_hourly_distribution()}
     except Exception as ex:
-        raise HTTPException(status_code=500, detail=f"小时分布查询失败: {ex}")
+        traceback.print_exc(); raise HTTPException(status_code=500, detail="小时分布查询失败，请稍后重试")
 
 
 # ==============================================================================
@@ -746,7 +757,7 @@ def api_analytics_business(days: int = Query(180, ge=1, le=1095), start: Optiona
     try:
         return {"ok": True, "data": stats_service.get_business_analytics(days, start=start, end=end)}
     except Exception as ex:
-        raise HTTPException(status_code=500, detail=f"经营分析查询失败: {ex}")
+        traceback.print_exc(); raise HTTPException(status_code=500, detail="经营分析查询失败，请稍后重试")
 
 
 @app.get("/api/analytics/annual")
@@ -754,7 +765,7 @@ def api_analytics_annual():
     try:
         return {"ok": True, "data": stats_service.get_annual_analytics()}
     except Exception as ex:
-        raise HTTPException(status_code=500, detail=f"年度对比查询失败: {ex}")
+        traceback.print_exc(); raise HTTPException(status_code=500, detail="年度对比查询失败，请稍后重试")
 
 
 @app.get("/api/analytics/product")
@@ -762,7 +773,7 @@ def api_analytics_product(days: int = Query(90, ge=1, le=1095), limit: int = Que
     try:
         return {"ok": True, "data": stats_service.get_product_analytics(days, limit, start=start, end=end)}
     except Exception as ex:
-        raise HTTPException(status_code=500, detail=f"商品分析查询失败: {ex}")
+        traceback.print_exc(); raise HTTPException(status_code=500, detail="商品分析查询失败，请稍后重试")
 
 
 @app.get("/api/analytics/own-magazines")
@@ -770,7 +781,7 @@ def api_analytics_own_magazines(days: int = Query(90, ge=1, le=1095), start: Opt
     try:
         return {"ok": True, "data": stats_service.get_own_magazines_analytics(days, start=start, end=end)}
     except Exception as ex:
-        raise HTTPException(status_code=500, detail=f"自研杂志统计查询失败: {ex}")
+        traceback.print_exc(); raise HTTPException(status_code=500, detail="自研杂志统计查询失败，请稍后重试")
 
 
 @app.get("/api/analytics/user")
@@ -778,7 +789,7 @@ def api_analytics_user(days: int = Query(90, ge=1, le=1095), weeks: int = Query(
     try:
         return {"ok": True, "data": stats_service.get_user_analytics(days, weeks, start=start, end=end)}
     except Exception as ex:
-        raise HTTPException(status_code=500, detail=f"用户分析查询失败: {ex}")
+        traceback.print_exc(); raise HTTPException(status_code=500, detail="用户分析查询失败，请稍后重试")
 
 
 @app.get("/api/analytics/region")
@@ -786,7 +797,7 @@ def api_analytics_region(days: int = Query(90, ge=1, le=1095), start: Optional[s
     try:
         return {"ok": True, "data": stats_service.get_region_analytics(days, start=start, end=end)}
     except Exception as ex:
-        raise HTTPException(status_code=500, detail=f"区域分析查询失败: {ex}")
+        traceback.print_exc(); raise HTTPException(status_code=500, detail="区域分析查询失败，请稍后重试")
 
 
 @app.get("/api/analytics/region/cities")
@@ -794,7 +805,7 @@ def api_analytics_region_cities(province_id: int = Query(...), days: int = Query
     try:
         return {"ok": True, "data": stats_service.get_region_cities(province_id, days, start=start, end=end)}
     except Exception as ex:
-        raise HTTPException(status_code=500, detail=f"城市下钻查询失败: {ex}")
+        traceback.print_exc(); raise HTTPException(status_code=500, detail="城市下钻查询失败，请稍后重试")
 
 
 @app.get("/api/analytics/channel")
@@ -802,7 +813,7 @@ def api_analytics_channel(days: int = Query(90, ge=1, le=1095), start: Optional[
     try:
         return {"ok": True, "data": stats_service.get_channel_analytics(days, start=start, end=end)}
     except Exception as ex:
-        raise HTTPException(status_code=500, detail=f"渠道与质量查询失败: {ex}")
+        traceback.print_exc(); raise HTTPException(status_code=500, detail="渠道与质量查询失败，请稍后重试")
 
 
 @app.get("/api/analytics/screen")
@@ -810,7 +821,7 @@ def api_analytics_screen():
     try:
         return {"ok": True, "data": stats_service.get_screen_data()}
     except Exception as ex:
-        raise HTTPException(status_code=500, detail=f"大屏数据查询失败: {ex}")
+        traceback.print_exc(); raise HTTPException(status_code=500, detail="大屏数据查询失败，请稍后重试")
 
 
 # ==============================================================================
@@ -822,7 +833,7 @@ def api_analytics_subscription(days: int = Query(365, ge=1, le=1095), start: Opt
     try:
         return {"ok": True, "data": stats_service.get_subscription_analytics(days, start=start, end=end)}
     except Exception as ex:
-        raise HTTPException(status_code=500, detail=f"订阅续订查询失败: {ex}")
+        traceback.print_exc(); raise HTTPException(status_code=500, detail="订阅续订查询失败，请稍后重试")
 
 
 @app.get("/api/analytics/unrenewed")
@@ -833,7 +844,7 @@ def api_analytics_unrenewed(month: str = Query(...), limit: int = Query(200, ge=
     except ValueError as ex:
         raise HTTPException(status_code=400, detail=str(ex))
     except Exception as ex:
-        raise HTTPException(status_code=500, detail=f"未续订名单查询失败: {ex}")
+        traceback.print_exc(); raise HTTPException(status_code=500, detail="未续订名单查询失败，请稍后重试")
 
 
 @app.get("/api/analytics/pay")
@@ -842,7 +853,7 @@ def api_analytics_pay(days: int = Query(90, ge=1, le=1095), start: Optional[str]
     try:
         return {"ok": True, "data": stats_service.get_pay_analytics(days, start=start, end=end)}
     except Exception as ex:
-        raise HTTPException(status_code=500, detail=f"支付转化查询失败: {ex}")
+        traceback.print_exc(); raise HTTPException(status_code=500, detail="支付转化查询失败，请稍后重试")
 
 
 @app.get("/api/analytics/unpaid")
@@ -851,7 +862,7 @@ def api_analytics_unpaid(days: int = Query(90, ge=1, le=1095), limit: int = Quer
     try:
         return {"ok": True, "data": stats_service.get_unpaid_orders(days, start=start, end=end, limit=limit)}
     except Exception as ex:
-        raise HTTPException(status_code=500, detail=f"未支付名单查询失败: {ex}")
+        traceback.print_exc(); raise HTTPException(status_code=500, detail="未支付名单查询失败，请稍后重试")
 
 
 @app.get("/api/analytics/school")
@@ -860,7 +871,7 @@ def api_analytics_school(days: int = Query(90, ge=1, le=1095), limit: int = Quer
     try:
         return {"ok": True, "data": stats_service.get_school_analytics(days, start=start, end=end, limit=limit)}
     except Exception as ex:
-        raise HTTPException(status_code=500, detail=f"学校分析查询失败: {ex}")
+        traceback.print_exc(); raise HTTPException(status_code=500, detail="学校分析查询失败，请稍后重试")
 
 
 @app.get("/api/analytics/school/detail")
@@ -871,7 +882,7 @@ def api_analytics_school_detail(school_id: int = Query(...), days: int = Query(9
     except ValueError as ex:
         raise HTTPException(status_code=404, detail=str(ex))
     except Exception as ex:
-        raise HTTPException(status_code=500, detail=f"单校档案查询失败: {ex}")
+        traceback.print_exc(); raise HTTPException(status_code=500, detail="单校档案查询失败，请稍后重试")
 
 
 # ==============================================================================
@@ -990,7 +1001,7 @@ def api_export(topic: str, days: int = Query(90, ge=1, le=1095), start: Optional
     except ValueError as ex:
         raise HTTPException(status_code=400, detail=str(ex))
     except Exception as ex:
-        raise HTTPException(status_code=500, detail=f"导出失败: {ex}")
+        traceback.print_exc(); raise HTTPException(status_code=500, detail="导出失败，请稍后重试")
     from urllib.parse import quote
     headers = {"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"}
     return Response(
@@ -1017,7 +1028,7 @@ def api_dq_latest():
     try:
         return {"ok": True, "data": dq_mod.latest()}
     except Exception as ex:
-        raise HTTPException(status_code=500, detail=f"数据质量查询失败: {ex}")
+        traceback.print_exc(); raise HTTPException(status_code=500, detail="数据质量查询失败，请稍后重试")
 
 
 @app.post("/api/dq/run")
@@ -1028,7 +1039,7 @@ def api_dq_run(day: Optional[str] = Query(None)):
     except ValueError as ex:
         raise HTTPException(status_code=400, detail=str(ex))
     except Exception as ex:
-        raise HTTPException(status_code=500, detail=f"数据质量校验失败: {ex}")
+        traceback.print_exc(); raise HTTPException(status_code=500, detail="数据质量校验失败，请稍后重试")
 
 
 class ReportRequest(BaseModel):
@@ -1050,7 +1061,7 @@ def api_reports_generate(req: ReportRequest):
     try:
         return {"ok": True, "data": report_service.generate(kind)}
     except Exception as ex:
-        raise HTTPException(status_code=500, detail=f"报表生成失败: {ex}")
+        traceback.print_exc(); raise HTTPException(status_code=500, detail="报表生成失败，请稍后重试")
 
 
 @app.get("/api/reports/download")
@@ -1092,7 +1103,7 @@ def api_targets_get(month: Optional[str] = Query(None)):
     except ValueError as ex:
         raise HTTPException(status_code=400, detail=str(ex))
     except Exception as ex:
-        raise HTTPException(status_code=500, detail=f"目标进度查询失败: {ex}")
+        traceback.print_exc(); raise HTTPException(status_code=500, detail="目标进度查询失败，请稍后重试")
 
 
 class TargetRequest(BaseModel):
@@ -1116,7 +1127,7 @@ def api_targets_save(req: TargetRequest, request: Request):
     except ValueError as ex:
         raise HTTPException(status_code=400, detail=str(ex))
     except Exception as ex:
-        raise HTTPException(status_code=500, detail=f"目标保存失败: {ex}")
+        traceback.print_exc(); raise HTTPException(status_code=500, detail="目标保存失败，请稍后重试")
 
 
 @app.get("/api/analytics/alerts")
@@ -1125,7 +1136,7 @@ def api_analytics_alerts():
     try:
         return {"ok": True, "data": stats_service.get_alerts()}
     except Exception as ex:
-        raise HTTPException(status_code=500, detail=f"预警查询失败: {ex}")
+        traceback.print_exc(); raise HTTPException(status_code=500, detail="预警查询失败，请稍后重试")
 
 
 @app.get("/api/analytics/forecast")
@@ -1134,7 +1145,7 @@ def api_analytics_forecast(months: int = Query(3, ge=1, le=6)):
     try:
         return {"ok": True, "data": stats_service.get_forecast(months)}
     except Exception as ex:
-        raise HTTPException(status_code=500, detail=f"销量预测查询失败: {ex}")
+        traceback.print_exc(); raise HTTPException(status_code=500, detail="销量预测查询失败，请稍后重试")
 
 
 @app.get("/api/analytics/rfm")
@@ -1143,7 +1154,7 @@ def api_analytics_rfm(days: int = Query(365, ge=30, le=1095)):
     try:
         return {"ok": True, "data": stats_service.get_rfm_analysis(days)}
     except Exception as ex:
-        raise HTTPException(status_code=500, detail=f"RFM 分析查询失败: {ex}")
+        traceback.print_exc(); raise HTTPException(status_code=500, detail="RFM 分析查询失败，请稍后重试")
 
 
 # ==============================================================================
@@ -1180,7 +1191,9 @@ def _start_task(status_text, target_fn, indeterminate=True):
 # ---- 模块一：税局报送 -------------------------------------------------------
 @app.post("/api/task/tax")
 def api_task_tax(req: TaskRequest):
-    mode = req.mode or "all"
+    mode = (req.mode or "all").strip().lower()
+    if mode not in ("all", "abc", "ll", "merge"):
+        raise HTTPException(status_code=400, detail=f"不支持的任务模式: {mode}")
 
     status_map = {
         "all": "正在提取双渠道数据并生成税局报送表...",
@@ -1446,7 +1459,7 @@ def _safe_list_dir(directory, base_label):
                 pass
     files.sort(key=lambda x: x["mtime"], reverse=True)
     packages.sort(key=lambda x: x["mtime"], reverse=True)
-    return {"ok": True, "dir": base_label, "exists": True, "path": directory, "files": files, "packages": packages}
+    return {"ok": True, "dir": base_label, "exists": True, "files": files, "packages": packages}
 
 
 @app.get("/api/files")

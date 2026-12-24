@@ -9,15 +9,16 @@
 -- 兼容: MySQL 5.6.16
 -- ============================================================================
 
-SET @today_start   = CURDATE();
+SET @today_start    = CURDATE();
 SET @tomorrow_start = DATE_ADD(CURDATE(), INTERVAL 1 DAY);
+SET @stat_date      = @today_start;
 
-DELETE FROM qrzd_stats_pay_funnel WHERE stat_date = CURDATE();
+DELETE FROM qrzd_stats_pay_funnel WHERE stat_date = @stat_date;
 
 INSERT INTO qrzd_stats_pay_funnel
   (stat_date, channel, orders_total, orders_paid, orders_unpaid, gmv_paid, avg_pay_minutes, updated_at)
 SELECT
-  CURDATE(),
+  @stat_date,
   payment_channel,
   COUNT(*),
   SUM(CASE WHEN pay_status = 2 THEN 1 ELSE 0 END),
@@ -36,7 +37,7 @@ GROUP BY payment_channel;
 INSERT INTO qrzd_stats_pay_funnel
   (stat_date, channel, orders_total, orders_paid, orders_unpaid, gmv_paid, avg_pay_minutes, updated_at)
 SELECT
-  CURDATE(),
+  @stat_date,
   0,
   COUNT(*),
   SUM(CASE WHEN pay_status = 2 THEN 1 ELSE 0 END),
@@ -50,12 +51,12 @@ WHERE status = 0
   AND created_at >= @today_start
   AND created_at <  @tomorrow_start;
 
-DELETE FROM qrzd_stats_school_daily WHERE stat_date = CURDATE();
+DELETE FROM qrzd_stats_school_daily WHERE stat_date = @stat_date;
 
 INSERT INTO qrzd_stats_school_daily
   (stat_date, school_id, orders, users, gmv, refund_orders, refund_amount, updated_at)
 SELECT
-  CURDATE(),
+  @stat_date,
   school_id,
   COUNT(*),
   COUNT(DISTINCT uid),

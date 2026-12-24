@@ -145,6 +145,17 @@ const currentView = computed(() => ({
 const currentNav = computed(() => visibleNav.value.find(n => n.key === current.value) || { label: '运营概览', icon: 'grid' })
 const isReportView = computed(() => ['tax', 'detail', 'finance'].includes(current.value))
 const reportCategory = computed(() => current.value === 'tax' ? 'tax' : 'detail')
+/** 进度与运行日志面板展开态（空闲时默认收起） */
+const runPanelOpen = ref(false)
+watch(() => state.running, (running) => {
+  if (running) runPanelOpen.value = true
+}, { immediate: true })
+watch(() => state.lastLaunchSeq, (seq) => {
+  if (seq > 0) runPanelOpen.value = true
+})
+watch(current, () => {
+  if (!state.running) runPanelOpen.value = false
+})
 
 function navigate(key) {
   if (state.user && !allowedKeys().includes(key)) return
@@ -277,14 +288,21 @@ function avatarText() {
         <Dashboard v-if="current === 'dashboard'" @navigate="navigate" />
 
         <template v-else-if="isReportView">
+          <TimeRangeCard />
           <div class="report-layout">
-            <div class="report-main">
-              <TimeRangeCard />
+            <div class="card report-main report-main-card">
               <component :is="currentView" />
+              <div class="run-section" :class="{ open: runPanelOpen }">
+                <StatusPanel
+                  embedded
+                  :open="runPanelOpen"
+                  :log-count="state.logs.length"
+                  @toggle="runPanelOpen = !runPanelOpen"
+                />
+                <LogConsole v-if="runPanelOpen" embedded />
+              </div>
             </div>
             <div class="report-side">
-              <StatusPanel />
-              <LogConsole />
               <ReportFilesPanel :category="reportCategory" :module="current" />
             </div>
           </div>

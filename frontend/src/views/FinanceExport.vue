@@ -1,5 +1,5 @@
 <script setup>
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
 import { useStore } from '../store'
 import Icon from '../components/Icon.vue'
 
@@ -8,13 +8,23 @@ const splitByMonth = ref(true)
 const launching = ref(false)
 const selection = ref('【全部商户】(农行与连连双渠道)')
 
-const financeOptions = [
-  '【全部商户】(农行与连连双渠道)',
-  '杭州贝乐文化传播有限公司（农行+连连）',
-  '杭州经纬图书有限公司（农行+连连）',
-  '湖州微笑教育科技有限公司（农行+连连）',
-  '浙江博学好少年教育科技发展有限公司（仅连连）'
-]
+const merchantLabels = computed(() => {
+  const list = state.config?.finance_merchants || []
+  if (!list.length) {
+    return [
+      '杭州贝乐文化传播有限公司（农行+连连）',
+      '杭州经纬图书有限公司（农行+连连）',
+      '湖州微笑教育科技有限公司（农行+连连）',
+      '浙江博学好少年教育科技发展有限公司（仅连连）'
+    ]
+  }
+  return list.map(m => {
+    const ch = m.abc_id && m.llpay_id ? '农行+连连' : (m.abc_id ? '仅农行' : '仅连连')
+    return `${m.merchant_name}（${ch}）`
+  })
+})
+
+const financeOptions = computed(() => ['【全部商户】(农行与连连双渠道)', ...merchantLabels.value])
 
 async function run() {
   if (state.running || launching.value) return
@@ -30,9 +40,7 @@ async function run() {
 <template>
   <div class="report-form-wrap">
     <div v-if="state.error" class="error-banner">{{ state.error }}</div>
-
-    <div class="card">
-      <div class="card-title"><Icon name="file" :size="16" />财务账单对账导出（固定商户）</div>
+    <div class="card-title"><Icon name="file" :size="16" />财务账单对账导出（固定商户）</div>
       <div class="section-banner">
         按财务固定商户清单导出农行订单流水与连连提款单明细；若某渠道在选定周期内无数据，自动建立空目录留痕。
       </div>
@@ -62,10 +70,7 @@ async function run() {
 
         <div class="k">固定商户</div>
         <div class="v">
-          <span class="tag">杭州贝乐文化传播有限公司（农行+连连）</span>
-          <span class="tag">杭州经纬图书有限公司（农行+连连）</span>
-          <span class="tag">湖州微笑教育科技有限公司（农行+连连）</span>
-          <span class="tag">浙江博学好少年教育科技发展有限公司（仅连连）</span>
+          <span v-for="m in merchantLabels" :key="m" class="tag">{{ m }}</span>
         </div>
       </div>
 
@@ -74,6 +79,5 @@ async function run() {
           <Icon name="play" :size="14" />导出财务双渠道对账单
         </button>
       </div>
-    </div>
   </div>
 </template>

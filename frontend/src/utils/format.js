@@ -40,6 +40,15 @@ export function growthClass(n) {
   return Number(n) > 0 ? 'up' : 'down'
 }
 
+export function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
 // 省份名归一化为 ECharts 中国地图使用的简称（如 广东省 → 广东、内蒙古自治区 → 内蒙古）
 export function normalizeProvince(name) {
   let n = name || ''

@@ -83,6 +83,7 @@ const annualOption = computed(() => {
       trigger: 'axis',
       ...BASE_TOOLTIP,
       formatter: (ps) => {
+        if (!ps || !ps.length) return ''
         const r = rows[ps[0].dataIndex] || {}
         const yoy = r.yoy || {}
         return `${r.year} 年（${r.complete ? '全年' : '截至今日'}）<br/>` +
@@ -151,6 +152,7 @@ const growthOption = computed(() => {
       trigger: 'axis',
       ...BASE_TOOLTIP,
       formatter: (ps) => {
+        if (!ps || !ps.length) return ''
         const m = ms[ps[0].dataIndex] || {}
         return `${m.m}月<br/>GMV同比：${fmtGrowth(m.gmv_yoy)}<br/>订单同比：${fmtGrowth(m.orders_yoy)}`
       },

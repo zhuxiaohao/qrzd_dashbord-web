@@ -20,6 +20,7 @@ APScheduler 定时任务（P7：web 进程与调度进程剥离）
 """
 import argparse
 import os
+import signal
 import threading
 import time
 import traceback
@@ -37,7 +38,8 @@ JOB_STATE_TABLE = "qrzd_stats_job_state"
 
 _scheduler = None
 _lock = threading.Lock()
-_run_lock = threading.Lock()
+_refresh_lock = threading.Lock()
+_report_lock = threading.Lock()
 _status = {
     "started": False,
     "started_at": None,
@@ -111,36 +113,48 @@ def _persist_state(name, payload):
         traceback.print_exc()
 
 
-def _record(name):
+def _record(name, group="refresh"):
     def wrapper(fn):
         def inner():
             t0 = time.time()
-            # P1-05：进程内互斥锁 + MySQL GET_LOCK 防止 daily/today/repair 并发撞车
-            if not _run_lock.acquire(blocking=False):
-                print(f"[INFO] scheduler: 跳过 {name}（已有刷新任务正在运行）", flush=True)
+            # DATA-08：拆分刷新锁与报表锁，避免周报/月报阻塞 30 分钟补刷
+            proc_lock = _report_lock if group == "report" else _refresh_lock
+            if not proc_lock.acquire(blocking=False):
+                print(f"[INFO] scheduler: 跳过 {name}（同组任务正在运行）", flush=True)
                 return
             lock_conn = None
             got_db_lock = False
             try:
                 if name in ("last_daily", "last_today", "last_repair"):
-                    try:
-                        lock_conn = core_service.get_db_connection(core_service.DB_CONFIG, pooled=False)
-                        with lock_conn.cursor() as cur:
-                            cur.execute("SELECT GET_LOCK('qrzd_stats_refresh', 0) AS lk")
-                            row = cur.fetchone()
-                            got_db_lock = bool(row and row.get("lk") == 1)
-                        if not got_db_lock:
-                            print(f"[INFO] scheduler: 跳过 {name}（其他实例持有 qrzd_stats_refresh 锁）", flush=True)
-                            return
-                    except Exception:
-                        # 无法获取锁连接时降级放行（避免测试或瞬时抖动阻塞）
-                        got_db_lock = False
-                        if lock_conn is not None:
-                            try:
-                                lock_conn.close()
-                            except Exception:
-                                pass
-                            lock_conn = None
+                    for attempt in range(2):
+                        try:
+                            lock_conn = core_service.get_db_connection(core_service.DB_CONFIG, pooled=False)
+                            with lock_conn.cursor() as cur:
+                                cur.execute("SELECT GET_LOCK('qrzd_stats_refresh', 0) AS lk")
+                                row = cur.fetchone()
+                                got_db_lock = bool(row and row.get("lk") == 1)
+                            break
+                        except Exception as lerr:
+                            if lock_conn is not None:
+                                try:
+                                    lock_conn.close()
+                                except Exception:
+                                    pass
+                                lock_conn = None
+                            if attempt == 0:
+                                time.sleep(0.5)
+                            else:
+                                print(f"[ERROR] scheduler: GET_LOCK 异常，fail-closed 跳过 {name}: {lerr}", flush=True)
+                                _status[name] = {
+                                    "ok": False,
+                                    "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                                    "duration": round(time.time() - t0, 1),
+                                    "error": f"GET_LOCK 失败: {lerr}",
+                                }
+                                return
+                    if not got_db_lock:
+                        print(f"[INFO] scheduler: 跳过 {name}（其他实例持有 qrzd_stats_refresh 锁）", flush=True)
+                        return
                 n = fn()
                 _status[name] = {
                     "ok": True,
@@ -169,7 +183,7 @@ def _record(name):
                         lock_conn.close()
                     except Exception:
                         pass
-                _run_lock.release()
+                proc_lock.release()
                 if name in _status and _status[name] is not None:
                     _persist_state(name, _status[name])
                 stats_service.clear_cache()
@@ -250,13 +264,13 @@ def run_recent_repair():
     return n
 
 
-@_record("last_report")
+@_record("last_weekly_report", group="report")
 def run_weekly_report():
     import report_service
     return report_service.generate("weekly")
 
 
-@_record("last_report")
+@_record("last_monthly_report", group="report")
 def run_monthly_report():
     import report_service
     return report_service.generate("monthly")
@@ -324,6 +338,19 @@ def run_worker():
     _status["mode"] = "worker"
     print(f"[scheduler] Worker 启动 pid={os.getpid()} 时区={sched.timezone}；"
           "每日 02:00 昨日增量 / 每 30 分钟当日补刷 + 近 7 天回溯修复 / 周一 08:00 周报 / 每月 1 日 08:00 月报")
+    def _handle_sig(signum, _frame):
+        print(f"[scheduler] 收到信号 {signum}，准备优雅退出...", flush=True)
+        try:
+            sched.shutdown(wait=True)
+        except Exception:
+            pass
+
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        try:
+            signal.signal(sig, _handle_sig)
+        except Exception:
+            pass
+
     try:
         sched.start()
     except (KeyboardInterrupt, SystemExit):
@@ -397,7 +424,7 @@ def main():
             "repair": run_recent_repair,
             "weekly": run_weekly_report,
             "monthly": run_monthly_report,
-            "preg": lambda: run_daily_refresh(),
+            "preg": lambda: _run_sql_file("17_refresh_preg_daily.sql"),
             "rfm": lambda: stats_service.write_rfm_snapshot(),
         }[args.once]
         fn()

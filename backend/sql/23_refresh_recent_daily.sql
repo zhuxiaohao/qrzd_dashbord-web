@@ -13,6 +13,8 @@
 -- ============================================================================
 
 SET @cutoff = DATE_SUB(CURDATE(), INTERVAL 7 DAY);
+SET @today_start = CURDATE();
+SET @today_end = DATE_ADD(CURDATE(), INTERVAL 1 DAY);
 
 -- ----------------------------------------------------------------------------
 -- 1) 日宽表（渠道 1/2 + 全渠道 0）
@@ -181,9 +183,9 @@ WHERE status = 0
 GROUP BY DATE_FORMAT(created_at, '%Y-%m-%d %H:00:00');
 
 -- ----------------------------------------------------------------------------
--- 7) 用户首单表（仅重算首单时间落在窗口内的用户）
+-- 7) 用户首单表（DATA-02：回补上界扩展至 @today_end，防止今日复购订单被误删后缺失）
 -- ----------------------------------------------------------------------------
-DELETE FROM qrzd_stats_user_first_order WHERE first_order_at >= @cutoff AND first_order_at < CURDATE();
+DELETE FROM qrzd_stats_user_first_order WHERE first_order_at >= @cutoff AND first_order_at < @today_start;
 
 INSERT INTO qrzd_stats_user_first_order (uid, first_order_at, updated_at)
 SELECT
@@ -194,7 +196,7 @@ FROM qrzd_trade
 WHERE status = 0
   AND trade_status IN (2, 3, 4, 5, 9, 14)
   AND created_at >= @cutoff
-  AND created_at <  CURDATE()
+  AND created_at <  @today_end
   AND uid IS NOT NULL
 GROUP BY uid
 ON DUPLICATE KEY UPDATE

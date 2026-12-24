@@ -13,6 +13,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
+import core_service
 import stats_service
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -20,13 +21,13 @@ REPORT_DIR = os.path.join(BASE_DIR, "reports")
 
 
 def _sheet(ws, headers, rows):
-    ws.append(headers)
+    ws.append([core_service.sanitize_spreadsheet_cell(h) for h in headers])
     for cell in ws[1]:
         cell.font = Font(bold=True)
         cell.fill = PatternFill("solid", fgColor="E2E8F0")
         cell.alignment = Alignment(vertical="center")
     for row in rows:
-        ws.append(row)
+        ws.append([core_service.sanitize_spreadsheet_cell(v) for v in row])
     for i, h in enumerate(headers, 1):
         ws.column_dimensions[get_column_letter(i)].width = max(12, min(48, len(str(h)) * 2 + 4))
     ws.freeze_panes = "A2"
@@ -112,7 +113,9 @@ def generate(kind="weekly"):
 
     os.makedirs(REPORT_DIR, exist_ok=True)
     path = os.path.join(REPORT_DIR, fname)
-    wb.save(path)
+    tmp_path = path + ".part"
+    wb.save(tmp_path)
+    os.replace(tmp_path, path)
     return {
         "kind": kind,
         "file": fname,
@@ -145,7 +148,14 @@ def report_path(name):
     safe = os.path.basename(str(name or ""))
     if not safe.lower().endswith(".xlsx"):
         raise ValueError("非法文件名")
-    p = os.path.join(REPORT_DIR, safe)
-    if not os.path.isfile(p):
+    base_real = os.path.realpath(REPORT_DIR)
+    full_real = os.path.realpath(os.path.join(base_real, safe))
+    try:
+        common = os.path.commonpath([base_real, full_real])
+    except ValueError:
+        raise ValueError("非法路径")
+    if common != base_real or full_real == base_real:
+        raise ValueError("非法路径")
+    if not os.path.isfile(full_real):
         raise ValueError("报表不存在")
-    return p
+    return full_real

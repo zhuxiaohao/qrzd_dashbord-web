@@ -4,7 +4,7 @@ import * as api from '../api'
 import Icon from '../components/Icon.vue'
 import EChart from '../components/EChart.vue'
 import AnalyticsRange from '../components/AnalyticsRange.vue'
-import { fmtNum, fmtMoney, fmtGrowth, growthClass } from '../utils/format'
+import { fmtNum, fmtMoney, fmtGrowth, growthClass, escapeHtml } from '../utils/format'
 import {
   CHART_COLORS, BASE_TOOLTIP, categoryAxis, valueAxis, topLegend,
   cartesianGrid, lineSeries, barSeries, donutOption
@@ -40,9 +40,10 @@ const rfmOption = computed(() => {
       axisPointer: { type: 'shadow' },
       ...BASE_TOOLTIP,
       formatter: (ps) => {
+        if (!ps || !ps.length) return ''
         const s = segs[ps[0].dataIndex]
         if (!s) return ''
-        return `${s.segment}<br/>人数 ${fmtNum(s.users)}（${s.share_users}%）<br/>GMV ¥${fmtMoney(s.gmv)}（${s.share_gmv}%）<br/>人均 ¥${fmtMoney(s.avg_amount)}`
+        return `${escapeHtml(s.segment)}<br/>人数 ${fmtNum(s.users)}（${s.share_users}%）<br/>GMV ¥${fmtMoney(s.gmv)}（${s.share_gmv}%）<br/>人均 ¥${fmtMoney(s.avg_amount)}`
       }
     },
     legend: topLegend(['人数占比', 'GMV占比'], { top: 0, left: 0 }),
@@ -122,10 +123,11 @@ const semesterRetentionOption = computed(() => {
       axisPointer: { type: 'shadow' },
       ...BASE_TOOLTIP,
       formatter: (ps) => {
+        if (!ps || !ps.length) return ''
         const x = sr[ps[0].dataIndex]
         if (!x) return ''
-        return `${x.semester}${x.ongoing ? '（进行中）' : ''}<br/>`
-          + `对比上学期：${x.prev_semester}（${fmtNum(x.prev_users)} 人）<br/>`
+        return `${escapeHtml(x.semester)}${x.ongoing ? '（进行中）' : ''}<br/>`
+          + `对比上学期：${escapeHtml(x.prev_semester)}（${fmtNum(x.prev_users)} 人）<br/>`
           + `本学期下单：${fmtNum(x.cur_users)} 人<br/>`
           + `上学期老客留存：${fmtNum(x.retained_users)} 人<br/>`
           + `跨学期留存率：${x.retention_rate}%`

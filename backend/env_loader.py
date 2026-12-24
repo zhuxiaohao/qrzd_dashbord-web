@@ -8,15 +8,16 @@ _LOADED = False
 def load_dotenv_once(env_path=None):
     """读取 dashbord-web/.env（幂等，进程内默认只加载一次）。"""
     global _LOADED
-    if _LOADED and env_path is None:
+    is_default = env_path is None
+    if _LOADED and is_default:
         return
-    if env_path is None:
+    if is_default:
         env_path = os.path.join(
             os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
             ".env",
         )
     if not os.path.isfile(env_path):
-        if env_path is None:
+        if is_default:
             _LOADED = True
         return
     try:

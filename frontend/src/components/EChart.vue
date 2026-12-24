@@ -14,37 +14,44 @@ const emit = defineEmits(['chartClick'])
 const el = ref(null)
 let chart = null
 let resizeObserver = null
+let unmounted = false
 
-// 窄屏（手机）图表微调：缩小坐标轴/图例字号、收窄类目轴标签宽度，避免标签拥挤或与工具箱重叠
+// 窄屏（手机）图表微调：浅拷贝避免原地污染 props.option（FE-07）
+function cloneAxis(axis) {
+  if (Array.isArray(axis)) return axis.map(a => a ? { ...a, axisLabel: a.axisLabel ? { ...a.axisLabel } : undefined } : a)
+  return axis ? { ...axis, axisLabel: axis.axisLabel ? { ...axis.axisLabel } : undefined } : axis
+}
+
 function applyNarrowTweaks(opt) {
   const shrinkAxis = (axis) => {
     const list = Array.isArray(axis) ? axis : (axis ? [axis] : [])
     for (const ax of list) {
       if (!ax || !ax.axisLabel) continue
       ax.axisLabel.fontSize = Math.min(Number(ax.axisLabel.fontSize) || 10, 9)
-      // 类目轴标签（如横向条形图的长名称）：限制最大宽度，避免挤占绘图区
       if (ax.type === 'category' && typeof ax.axisLabel.width === 'number' && ax.axisLabel.width > 92) {
         ax.axisLabel.width = 92
       }
     }
   }
+  if (opt.xAxis) opt.xAxis = cloneAxis(opt.xAxis)
+  if (opt.yAxis) opt.yAxis = cloneAxis(opt.yAxis)
   shrinkAxis(opt.xAxis)
   shrinkAxis(opt.yAxis)
   if (opt.legend && !Array.isArray(opt.legend)) {
+    opt.legend = { ...opt.legend, textStyle: opt.legend.textStyle ? { ...opt.legend.textStyle } : undefined }
     if (opt.legend.textStyle) opt.legend.textStyle.fontSize = Math.min(Number(opt.legend.textStyle.fontSize) || 11, 10)
     if (opt.legend.itemWidth) opt.legend.itemWidth = Math.min(opt.legend.itemWidth, 16)
     if (opt.legend.itemHeight) opt.legend.itemHeight = Math.min(opt.legend.itemHeight, 8)
   }
-  // 横向条形图（类目在 Y 轴）：窄屏下数值标签可能顶到右上角「保存图片」图标，增加顶部留白
   const hasCategoryY = (() => {
     const ys = Array.isArray(opt.yAxis) ? opt.yAxis : (opt.yAxis ? [opt.yAxis] : [])
     return ys.some(a => a && a.type === 'category')
   })()
   if (opt.grid && !Array.isArray(opt.grid)) {
-    // 左侧条形图/双轴图：窄屏下收紧留白
-    if (typeof opt.grid.right === 'number' && opt.grid.right > 24) opt.grid.right = 24
-    // 顶部多留一点空间，避免右上角「保存图片」图标与右侧 Y 轴顶部刻度或在条形数值标签重叠
-    if (typeof opt.grid.top === 'number') opt.grid.top += hasCategoryY ? 28 : 12
+    const g = { ...opt.grid }
+    if (typeof g.right === 'number' && g.right > 24) g.right = 24
+    if (typeof g.top === 'number') g.top += hasCategoryY ? 28 : 12
+    opt.grid = g
   }
 }
 
@@ -92,6 +99,7 @@ function render() {
 
 onMounted(async () => {
   await nextTick()
+  if (unmounted || !el.value) return
   render()
   resizeObserver = new ResizeObserver(() => chart && chart.resize())
   resizeObserver.observe(el.value)
@@ -100,6 +108,7 @@ onMounted(async () => {
 watch(() => props.option, () => render(), { deep: true })
 
 onUnmounted(() => {
+  unmounted = true
   if (resizeObserver) resizeObserver.disconnect()
   if (chart) { chart.dispose(); chart = null }
 })

@@ -7,7 +7,10 @@ import copy
 import math
 import queue
 import threading
-import pymysql
+try:
+    import pymysql
+except ImportError:
+    pymysql = None
 import pandas as pd
 import numpy as np
 from decimal import Decimal, ROUND_HALF_UP, InvalidOperation
@@ -26,12 +29,13 @@ from env_loader import load_dotenv_once
 load_dotenv_once()
 
 DB_CONFIG = {
-    'host': os.environ.get('QRZD_DB_HOST', 'rdszr1dg9486t8lwo9c9qo.mysql.rds.aliyuncs.com'),
+    'host': os.environ.get('QRZD_DB_HOST', '').strip(),
     'port': int(os.environ.get('QRZD_DB_PORT', '3306')),
-    'user': os.environ.get('QRZD_DB_USER', 'weixiao'),
+    'user': os.environ.get('QRZD_DB_USER', '').strip(),
     'password': os.environ.get('QRZD_DB_PASSWORD', ''),
     'database': os.environ.get('QRZD_DB_NAME', 'qrzd'),
-    'charset': 'utf8mb4'
+    'charset': 'utf8mb4',
+    'ssl_ca': os.environ.get('QRZD_DB_SSL_CA', '').strip(),
 }
 if not DB_CONFIG['password']:
     print('[WARN] core_service: 未配置环境变量 QRZD_DB_PASSWORD（数据库密码为空），'
@@ -210,18 +214,39 @@ def autofit_excel_writer(writer, min_width=14, max_width=60, padding=4, sample_r
         print(f"[WARN] 调整Excel列宽失败: {e}")
 
 
-# 轻量线程安全 MySQL 连接池（无外部依赖，按 db_config 隔离）
+_FORMULA_PREFIXES = ('=', '+', '-', '@', '\t', '\r')
+
+
+def sanitize_spreadsheet_cell(val):
+    """BE-06：中和 CSV/Excel 公式注入前缀（保留 int/float/Decimal 等数值类型不变）。"""
+    if isinstance(val, str):
+        stripped = val.lstrip()
+        if stripped and stripped[0] in _FORMULA_PREFIXES:
+            return "'" + val
+    return val
+
+
+def safe_filename_segment(text, max_len=80):
+    """BE-08：清洗商户名/商户号，消除路径穿越与非法字符。"""
+    cleaned = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', '_', str(text or '').strip())
+    cleaned = cleaned.replace('..', '_').strip(' ._')
+    return (cleaned or 'unnamed')[:max_len]
+
+
+# 轻量线程安全 MySQL 连接池（BE-13：BoundedSemaphore 限流 + 可选 TLS + 东八区时区）
 _POOL_LOCK = threading.Lock()
 _POOLS = {}
+_POOL_SEMS = {}
 _POOL_MAX_SIZE = int(os.environ.get('QRZD_DB_POOL_SIZE', '8'))
 
 
 class _PooledConnection:
-    """代理 pymysql 连接：close() 时归还连接池而非断开 TCP。"""
+    """代理 pymysql 连接：close() 时归还连接池并释放信号量。"""
 
-    def __init__(self, pool_key, conn):
+    def __init__(self, pool_key, conn, sem=None):
         self._pool_key = pool_key
         self._conn = conn
+        self._sem = sem
         self._closed = False
 
     def __getattr__(self, name):
@@ -232,30 +257,41 @@ class _PooledConnection:
             return
         self._closed = True
         conn = self._conn
+        sem = self._sem
         self._conn = None
-        if conn is None:
-            return
+        self._sem = None
         try:
-            if not conn.open:
-                return
-            conn.rollback()
-        except Exception:
-            try:
-                conn.close()
-            except Exception:
-                pass
-            return
-        q = _POOLS.get(self._pool_key)
-        if q is not None:
-            try:
-                q.put_nowait(conn)
-                return
-            except queue.Full:
-                pass
-        try:
-            conn.close()
-        except Exception:
-            pass
+            if conn is not None:
+                try:
+                    if not conn.open:
+                        conn = None
+                    else:
+                        conn.rollback()
+                except Exception:
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
+                    conn = None
+            if conn is not None:
+                q = _POOLS.get(self._pool_key)
+                if q is not None:
+                    try:
+                        q.put_nowait(conn)
+                        conn = None
+                    except queue.Full:
+                        pass
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+        finally:
+            if sem is not None:
+                try:
+                    sem.release()
+                except ValueError:
+                    pass
 
 
 def _pool_key(db_config):
@@ -265,11 +301,21 @@ def _pool_key(db_config):
         db_config.get('user', 'root'),
         db_config.get('database', 'qrzd'),
         db_config.get('charset', 'utf8mb4'),
+        str(db_config.get('ssl_ca') or ''),
     )
 
 
+def _require_pymysql():
+    global pymysql
+    if pymysql is None:
+        import pymysql as _pm
+        pymysql = _pm
+    return pymysql
+
+
 def get_db_connection(db_config, pooled=True):
-    """获取数据库连接（默认从进程内连接池借出，close() 自动归还）。"""
+    """获取数据库连接（BE-13/DATA-06：连接池限流、可选 TLS、强制 +08:00 会话时区）。"""
+    pm = _require_pymysql()
     conn_params = {
         'host': db_config.get('host', 'localhost'),
         'port': int(db_config.get('port', 3306)),
@@ -277,54 +323,76 @@ def get_db_connection(db_config, pooled=True):
         'password': db_config.get('password', ''),
         'database': db_config.get('database', 'qrzd'),
         'charset': db_config.get('charset', 'utf8mb4'),
-        'cursorclass': pymysql.cursors.DictCursor,
+        'cursorclass': pm.cursors.DictCursor,
         'connect_timeout': 10,
         'read_timeout': 60,
         'write_timeout': 60,
+        'init_command': "SET time_zone = '+08:00'",
     }
+    ssl_ca = str(db_config.get('ssl_ca') or '').strip()
+    if ssl_ca:
+        conn_params['ssl'] = {'ca': ssl_ca}
+
     if not pooled:
-        return pymysql.connect(**conn_params)
+        return pm.connect(**conn_params)
 
     key = _pool_key(db_config)
     with _POOL_LOCK:
         q = _POOLS.get(key)
+        sem = _POOL_SEMS.get(key)
         if q is None:
             q = queue.Queue(maxsize=_POOL_MAX_SIZE)
+            sem = threading.BoundedSemaphore(value=_POOL_MAX_SIZE)
             _POOLS[key] = q
+            _POOL_SEMS[key] = sem
 
-    while True:
-        try:
-            raw = q.get_nowait()
-        except queue.Empty:
-            raw = pymysql.connect(**conn_params)
-            return _PooledConnection(key, raw)
-        try:
-            raw.ping(reconnect=True)
-            return _PooledConnection(key, raw)
-        except Exception:
+    sem.acquire()
+    try:
+        while True:
             try:
-                raw.close()
+                raw = q.get_nowait()
+            except queue.Empty:
+                raw = pm.connect(**conn_params)
+                return _PooledConnection(key, raw, sem)
+            try:
+                raw.ping(reconnect=True)
+                return _PooledConnection(key, raw, sem)
             except Exception:
-                pass
+                try:
+                    raw.close()
+                except Exception:
+                    pass
+    except Exception:
+        sem.release()
+        raise
+
 
 def test_db_connection(db_config):
-    """测试数据库连接"""
+    """测试数据库连接（BE-13：异常路径保证归还/关闭连接）。"""
+    conn = None
     try:
         conn = get_db_connection(db_config)
         with conn.cursor() as cur:
             cur.execute("SELECT 1 AS ok")
-            res = cur.fetchone()
-        conn.close()
+            cur.fetchone()
         return True, "数据库连接成功！"
     except Exception as e:
         return False, f"连接失败: {str(e)}"
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
 
 def save_standard_csv(meta_lines, df, headers, output_path, encoding='gbk', log=print):
-    """保存符合国家税局标准规范的CSV文件（使用 csv.writer 批量写入，正确转义逗号/引号/换行）。"""
+    """保存符合国家税局标准规范的CSV文件（BE-06/BE-16：公式注入中和 + .part 原子写入）。"""
     os.makedirs(os.path.dirname(output_path), exist_ok=True)
+    tmp_path = output_path + '.part'
     try:
         cols = [df[h].tolist() if h in df.columns else [''] * len(df) for h in headers]
-        with open(output_path, 'w', encoding=encoding, newline='', errors='ignore') as f:
+        with open(tmp_path, 'w', encoding=encoding, newline='', errors='ignore') as f:
             for line in meta_lines:
                 f.write(line + '\n')
             writer = csv.writer(f, quoting=csv.QUOTE_MINIMAL)
@@ -337,14 +405,25 @@ def save_standard_csv(meta_lines, df, headers, output_path, encoding='gbk', log=
                     elif isinstance(val, float) and math.isnan(val):
                         row_vals.append('')
                     else:
-                        row_vals.append(str(val).strip())
+                        row_vals.append(sanitize_spreadsheet_cell(str(val).strip()))
                 writer.writerow(row_vals)
+        os.replace(tmp_path, output_path)
         log(f"[SUCCESS] 成功保存标准报送表: {output_path} (编码: {encoding})")
         return True
     except PermissionError:
+        try:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+        except Exception:
+            pass
         log(f"[ERROR] 保存失败: 文件被其他程序（如 Excel）占用: {output_path}，请关闭后重试！")
         return False
     except Exception as e:
+        try:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+        except Exception:
+            pass
         log(f"[ERROR] 保存标准CSV异常: {e}")
         return False
 

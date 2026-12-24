@@ -20,17 +20,21 @@ export function useAnalytics(topic, fetcher, options = {}) {
   const loading = ref(false)
   const error = ref('')
 
+  let reqSeq = 0
   async function load() {
+    const mySeq = ++reqSeq
     loading.value = true
     error.value = ''
     try {
       const res = await fetcher(range.value.days, range.value.start, range.value.end)
+      if (mySeq !== reqSeq) return
       data.value = res.data
       if (onLoaded) await onLoaded(res.data)
     } catch (e) {
+      if (mySeq !== reqSeq) return
       error.value = e.message || '加载失败'
     } finally {
-      loading.value = false
+      if (mySeq === reqSeq) loading.value = false
     }
   }
 

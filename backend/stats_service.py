@@ -72,7 +72,7 @@ def clear_cache():
 
 
 def _cache(key, ttl, fn):
-    """Single-Flight + 有界 LRU + TTL 缓存，自动拼入当日日期防午夜脏读，返回深拷贝防止调用方污染。"""
+    """Single-Flight + 有界 LRU + TTL 缓存（DATA-09：引用计数释放 _inflight_locks 防泄漏）。"""
     if os.environ.get("QRZD_RUN_SCHEDULER", "1").strip().lower() in ("0", "false", "no", "off"):
         _maybe_invalidate_for_worker()
     day_key = f"{date.today().isoformat()}:{key}"
@@ -82,19 +82,21 @@ def _cache(key, ttl, fn):
         if item is not None and item[0] > now:
             _cache_store.move_to_end(day_key)
             return copy.deepcopy(item[1])
-        key_lock = _inflight_locks.get(day_key)
-        if key_lock is None:
-            key_lock = threading.Lock()
-            _inflight_locks[day_key] = key_lock
+        entry = _inflight_locks.get(day_key)
+        if entry is None:
+            entry = [threading.Lock(), 0]
+            _inflight_locks[day_key] = entry
+        entry[1] += 1
+        key_lock = entry[0]
 
-    with key_lock:
-        now = time.time()
-        with _cache_lock:
-            item = _cache_store.get(day_key)
-            if item is not None and item[0] > now:
-                _cache_store.move_to_end(day_key)
-                return copy.deepcopy(item[1])
-        try:
+    try:
+        with key_lock:
+            now = time.time()
+            with _cache_lock:
+                item = _cache_store.get(day_key)
+                if item is not None and item[0] > now:
+                    _cache_store.move_to_end(day_key)
+                    return copy.deepcopy(item[1])
             val = fn()
             with _cache_lock:
                 _cache_store[day_key] = (time.time() + ttl, copy.deepcopy(val))
@@ -102,9 +104,12 @@ def _cache(key, ttl, fn):
                 while len(_cache_store) > CACHE_MAX_SIZE:
                     _cache_store.popitem(last=False)
             return copy.deepcopy(val)
-        finally:
-            with _cache_lock:
-                if _inflight_locks.get(day_key) is key_lock and not key_lock.locked():
+    finally:
+        with _cache_lock:
+            cur_entry = _inflight_locks.get(day_key)
+            if cur_entry is entry:
+                cur_entry[1] -= 1
+                if cur_entry[1] <= 0:
                     _inflight_locks.pop(day_key, None)
 
 
@@ -1022,37 +1027,44 @@ def _item_sales_raw(start, end, name_filter=None):
     if end >= today:
         day_start = today.strftime("%Y-%m-%d 00:00:00")
         day_end = (today + timedelta(days=1)).strftime("%Y-%m-%d 00:00:00")
+        # DATA-10/DATA-13：消除逐行相关子查询并统一 LEFT(d.name, 180)
         raw.extend(_query(f"""
-            SELECT DATE(d.created_at) AS stat_date, d.name,
-                   (SELECT MAX(i.press) FROM qrzd_item i
-                    WHERE i.name = d.name AND i.press IS NOT NULL AND i.press <> '') AS press,
+            SELECT DATE(d.created_at) AS stat_date,
+                   LEFT(d.name, 180) AS name,
+                   p.press,
                    COUNT(*) AS orders, SUM(d.quantity) AS quantity,
                    SUM(d.fee * d.quantity) AS gmv
             FROM qrzd_trade_detail d
+            LEFT JOIN (
+                SELECT LEFT(i.name, 180) AS name, MAX(LEFT(i.press, 180)) AS press
+                FROM qrzd_item i
+                WHERE i.press IS NOT NULL AND i.press <> ''
+                GROUP BY LEFT(i.name, 180)
+            ) p ON p.name = LEFT(d.name, 180)
             WHERE d.status = 0
               AND d.trade_status IN {STATUS_SQL}
               AND d.created_at >= %s AND d.created_at < %s
               {where_name}
-            GROUP BY DATE(d.created_at), d.name
+            GROUP BY DATE(d.created_at), LEFT(d.name, 180), p.press
         """, (day_start, day_end, *args_name)))
 
     return raw
 
 
 def _item_refund_raw(start, end):
-    """订单明细口径的退款商品原始数据：退款明细 JOIN 商品明细，按 fee × 退款数量计金额。"""
-    today = date.today()
+    """订单明细口径的退款商品原始数据（DATA-03：补 d.status=0 并用 COUNT(DISTINCT d.id) 防膨胀）。"""
     s_dt = start.strftime("%Y-%m-%d 00:00:00")
     e_dt = (end + timedelta(days=1)).strftime("%Y-%m-%d 00:00:00")
-    rows = _query(f"""
-        SELECT d.name,
-               COUNT(*) AS refund_orders,
+    rows = _query("""
+        SELECT LEFT(d.name, 180) AS name,
+               COUNT(DISTINCT d.id) AS refund_orders,
                SUM(COALESCE(d.fee, 0) * COALESCE(rd.trade_detail_refund_quantity, 0)) AS refund_amount
         FROM qrzd_trade_refund_detail rd
         JOIN qrzd_trade_detail d ON d.id = rd.tradedetailid
         WHERE rd.status = 0
+          AND d.status = 0
           AND d.created_at >= %s AND d.created_at < %s
-        GROUP BY d.name
+        GROUP BY LEFT(d.name, 180)
         ORDER BY refund_amount DESC
     """, (s_dt, e_dt))
     return rows
@@ -1146,34 +1158,32 @@ USER_PERIOD_PRESETS = (30, 90, 365)
 
 
 def _user_period_metrics_live(start, end):
+    """DATA-04：单次 LEFT JOIN qrzd_stats_user_first_order 实时区分新老客，消除刷新延迟错位。"""
     sdt = start.strftime("%Y-%m-%d 00:00:00")
     edt = (end + timedelta(days=1)).strftime("%Y-%m-%d 00:00:00")
-    new_u = _one("""
-        SELECT COUNT(*) AS c
-        FROM qrzd_stats_user_first_order
-        WHERE first_order_at >= %s AND first_order_at < %s
-    """, (sdt, edt))
     rp = _one(f"""
         SELECT COUNT(*) AS users,
+               SUM(CASE WHEN first_at IS NULL OR first_at >= %s THEN 1 ELSE 0 END) AS new_users,
                SUM(CASE WHEN cnt >= 2 THEN 1 ELSE 0 END) AS repeat_users
         FROM (
-            SELECT uid, COUNT(*) AS cnt
-            FROM qrzd_trade
-            WHERE status = 0
-              AND trade_status IN {STATUS_SQL}
-              AND created_at >= %s
-              AND created_at <  %s
-              AND uid IS NOT NULL
-            GROUP BY uid
+            SELECT t.uid, COUNT(*) AS cnt, MAX(f.first_order_at) AS first_at
+            FROM qrzd_trade t
+            LEFT JOIN qrzd_stats_user_first_order f ON f.uid = t.uid
+            WHERE t.status = 0
+              AND t.trade_status IN {STATUS_SQL}
+              AND t.created_at >= %s
+              AND t.created_at <  %s
+              AND t.uid IS NOT NULL
+            GROUP BY t.uid
         ) x
-    """, (sdt, edt))
+    """, (sdt, sdt, edt))
     period_users = int(_num(rp.get("users")))
-    new_users = _num(new_u.get("c"))
+    new_users = int(_num(rp.get("new_users")))
     return {
         "period_users": period_users,
         "new_users": new_users,
         "old_users": max(0, period_users - new_users),
-        "repeat_users": _num(rp.get("repeat_users")),
+        "repeat_users": int(_num(rp.get("repeat_users"))),
     }
 
 

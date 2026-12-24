@@ -22,9 +22,8 @@ WORKDIR /build/frontend
 ARG NPM_REGISTRY=https://registry.npmmirror.com
 
 COPY frontend/package.json frontend/package-lock.json ./
-# 优先 npm ci 保证可复现；若 lockfile 缺少当前平台的可选原生依赖（rollup/esbuild）则回退 npm install
-RUN npm ci --no-audit --no-fund --registry="${NPM_REGISTRY}" \
-    || npm install --no-audit --no-fund --registry="${NPM_REGISTRY}"
+# 使用 npm ci 保证可复现构建（BE-18：移除静默回退 npm install）
+RUN npm ci --no-audit --no-fund --registry="${NPM_REGISTRY}"
 
 COPY frontend/ ./
 RUN npm run build
@@ -63,9 +62,12 @@ COPY backend /app/backend
 # 前端构建产物（server.py 从 /app/frontend/dist 托管静态页面）
 COPY --from=frontend-build /build/frontend/dist /app/frontend/dist
 
-# 数据输出目录（运行时由 volume 挂载覆盖，这里先建好保证目录存在）
-RUN mkdir -p "/app/backend/报税报表" /app/backend/output /app/backend/reports
+# 数据输出目录与非 root 运行用户（BE-09）
+RUN groupadd -r appgroup && useradd -r -g appgroup -d /app -s /sbin/nologin appuser \
+ && mkdir -p "/app/backend/报税报表" /app/backend/output /app/backend/reports \
+ && chown -R appuser:appgroup /app
 
+USER appuser
 WORKDIR /app/backend
 
 EXPOSE 8000

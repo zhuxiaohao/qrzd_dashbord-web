@@ -24,9 +24,7 @@ async function run() {
 <template>
   <div class="report-form-wrap">
     <div v-if="state.error" class="error-banner">{{ state.error }}</div>
-
-    <div class="card">
-      <div class="card-title"><Icon name="receipt" :size="16" />商户订单与提款明细对账</div>
+    <div class="card-title"><Icon name="receipt" :size="16" />商户订单与提款明细对账</div>
       <div class="section-banner">
         导出逐笔订单交易、退款、商户金额与 1% 平台服务费（严格满足商户金额 + 服务费 = 净额）。
       </div>
@@ -82,6 +80,5 @@ async function run() {
           <Icon name="play" :size="14" />导出商户对账单 Excel
         </button>
       </div>
-    </div>
   </div>
 </template>

@@ -11,6 +11,9 @@ BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
 
+import tests.test_helpers as test_helpers  # noqa: E402
+test_helpers.install_test_local_users()
+
 import auth_service  # noqa: E402
 
 DEFAULT_HASH = auth_service.shiro_md5("123456")
@@ -111,17 +114,23 @@ class TestQrzdAdminAuth(unittest.TestCase):
                 self.assertIsNone(auth_service.verify_token(token))
 
     def test_role_override_by_env(self):
-        with patch.dict(os.environ, {"QRZD_OPS_USERS": "xyf, other"}, clear=False):
+        with patch.dict(os.environ, {"QRZD_ADMIN_USERS": "", "QRZD_OPS_USERS": "xyf, other"}, clear=False):
             with patch.object(auth_service, "_fetch_admin_record", return_value=make_record()):
                 user, _ = auth_service.authenticate_detail("xyf", "123456")
             self.assertEqual(user["role"], "ops")
-        with patch.dict(os.environ, {"QRZD_FINANCE_USERS": "xyf"}, clear=False):
+        with patch.dict(os.environ, {"QRZD_ADMIN_USERS": "", "QRZD_FINANCE_USERS": "xyf"}, clear=False):
             with patch.object(auth_service, "_fetch_admin_record", return_value=make_record()):
                 user, _ = auth_service.authenticate_detail("xyf", "123456")
             self.assertEqual(user["role"], "finance")
+        # BE-03：未命中任何白名单则拒绝登录
+        with patch.dict(os.environ, {"QRZD_ADMIN_USERS": "", "QRZD_OPS_USERS": "", "QRZD_FINANCE_USERS": ""}, clear=False):
+            with patch.object(auth_service, "_fetch_admin_record", return_value=make_record()):
+                user, reason = auth_service.authenticate_detail("xyf", "123456")
+            self.assertIsNone(user)
+            self.assertEqual(reason, auth_service.AUTH_FORBIDDEN)
 
     def test_local_account_fallback_and_disable(self):
-        user, reason = auth_service.authenticate_detail("admin", "admin123")
+        user, reason = auth_service.authenticate_detail("admin", "unit-admin-pass")
         self.assertEqual(reason, auth_service.AUTH_OK)
         self.assertEqual(user["role"], "admin")
         self.assertNotEqual(user.get("source"), "qrzd_admin")

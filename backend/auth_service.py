@@ -31,43 +31,57 @@ from env_loader import load_dotenv_once
 
 load_dotenv_once()
 
+# 运行环境（BE-01：prod 下强校验密钥，fail-closed）
+QRZD_ENV = os.environ.get("QRZD_ENV", "prod").strip().lower()
+_IS_DEV_OR_TEST = QRZD_ENV in ("dev", "test")
+
 # token 有效期（12 小时）；到期前前端自动调用 /api/auth/refresh 续签
 TOKEN_TTL_SECONDS = 12 * 3600
-# token 过期后仍允许续签的宽限期（7 天）：应对浏览器关闭 / 电脑休眠等场景
-TOKEN_REFRESH_GRACE_SECONDS = 7 * 24 * 3600
-# 签名密钥：生产部署请通过环境变量 QRZD_TOKEN_SECRET 覆盖
-TOKEN_SECRET = os.environ.get("QRZD_TOKEN_SECRET", "qrzd-ops-center-dev-secret-change-me")
-if TOKEN_SECRET == "qrzd-ops-center-dev-secret-change-me":
-    print("[WARN] auth_service: 未配置环境变量 QRZD_TOKEN_SECRET，当前使用默认开发密钥，生产环境请务必覆盖。")
+# token 过期后仍允许续签的宽限期（BE-05：收紧为 30 分钟）
+TOKEN_REFRESH_GRACE_SECONDS = 1800
+_LEGACY_DEFAULT_SECRET = "qrzd-ops-center-dev-secret-change-me"
+_RAW_TOKEN_SECRET = os.environ.get("QRZD_TOKEN_SECRET", "").strip()
+if _IS_DEV_OR_TEST:
+    TOKEN_SECRET = _RAW_TOKEN_SECRET or "test-only-token-secret-do-not-use-in-prod-012345"
+else:
+    if (not _RAW_TOKEN_SECRET) or _RAW_TOKEN_SECRET == _LEGACY_DEFAULT_SECRET or len(_RAW_TOKEN_SECRET) < 32:
+        raise RuntimeError(
+            "安全配置缺失：生产环境必须配置长度 >= 32 的环境变量 QRZD_TOKEN_SECRET"
+        )
+    TOKEN_SECRET = _RAW_TOKEN_SECRET
 
-# 是否启用本地固定账号兜底（默认启用；设为 0 / false / off 可关闭）
-_LOCAL_AUTH_RAW = os.environ.get("QRZD_LOCAL_AUTH", "1").strip().lower()
+# BE-02：默认关闭本地兜底账号，且源码不内置任何弱口令哈希
+_LOCAL_AUTH_RAW = os.environ.get("QRZD_LOCAL_AUTH", "0").strip().lower()
 LOCAL_AUTH_ENABLED = _LOCAL_AUTH_RAW not in ("0", "false", "off", "no")
 
-# 固定账号（PBKDF2-SHA256, 120000 轮）
-_USERS = {
-    "admin": {
-        "username": "admin",
-        "display": "管理员",
-        "role": "admin",
-        "salt": "033738ade8f737a59d4cc51b2de40ba5",
-        "hash": "587e911e5513e68b0c444a9b8160902a61bc0ec2b1229791f07276e3f7e8daf8",
-    },
-    "ops": {
-        "username": "ops",
-        "display": "运营",
-        "role": "ops",
-        "salt": "f0d6df805067adc11bf3a93920bff82d",
-        "hash": "d94a4bc7c9e5164a904b3ff35a0ef8e822513371216fdb238fbd2d974810e527",
-    },
-    "finance": {
-        "username": "finance",
-        "display": "财务",
-        "role": "finance",
-        "salt": "1316be626b86a01cd5f4443fe28c04db",
-        "hash": "055c6064a846cdfe342bebf8e37e44bb7def798bdd5779e0210593c9a789fdcd",
-    },
-}
+
+def _load_local_users() -> dict:
+    """仅从环境变量 QRZD_LOCAL_USERS_JSON 读取本地应急账号，源码零硬编码口令。"""
+    raw = os.environ.get("QRZD_LOCAL_USERS_JSON", "").strip()
+    if not raw:
+        return {}
+    try:
+        data = json.loads(raw)
+        if not isinstance(data, dict):
+            return {}
+        out = {}
+        for k, v in data.items():
+            if isinstance(v, dict) and v.get("salt") and v.get("hash") and v.get("role"):
+                uname = str(k).strip().lower()
+                out[uname] = {
+                    "username": uname,
+                    "display": str(v.get("display") or uname),
+                    "role": str(v.get("role")).strip().lower(),
+                    "salt": str(v["salt"]),
+                    "hash": str(v["hash"]),
+                }
+        return out
+    except Exception:
+        print("[WARN] auth_service: QRZD_LOCAL_USERS_JSON 解析失败，已忽略。", flush=True)
+        return {}
+
+
+_USERS = _load_local_users()
 
 # 允许用中文角色名登录（仅本地固定账号）
 _ALIASES = {
@@ -94,10 +108,14 @@ ROLE_PAGES = {
 # qrzd_admin 认证参数（与 Java 端 MyShiroRealm / AccountServiceImpl 保持一致）
 # ==============================================================================
 _SHIRO_SALT_ENV = os.environ.get("QRZD_SHIRO_SALT", "").strip()
-SHIRO_SALT = _SHIRO_SALT_ENV or "wx@wx@666@xw"
-if not _SHIRO_SALT_ENV or _SHIRO_SALT_ENV == "change-me-to-your-shiro-salt":
-    _lvl = "ERROR" if os.environ.get("QRZD_LOCAL_AUTH", "0").strip().lower() in ("0", "false", "off", "no") else "WARN"
-    print(f"[{_lvl}] auth_service: QRZD_SHIRO_SALT 未配置或仍为占位值，当前回退内置值，请尽快在 .env 中显式配置！", flush=True)
+if _IS_DEV_OR_TEST:
+    SHIRO_SALT = _SHIRO_SALT_ENV or "wx@wx@666@xw"
+else:
+    if (not _SHIRO_SALT_ENV) or _SHIRO_SALT_ENV == "change-me-to-your-shiro-salt":
+        raise RuntimeError(
+            "安全配置缺失：生产环境必须配置环境变量 QRZD_SHIRO_SALT"
+        )
+    SHIRO_SALT = _SHIRO_SALT_ENV
 SHIRO_ITERATIONS = 2
 # admin_type：1=商家组织，2=微校网（仅内部账号可进运营看板）
 ADMIN_TYPE_WEIXIAO = 2
@@ -118,30 +136,94 @@ _DB_USER_CACHE_LOCK = threading.Lock()
 DB_USER_CACHE_TTL = 60
 DB_USER_CACHE_MAX = 1024
 
-# 登录防爆破：(ip, username) -> [fail_ts, ...]
-_LOGIN_FAILS = {}
+# 登录防爆破（BE-11）：同时维护 (ip, username) 与纯 ip 双维度滑动窗口 + 有界 LRU
+_LOGIN_FAILS = OrderedDict()
+_LOGIN_IP_FAILS = OrderedDict()
 _LOGIN_FAILS_LOCK = threading.Lock()
 LOGIN_FAIL_WINDOW_SECONDS = 300
 LOGIN_FAIL_MAX = 10
+LOGIN_IP_FAIL_MAX = 50
+LOGIN_FAIL_MAX_KEYS = 4096
+
+# Token jti 吊销黑名单（BE-05）：登出与续签换新后吊销旧 jti
+_REVOKED_JTIS = OrderedDict()
+_REVOKED_LOCK = threading.Lock()
+REVOKED_MAX_KEYS = 8192
+
+
+def revoke_token_jti(token: str):
+    """吊销给定 token 的 jti（登出 / 续签换新时调用）。"""
+    payload = _decode_payload(token, verify_exp=False)
+    if not payload:
+        return
+    jti = str(payload.get("jti") or "").strip()
+    if not jti:
+        return
+    exp = int(payload.get("exp") or (time.time() + TOKEN_TTL_SECONDS))
+    now = time.time()
+    with _REVOKED_LOCK:
+        _REVOKED_JTIS[jti] = exp + TOKEN_REFRESH_GRACE_SECONDS
+        _REVOKED_JTIS.move_to_end(jti)
+        if len(_REVOKED_JTIS) > REVOKED_MAX_KEYS:
+            for k in [k for k, v in _REVOKED_JTIS.items() if v < now]:
+                _REVOKED_JTIS.pop(k, None)
+            while len(_REVOKED_JTIS) > REVOKED_MAX_KEYS:
+                _REVOKED_JTIS.popitem(last=False)
+
+
+def is_jti_revoked(jti: str) -> bool:
+    if not jti:
+        return False
+    now = time.time()
+    with _REVOKED_LOCK:
+        exp = _REVOKED_JTIS.get(jti)
+        if exp is None:
+            return False
+        if exp < now:
+            _REVOKED_JTIS.pop(jti, None)
+            return False
+        return True
+
+
+def clear_revoked_tokens():
+    with _REVOKED_LOCK:
+        _REVOKED_JTIS.clear()
+
+
+def _prune_fail_map(store: OrderedDict, cutoff: float):
+    expired = [k for k, hits in store.items() if not hits or hits[-1] <= cutoff]
+    for k in expired:
+        store.pop(k, None)
+    while len(store) > LOGIN_FAIL_MAX_KEYS:
+        store.popitem(last=False)
 
 
 def check_login_rate_limit(ip: str, username: str) -> bool:
-    """检查是否触发登录防爆破锁定。True=允许继续尝试，False=已锁定(429)。"""
-    key = ((ip or "").strip(), (username or "").strip().lower())
+    """检查是否触发登录防爆破锁定（双维度）。True=允许继续尝试，False=已锁定(429)。"""
+    ip_norm = (ip or "").strip()
+    key = (ip_norm, (username or "").strip().lower())
     now = time.time()
     cutoff = now - LOGIN_FAIL_WINDOW_SECONDS
     with _LOGIN_FAILS_LOCK:
         hits = [ts for ts in _LOGIN_FAILS.get(key, ()) if ts > cutoff]
         if hits:
             _LOGIN_FAILS[key] = hits
+            _LOGIN_FAILS.move_to_end(key)
         else:
             _LOGIN_FAILS.pop(key, None)
-        return len(hits) < LOGIN_FAIL_MAX
+        ip_hits = [ts for ts in _LOGIN_IP_FAILS.get(ip_norm, ()) if ts > cutoff]
+        if ip_hits:
+            _LOGIN_IP_FAILS[ip_norm] = ip_hits
+            _LOGIN_IP_FAILS.move_to_end(ip_norm)
+        else:
+            _LOGIN_IP_FAILS.pop(ip_norm, None)
+        return len(hits) < LOGIN_FAIL_MAX and len(ip_hits) < LOGIN_IP_FAIL_MAX
 
 
 def record_login_result(ip: str, username: str, ok: bool):
     """记录登录结果，成功则清空该 (ip, username) 失败计数。"""
-    key = ((ip or "").strip(), (username or "").strip().lower())
+    ip_norm = (ip or "").strip()
+    key = (ip_norm, (username or "").strip().lower())
     now = time.time()
     cutoff = now - LOGIN_FAIL_WINDOW_SECONDS
     with _LOGIN_FAILS_LOCK:
@@ -151,10 +233,15 @@ def record_login_result(ip: str, username: str, ok: bool):
         hits = [ts for ts in _LOGIN_FAILS.get(key, ()) if ts > cutoff]
         hits.append(now)
         _LOGIN_FAILS[key] = hits
-        if len(_LOGIN_FAILS) > 4096:
-            # 防止异常洪峰导致内存增长
-            for k in list(_LOGIN_FAILS.keys())[:1024]:
-                _LOGIN_FAILS.pop(k, None)
+        _LOGIN_FAILS.move_to_end(key)
+        ip_hits = [ts for ts in _LOGIN_IP_FAILS.get(ip_norm, ()) if ts > cutoff]
+        ip_hits.append(now)
+        _LOGIN_IP_FAILS[ip_norm] = ip_hits
+        _LOGIN_IP_FAILS.move_to_end(ip_norm)
+        if len(_LOGIN_FAILS) > LOGIN_FAIL_MAX_KEYS:
+            _prune_fail_map(_LOGIN_FAILS, cutoff)
+        if len(_LOGIN_IP_FAILS) > LOGIN_FAIL_MAX_KEYS:
+            _prune_fail_map(_LOGIN_IP_FAILS, cutoff)
 
 
 def sanitize_public_user(user):
@@ -184,14 +271,16 @@ def _env_user_set(name: str) -> set:
     return {u.strip().lower() for u in raw.split(",") if u.strip()}
 
 
-def _role_for_admin_record(username: str) -> str:
-    """qrzd_admin 账号映射为看板角色：默认 admin，可用环境变量按用户名覆盖。"""
+def _role_for_admin_record(username: str):
+    """BE-03：仅按显式白名单映射角色；未命中任何白名单返回 None 并拒绝登录。"""
     name = (username or "").strip().lower()
+    if name in _env_user_set("QRZD_ADMIN_USERS"):
+        return "admin"
     if name in _env_user_set("QRZD_OPS_USERS"):
         return "ops"
     if name in _env_user_set("QRZD_FINANCE_USERS"):
         return "finance"
-    return "admin"
+    return None
 
 
 def public_user(username: str) -> dict:
@@ -207,9 +296,11 @@ def public_user(username: str) -> dict:
 
 
 def _public_user_from_admin(record: dict) -> dict:
-    """qrzd_admin 记录 → 公开用户信息。"""
+    """qrzd_admin 记录 → 公开用户信息（未授权角色由调用方拦截）。"""
     username = str(record.get("username") or "").strip()
     role = _role_for_admin_record(username)
+    if role is None:
+        return None
     display = (
         str(record.get("realname") or "").strip()
         or str(record.get("remark_name") or "").strip()
@@ -309,7 +400,10 @@ def _check_admin_record(record: dict):
         return False, AUTH_DISABLED, None
     if record.get("admin_type") != ADMIN_TYPE_WEIXIAO:
         return False, AUTH_FORBIDDEN, None
-    return True, AUTH_OK, _public_user_from_admin(record)
+    user = _public_user_from_admin(record)
+    if user is None:
+        return False, AUTH_FORBIDDEN, None
+    return True, AUTH_OK, user
 
 
 def _password_fingerprint(stored_hash: str) -> str:
@@ -403,7 +497,9 @@ def create_token(user: dict) -> str:
 
 
 def _verify_db_token_user(username: str, pw_fp: str = ""):
-    """校验数据库账号 token。返回公开用户或 None（查不到 / 禁用 / 无权限 / 密码已变更）。"""
+    """校验数据库账号 token（BE-05：强制要求 pw_fp 非空且匹配）。"""
+    if not pw_fp:
+        return None
     record, err = _get_cached_admin_record(username, use_cache=True)
     if err is not None:
         # 数据库暂不可用：拒绝放行，要求重新登录
@@ -415,10 +511,8 @@ def _verify_db_token_user(username: str, pw_fp: str = ""):
         return None
     stored = str(record.get("password") or "").strip().lower()
     stored_fp = _password_fingerprint(stored)
-    if pw_fp and not hmac.compare_digest(pw_fp, stored_fp):
+    if not hmac.compare_digest(pw_fp, stored_fp):
         return None
-    # 始终带出当前密码指纹：续签 create_token(user) 时新 token 保留 pw 字段，
-    # 避免续签后丢失改密失效能力（旧 token 无 pw 字段仍按兼容逻辑放行）。
     user["pw_fp"] = stored_fp
     return user
 
@@ -435,6 +529,8 @@ def _decode_payload(token: str, verify_exp: bool = True):
     except Exception:
         return None
     if not isinstance(payload, dict):
+        return None
+    if is_jti_revoked(str(payload.get("jti") or "")):
         return None
     if verify_exp and int(payload.get("exp", 0)) < time.time():
         return None
@@ -506,6 +602,7 @@ def refresh_token(token: str):
     user = _user_from_payload(payload)
     if not user:
         return None, AUTH_INVALID
+    revoke_token_jti(token)
     return create_token(user), AUTH_OK
 
 

@@ -543,8 +543,12 @@ def export_details(adapter, start_date, end_date, db_config, output_dir,
                 cur.execute(adapter.detail_sql, (m_id, *core.to_half_open_range(start_date, end_date)))
                 rows = cur.fetchall()
 
-            safe_name = "".join(c for c in m_name if c not in r'\/:*?"<>|')
-            out_file = os.path.join(output_dir, f"{adapter.detail_file_prefix}-{safe_name}-{m_id}.xlsx")
+            safe_name = core.safe_filename_segment(m_name)
+            safe_id = core.safe_filename_segment(m_id)
+            out_dir_real = os.path.realpath(output_dir)
+            out_file = os.path.realpath(os.path.join(out_dir_real, f"{adapter.detail_file_prefix}-{safe_name}-{safe_id}.xlsx"))
+            if os.path.commonpath([out_dir_real, out_file]) != out_dir_real:
+                raise ValueError(f"非法导出文件路径: {out_file}")
 
             if not rows:
                 # 仅连连：无提款记录也生成标准表头的空白对账表，便于财务留档核对

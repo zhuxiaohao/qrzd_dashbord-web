@@ -5,7 +5,7 @@ import Icon from '../components/Icon.vue'
 import EChart from '../components/EChart.vue'
 import DataDrawer from '../components/DataDrawer.vue'
 import AnalyticsRange from '../components/AnalyticsRange.vue'
-import { fmtNum, fmtMoney } from '../utils/format'
+import { fmtNum, fmtMoney, escapeHtml } from '../utils/format'
 import {
   CHART_COLORS, MONO_FONT, BASE_TOOLTIP, categoryAxis, valueAxis, topLegend,
   cartesianGrid, lineSeries, barSeries
@@ -84,9 +84,10 @@ const trendOption = computed(() => {
       trigger: 'axis',
       ...BASE_TOOLTIP,
       formatter: (ps) => {
+        if (!ps || !ps.length) return ''
         const r = t[ps[0].dataIndex]
         if (!r) return ''
-        return `${r.date}<br/>下单 ${fmtNum(r.orders_total)} 笔<br/>已支付 ${fmtNum(r.orders_paid)} 笔<br/>未支付 ${fmtNum(r.orders_unpaid)} 笔<br/>转化率 ${r.conv_rate}%`
+        return `${escapeHtml(r.date)}<br/>下单 ${fmtNum(r.orders_total)} 笔<br/>已支付 ${fmtNum(r.orders_paid)} 笔<br/>未支付 ${fmtNum(r.orders_unpaid)} 笔<br/>转化率 ${r.conv_rate}%`
       }
     },
     legend: topLegend(['未支付单量', '支付转化率']),
@@ -112,9 +113,10 @@ const channelOption = computed(() => {
       confine: true,
       ...BASE_TOOLTIP,
       formatter: (ps) => {
+        if (!ps || !ps.length) return ''
         const c = ch[ps[0].dataIndex]
         if (!c) return ''
-        return `${c.name}<br/>下单 ${fmtNum(c.orders_total)} 笔<br/>已支付 ${fmtNum(c.orders_paid)} 笔<br/>未支付 ${fmtNum(c.orders_unpaid)} 笔<br/>转化率 ${c.conv_rate}%<br/>已支付GMV ¥${fmtMoney(c.gmv_paid)}`
+        return `${escapeHtml(c.name)}<br/>下单 ${fmtNum(c.orders_total)} 笔<br/>已支付 ${fmtNum(c.orders_paid)} 笔<br/>未支付 ${fmtNum(c.orders_unpaid)} 笔<br/>转化率 ${c.conv_rate}%<br/>已支付GMV ¥${fmtMoney(c.gmv_paid)}`
       }
     },
     grid: { left: 8, right: 56, top: 24, bottom: 16, containLabel: true },

@@ -2,6 +2,7 @@
 import { ref, onMounted, computed } from 'vue'
 import * as api from '../api'
 import Icon from '../components/Icon.vue'
+import { escapeHtml } from '../utils/format'
 import EChart from '../components/EChart.vue'
 import DataDrawer from '../components/DataDrawer.vue'
 import { CHART_COLORS, MONO_FONT, BASE_TOOLTIP } from '../utils/chartTheme'
@@ -143,9 +144,10 @@ const merchantOption = computed(() => {
     tooltip: {
       trigger: 'axis', axisPointer: { type: 'shadow' },
       formatter: p => {
+        if (!p || !p.length) return ''
         const item = data[p[0].dataIndex] || {}
-        const ch = item.channel_label ? `（${item.channel_label}）` : ''
-        return `${item.name || p.name}${ch}<br/>GMV: ¥${fmtMoney(p.value)}`
+        const ch = item.channel_label ? `（${escapeHtml(item.channel_label)}）` : ''
+        return `${escapeHtml(item.name || p[0].name)}${ch}<br/>GMV: ¥${fmtMoney(p[0].value)}`
       },
       ...BASE_TOOLTIP
     },

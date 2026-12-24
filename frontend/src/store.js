@@ -26,6 +26,8 @@ const state = reactive({
   progress: 0,
   indeterminate: true,
   lastSuccess: null,
+  /** 任务手动触发序号 */
+  lastLaunchSeq: 0,
 
   // 日志
   logs: [],
@@ -76,6 +78,26 @@ async function login(username, password) {
   await init()
 }
 
+function resetBusinessState() {
+  state.periods = []
+  state.selectedPeriod = ''
+  state.startDate = ''
+  state.endDate = ''
+  state.merchants = []
+  state.merchantMapping = {}
+  state.merchantCounts = { abc: 0, llpay: 0, both: 0, total: 0 }
+  state.merchantStatus = '正在连接数据库...'
+  state.merchantSelection = ''
+  state.config = null
+  state.fileCache = { tax: [], detail: [], merged: [] }
+  state.packageCache = { tax: [], detail: [], merged: [] }
+  state.packageOpen = { tax: false, detail: false, merged: false }
+  state.error = ''
+  state.statusText = '系统就绪，请选择业务模块开始执行'
+  state.progress = 0
+  state.indeterminate = true
+}
+
 function logout() {
   api.logout()
   api.clearToken()
@@ -84,7 +106,9 @@ function logout() {
   state.logs = []
   state.lastLogId = 0
   state.lastSuccess = null
+  state.lastLaunchSeq = 0
   state.running = false
+  resetBusinessState()
 }
 
 async function init() {
@@ -224,6 +248,7 @@ function basePayload() {
 async function launch(kind, extra) {
   if (state.running) return false
   state.error = ''
+  state.lastLaunchSeq += 1
   try {
     const payload = { ...basePayload(), ...extra }
     if (kind === 'tax') await api.startTax(payload)
