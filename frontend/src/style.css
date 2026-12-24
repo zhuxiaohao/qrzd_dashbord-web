@@ -1132,6 +1132,16 @@ button, input, select { font-family: inherit; }
 }
 
 /* ============ 运营数据中心看板（简约扁平） ============ */
+.dash-meta-line {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.2;
+  margin-bottom: -4px;
+}
 .dash-header-card {
   background: var(--card-bg);
   border: 1px solid var(--border);

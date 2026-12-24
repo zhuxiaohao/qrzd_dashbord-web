@@ -187,16 +187,10 @@ const hourlyOption = computed(() => ({
   <div class="page-stack">
     <div v-if="statsError" class="error-banner">{{ statsError }}</div>
 
-    <div class="dash-header-card">
-      <div class="dash-header-main">
-        <h2>运营概览</h2>
-        <p>双渠道交易、活跃用户及报税对账任务汇总视图</p>
-      </div>
-      <div class="dash-header-meta">
-        <span class="live-dot"></span>
-        <span>数据更新于</span>
-        <span v-if="overview" class="live-time">{{ overview.updated_at }}</span>
-      </div>
+    <div v-if="overview" class="dash-meta-line">
+      <span class="live-dot"></span>
+      <span>数据更新于</span>
+      <span class="live-time">{{ overview.updated_at }}</span>
     </div>
 
     <div v-if="overview" class="kpi-grid">

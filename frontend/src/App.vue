@@ -277,7 +277,7 @@ function avatarText() {
         </button>
         <div class="topbar-title-group">
           <h1>征订运营数据中心-数据看板</h1>
-          <span class="subtitle">微校互联征订业务统计与多渠道对账</span>
+          <span class="subtitle">{{ currentNav.label }}</span>
         </div>
         <div class="topbar-right">
           <span class="env-dot" :class="{ running: state.running }">
@@ -296,13 +296,6 @@ function avatarText() {
 
       <main class="content">
         <div class="content-inner">
-          <div v-if="current !== 'dashboard'" class="page-header">
-            <h2 class="page-title">
-              <Icon :name="currentNav.icon" :size="16" />
-              {{ currentNav.label }}
-            </h2>
-          </div>
-
           <Dashboard v-if="current === 'dashboard'" @navigate="navigate" />
 
           <template v-else-if="isReportView">
