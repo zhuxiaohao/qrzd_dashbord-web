@@ -26,3 +26,5 @@
 | `22_refresh_item_sales_daily.sql` | 商品销量近 7 天回溯刷新（派生表 JOIN） | `scheduler.py` 每日 `02:00` + `:10/:40` |
 | `23_refresh_recent_daily.sql` | 近 7 天全维度回溯修复（含首单今日回补与支付漏斗） | `scheduler.py` 每小时 `:10/:40` |
 | `24_semester_retention.sql` | 学期跨期留存预聚合建表（数据由 Python 写入） | `scheduler.py` 每日 `02:00` |
+| `27_product_perf_tables.sql` | 商品分析性能优化：退款索引 + 退款/年级日宽表 + 周期快照表与历史回填 | 首次上线执行（须 `--autocommit`），完成后运行 `python3 backend/scheduler.py --once product_snap` |
+| `28_refresh_product_daily.sql` | 商品退款/年级日宽表近 7 天回溯刷新 | `scheduler.py` 每日 `02:00` + `:10/:40` |

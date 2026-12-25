@@ -9,14 +9,50 @@ const PRESET_KEYS = { today: 1, '7d': 7, '30d': 30, '90d': 90, '365d': 365 }
 const CACHE_TTL_MS = 60_000
 const CACHE_MAX_ENTRIES = 40
 const analyticsCache = new Map()
+const inflightRequests = new Map()
+let cacheEpoch = 0
 
 /** 清空分析页内存缓存（登出或 401 时调用，防止跨账号串数据） */
 export function clearAnalyticsCache() {
+  cacheEpoch += 1
   analyticsCache.clear()
+  inflightRequests.clear()
 }
 
 function makeCacheKey(topic, r) {
   return `${topic}|${r.days}|${r.start || ''}|${r.end || ''}`
+}
+
+/**
+ * 静默预拉取分析页数据并写入 analyticsCache（供侧栏 hover / focus 预热）。
+ * 失败静默忽略；若命中有效缓存或请求正在进行中则直接跳过。
+ */
+export function prefetchAnalytics(topic, days, fetcher) {
+  const r = { days, start: null, end: null }
+  const key = makeCacheKey(topic, r)
+  const cached = analyticsCache.get(key)
+  if (cached && Date.now() - cached.ts < CACHE_TTL_MS) return
+  if (inflightRequests.has(key)) return
+
+  const epoch = cacheEpoch
+  const p = Promise.resolve()
+    .then(() => fetcher(r.days, r.start, r.end))
+    .then((res) => {
+      if (epoch !== cacheEpoch) return
+      if (res && res.data !== undefined) {
+        if (analyticsCache.has(key)) analyticsCache.delete(key)
+        analyticsCache.set(key, { ts: Date.now(), data: res.data })
+        while (analyticsCache.size > CACHE_MAX_ENTRIES) {
+          const oldestKey = analyticsCache.keys().next().value
+          analyticsCache.delete(oldestKey)
+        }
+      }
+    })
+    .catch(() => {})
+    .finally(() => {
+      if (inflightRequests.get(key) === p) inflightRequests.delete(key)
+    })
+  inflightRequests.set(key, p)
 }
 
 /** 从 URL query 解析初始统计范围，避免首屏重复请求 */
@@ -85,16 +121,39 @@ export function useAnalytics(topic, fetcher, options = {}) {
       }
       analyticsCache.delete(key)
     }
+    if (!force && inflightRequests.has(key)) {
+      loading.value = true
+      error.value = ''
+      await inflightRequests.get(key)
+      if (mySeq !== reqSeq) return
+      const entry = analyticsCache.get(key)
+      if (entry && Date.now() - entry.ts < CACHE_TTL_MS) {
+        data.value = entry.data
+        loading.value = false
+        if (onLoaded) await onLoaded(entry.data)
+        return
+      }
+    }
     loading.value = true
     error.value = ''
+    const epoch = cacheEpoch
     try {
-      const res = await fetcher(range.value.days, range.value.start, range.value.end)
+      const reqPromise = fetcher(range.value.days, range.value.start, range.value.end)
+      inflightRequests.set(key, reqPromise)
+      let res
+      try {
+        res = await reqPromise
+      } finally {
+        if (inflightRequests.get(key) === reqPromise) inflightRequests.delete(key)
+      }
       if (mySeq !== reqSeq) return
-      if (analyticsCache.has(key)) analyticsCache.delete(key)
-      analyticsCache.set(key, { ts: Date.now(), data: res.data })
-      while (analyticsCache.size > CACHE_MAX_ENTRIES) {
-        const oldestKey = analyticsCache.keys().next().value
-        analyticsCache.delete(oldestKey)
+      if (epoch === cacheEpoch) {
+        if (analyticsCache.has(key)) analyticsCache.delete(key)
+        analyticsCache.set(key, { ts: Date.now(), data: res.data })
+        while (analyticsCache.size > CACHE_MAX_ENTRIES) {
+          const oldestKey = analyticsCache.keys().next().value
+          analyticsCache.delete(oldestKey)
+        }
       }
       data.value = res.data
       if (onLoaded) await onLoaded(res.data)

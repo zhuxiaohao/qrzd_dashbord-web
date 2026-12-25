@@ -215,8 +215,10 @@ def run_daily_refresh():
         ("17_refresh_preg_daily.sql", lambda: _run_sql_file("17_refresh_preg_daily.sql")),
         ("20_refresh_own_magazine_daily.sql", lambda: _run_sql_file("20_refresh_own_magazine_daily.sql")),
         ("22_refresh_item_sales_daily.sql", lambda: _run_sql_file("22_refresh_item_sales_daily.sql")),
+        ("28_refresh_product_daily.sql", lambda: _run_sql_file("28_refresh_product_daily.sql")),
         ("write_semester_retention_snapshot", lambda: stats_service.write_semester_retention_snapshot(8)),
         ("write_user_period_snapshots", lambda: stats_service.write_user_period_snapshots()),
+        ("write_product_period_snapshots", lambda: stats_service.write_product_period_snapshots()),
         ("write_rfm_snapshot", lambda: stats_service.write_rfm_snapshot()),
     ):
         try:
@@ -241,28 +243,45 @@ def run_daily_refresh():
 
 @_record("last_today")
 def run_today_refresh():
-    """05 原有宽表 + 12 新增表（支付漏斗当日 / 学校日宽表当日）+ 18 当月 MAU 补刷"""
+    """05 原有宽表 + 12 新增表（支付漏斗当日 / 学校日宽表当日）+ 18 当月 MAU 补刷 + 商品分析周期快照"""
     n = _run_sql_file("05_refresh_today.sql") + _run_sql_file("12_refresh_new_today.sql")
     try:
         n += _run_sql_file("18_refresh_preg_today.sql")
     except Exception as ex:
         traceback.print_exc()
         raise RuntimeError(f"18_refresh_preg_today.sql: {ex}") from ex
+    partial_errors = []
+    try:
+        stats_service.write_product_period_snapshots(exact_grade_users=False)
+    except Exception as ex:
+        traceback.print_exc()
+        partial_errors.append(f"write_product_period_snapshots: {ex}")
+    if partial_errors:
+        return {"statements": n, "partial_errors": partial_errors}
     return n
 
 
 @_record("last_repair")
 def run_recent_repair():
     """近 7 天回溯重刷：修复 02:00 快照后完成的退款/状态变更（宽表少算/漏算），
-    23 覆盖日宽表/学校/商户/套餐/区域/小时/首单，20/22 覆盖自研杂志与商品销量。"""
+    23 覆盖日宽表/学校/商户/套餐/区域/小时/首单，20/22/28 覆盖自研杂志、商品销量与退款/年级。"""
     n = _run_sql_file("23_refresh_recent_daily.sql")
     step_errors = []
-    for step_name in ("20_refresh_own_magazine_daily.sql", "22_refresh_item_sales_daily.sql"):
+    for step_name in (
+        "20_refresh_own_magazine_daily.sql",
+        "22_refresh_item_sales_daily.sql",
+        "28_refresh_product_daily.sql",
+    ):
         try:
             n += _run_sql_file(step_name)
         except Exception as ex:
             traceback.print_exc()
             step_errors.append(f"{step_name}: {ex}")
+    try:
+        stats_service.write_product_period_snapshots(exact_grade_users=False)
+    except Exception as ex:
+        traceback.print_exc()
+        step_errors.append(f"write_product_period_snapshots: {ex}")
     if step_errors:
         raise RuntimeError("; ".join(step_errors))
     return n
@@ -426,7 +445,7 @@ def status():
 
 def main():
     ap = argparse.ArgumentParser(description="QRZD 定时任务 Worker / 手动触发")
-    ap.add_argument("--once", choices=["daily", "today", "repair", "weekly", "monthly", "preg", "rfm"],
+    ap.add_argument("--once", choices=["daily", "today", "repair", "weekly", "monthly", "preg", "rfm", "product_snap"],
                     help="立即执行一次指定任务后退出")
     args = ap.parse_args()
     if args.once:
@@ -438,6 +457,7 @@ def main():
             "monthly": run_monthly_report,
             "preg": lambda: _run_sql_file("17_refresh_preg_daily.sql"),
             "rfm": lambda: stats_service.write_rfm_snapshot(),
+            "product_snap": lambda: stats_service.write_product_period_snapshots(),
         }[args.once]
         res = fn()
         key_map = {

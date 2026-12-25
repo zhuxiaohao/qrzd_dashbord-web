@@ -8,11 +8,13 @@
 - 统一口径：status = 0 AND trade_status IN (2,3,4,5,9,14)
 """
 import copy
+import json
 import os
 import re
 import threading
 import time
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta, datetime
 from decimal import Decimal
 
@@ -995,59 +997,148 @@ def _pack_ranking(start, end, limit=10):
 
 
 ITEM_SALES_DAILY_TABLE = "qrzd_stats_item_sales_daily"
+ITEM_REFUND_DAILY_TABLE = "qrzd_stats_item_refund_daily"
+GRADE_DAILY_TABLE = "qrzd_stats_grade_daily"
+PRODUCT_SNAPSHOT_TABLE = "qrzd_stats_product_snapshot"
+PRODUCT_SNAPSHOT_PRESETS = (7, 30, 90, 365)
+PRODUCT_SNAPSHOT_MAX_AGE_SEC = 3600
+TTL_PRESS_MAP = 3600
+
+
+def _item_press_map():
+    """缓存 LEFT(name, 180) -> MAX(LEFT(press, 180)) 映射，避免当日实时查询反复全表扫描 qrzd_item。"""
+    def _load():
+        rows = _query("""
+            SELECT LEFT(name, 180) AS name, MAX(LEFT(press, 180)) AS press
+            FROM qrzd_item
+            WHERE press IS NOT NULL AND press <> ''
+            GROUP BY LEFT(name, 180)
+        """)
+        return {r["name"]: r["press"] for r in rows if r.get("name")}
+
+    return _cache("item_press_map", TTL_PRESS_MAP, _load)
+
+
+def _item_sales_agg(start, end):
+    """按 (name, press) 聚合商品销量：历史走日宽表 GROUP BY 下推 + 当日实时合并（无 qrzd_item 派生表 JOIN）。"""
+    def _load():
+        today = date.today()
+        merged = {}
+        hist_end = min(end, today - timedelta(days=1))
+
+        if start <= hist_end:
+            hist_rows = _query(f"""
+                SELECT name, press,
+                       COALESCE(SUM(orders), 0) AS orders,
+                       COALESCE(SUM(quantity), 0) AS quantity,
+                       COALESCE(SUM(gmv), 0) AS gmv
+                FROM {ITEM_SALES_DAILY_TABLE}
+                WHERE stat_date BETWEEN %s AND %s
+                GROUP BY name, press
+            """, (start, hist_end))
+            for r in hist_rows:
+                nm = r.get("name") or ""
+                if not nm:
+                    continue
+                pr = r.get("press") or ""
+                k = (nm, pr)
+                cur = merged.get(k)
+                if cur is None:
+                    merged[k] = {
+                        "name": nm,
+                        "press": pr or None,
+                        "orders": float(_num(r.get("orders"))),
+                        "quantity": float(_num(r.get("quantity"))),
+                        "gmv": float(_num(r.get("gmv"))),
+                    }
+                else:
+                    cur["orders"] += float(_num(r.get("orders")))
+                    cur["quantity"] += float(_num(r.get("quantity")))
+                    cur["gmv"] += float(_num(r.get("gmv")))
+
+        if end >= today and start <= today:
+            press_map = _item_press_map()
+            day_start = today.strftime("%Y-%m-%d 00:00:00")
+            day_end = (today + timedelta(days=1)).strftime("%Y-%m-%d 00:00:00")
+            live_rows = _query(f"""
+                SELECT LEFT(d.name, 180) AS name,
+                       COUNT(*) AS orders,
+                       COALESCE(SUM(d.quantity), 0) AS quantity,
+                       COALESCE(SUM(d.fee * d.quantity), 0) AS gmv
+                FROM qrzd_trade_detail d
+                WHERE d.status = 0
+                  AND d.trade_status IN {STATUS_SQL}
+                  AND d.created_at >= %s AND d.created_at < %s
+                  AND d.name IS NOT NULL AND d.name <> ''
+                GROUP BY LEFT(d.name, 180)
+            """, (day_start, day_end))
+            for r in live_rows:
+                nm = r.get("name") or ""
+                if not nm:
+                    continue
+                pr = press_map.get(nm) or ""
+                k = (nm, pr)
+                cur = merged.get(k)
+                if cur is None:
+                    merged[k] = {
+                        "name": nm,
+                        "press": pr or None,
+                        "orders": float(_num(r.get("orders"))),
+                        "quantity": float(_num(r.get("quantity"))),
+                        "gmv": float(_num(r.get("gmv"))),
+                    }
+                else:
+                    cur["orders"] += float(_num(r.get("orders")))
+                    cur["quantity"] += float(_num(r.get("quantity")))
+                    cur["gmv"] += float(_num(r.get("gmv")))
+
+        return list(merged.values())
+
+    return _cache(f"item_sales_agg:{start}:{end}", TTL_HEAVY, _load)
 
 
 def _item_sales_raw(start, end, name_filter=None):
-    """订单明细口径的商品销量原始数据：历史读宽表、当日实时读明细。
-
-    返回 [(stat_date, name, press, orders, quantity, gmv), ...]。
-    绝不可用 qrzd_item_pack_detail 按套餐展开——一个套餐含几十个商品会把订单/GMV 重复放大。
-    """
+    """订单明细口径的商品销量原始数据：无过滤条件时直接复用聚合缓存，保留带过滤参数兼容。"""
+    if not name_filter:
+        return _item_sales_agg(start, end)
     today = date.today()
     raw = []
     hist_end = min(end, today - timedelta(days=1))
-    where_name = ""
-    args_name = ()
-    if name_filter:
-        where_name = " AND (" + " OR ".join(["d.name LIKE %s"] * len(name_filter)) + ")"
-        args_name = tuple(name_filter)
-
+    where_name = " AND (" + " OR ".join(["d.name LIKE %s"] * len(name_filter)) + ")"
+    args_name = tuple(name_filter)
     if start <= hist_end:
-        hist_where = ""
-        hist_args = ()
-        if name_filter:
-            hist_where = " AND (" + " OR ".join(["name LIKE %s"] * len(name_filter)) + ")"
-            hist_args = tuple(name_filter)
+        hist_where = " AND (" + " OR ".join(["name LIKE %s"] * len(name_filter)) + ")"
         raw.extend(_query(f"""
             SELECT stat_date, name, press, orders, quantity, gmv
             FROM {ITEM_SALES_DAILY_TABLE}
             WHERE stat_date BETWEEN %s AND %s {hist_where}
-        """, (start, hist_end, *hist_args)))
-
-    if end >= today:
+        """, (start, hist_end, *args_name)))
+    if end >= today and start <= today:
+        press_map = _item_press_map()
         day_start = today.strftime("%Y-%m-%d 00:00:00")
         day_end = (today + timedelta(days=1)).strftime("%Y-%m-%d 00:00:00")
-        # DATA-10/DATA-13：消除逐行相关子查询并统一 LEFT(d.name, 180)
-        raw.extend(_query(f"""
+        live_rows = _query(f"""
             SELECT DATE(d.created_at) AS stat_date,
                    LEFT(d.name, 180) AS name,
-                   p.press,
                    COUNT(*) AS orders, SUM(d.quantity) AS quantity,
                    SUM(d.fee * d.quantity) AS gmv
             FROM qrzd_trade_detail d
-            LEFT JOIN (
-                SELECT LEFT(i.name, 180) AS name, MAX(LEFT(i.press, 180)) AS press
-                FROM qrzd_item i
-                WHERE i.press IS NOT NULL AND i.press <> ''
-                GROUP BY LEFT(i.name, 180)
-            ) p ON p.name = LEFT(d.name, 180)
             WHERE d.status = 0
               AND d.trade_status IN {STATUS_SQL}
               AND d.created_at >= %s AND d.created_at < %s
               {where_name}
-            GROUP BY DATE(d.created_at), LEFT(d.name, 180), p.press
-        """, (day_start, day_end, *args_name)))
-
+            GROUP BY DATE(d.created_at), LEFT(d.name, 180)
+        """, (day_start, day_end, *args_name))
+        for r in live_rows:
+            nm = r.get("name") or ""
+            raw.append({
+                "stat_date": r.get("stat_date"),
+                "name": nm,
+                "press": press_map.get(nm),
+                "orders": r.get("orders"),
+                "quantity": r.get("quantity"),
+                "gmv": r.get("gmv"),
+            })
     return raw
 
 
@@ -1065,53 +1156,96 @@ def _item_refund_raw(start, end):
           AND d.status = 0
           AND d.trade_status IN {STATUS_SQL}
           AND d.created_at >= %s AND d.created_at < %s
+          AND d.name IS NOT NULL AND d.name <> ''
         GROUP BY LEFT(d.name, 180)
         ORDER BY refund_amount DESC
     """, (s_dt, e_dt))
     return rows
 
 
-def get_product_analytics(days=90, limit=10, start=None, end=None):
-    days = max(1, min(int(days), 1095))
-    limit = max(1, min(int(limit), 50))
-    start, end = _resolve_range(days, start, end)
-    span = (end - start).days + 1
-    s_dt = start.strftime("%Y-%m-%d 00:00:00")
-    e_dt = (end + timedelta(days=1)).strftime("%Y-%m-%d 00:00:00")
+def _item_refund_agg(start, end):
+    """商品退款聚合：优先读 qrzd_stats_item_refund_daily（历史）+ 今日实时；宽表未建时自动降级原 SQL。"""
+    def _load():
+        today = date.today()
+        hist_end = min(end, today - timedelta(days=1))
+        agg = {}
+        try:
+            if start <= hist_end:
+                hist_rows = _query(f"""
+                    SELECT name,
+                           COALESCE(SUM(refund_orders), 0) AS refund_orders,
+                           COALESCE(SUM(refund_amount), 0) AS refund_amount
+                    FROM {ITEM_REFUND_DAILY_TABLE}
+                    WHERE stat_date BETWEEN %s AND %s
+                    GROUP BY name
+                """, (start, hist_end))
+                for r in hist_rows:
+                    nm = r.get("name") or ""
+                    if not nm:
+                        continue
+                    agg[nm] = {
+                        "name": nm,
+                        "refund_orders": int(_num(r.get("refund_orders"))),
+                        "refund_amount": float(_num(r.get("refund_amount"))),
+                    }
+            if end >= today and start <= today:
+                day_start = today.strftime("%Y-%m-%d 00:00:00")
+                day_end = (today + timedelta(days=1)).strftime("%Y-%m-%d 00:00:00")
+                live_rows = _query(f"""
+                    SELECT LEFT(d.name, 180) AS name,
+                           COUNT(DISTINCT d.id) AS refund_orders,
+                           COALESCE(SUM(COALESCE(d.fee, 0) * COALESCE(rd.trade_detail_refund_quantity, 0)), 0) AS refund_amount
+                    FROM qrzd_trade_refund_detail rd
+                    JOIN qrzd_trade_detail d ON d.id = rd.tradedetailid
+                    WHERE rd.status = 0
+                      AND d.status = 0
+                      AND d.trade_status IN {STATUS_SQL}
+                      AND d.created_at >= %s AND d.created_at < %s
+                      AND d.name IS NOT NULL AND d.name <> ''
+                    GROUP BY LEFT(d.name, 180)
+                """, (day_start, day_end))
+                for r in live_rows:
+                    nm = r.get("name") or ""
+                    if not nm:
+                        continue
+                    cur = agg.get(nm)
+                    if cur is None:
+                        agg[nm] = {
+                            "name": nm,
+                            "refund_orders": int(_num(r.get("refund_orders"))),
+                            "refund_amount": float(_num(r.get("refund_amount"))),
+                        }
+                    else:
+                        cur["refund_orders"] += int(_num(r.get("refund_orders")))
+                        cur["refund_amount"] += float(_num(r.get("refund_amount")))
+        except Exception:
+            rows = _item_refund_raw(start, end)
+            return sorted(
+                [{
+                    "name": r["name"],
+                    "refund_orders": int(_num(r.get("refund_orders"))),
+                    "refund_amount": round(float(_num(r.get("refund_amount"))), 2),
+                } for r in rows if r.get("name")],
+                key=lambda x: x["refund_amount"],
+                reverse=True,
+            )
 
-    # 商品维度统一走订单明细口径（qrzd_trade_detail），不可用套餐展开，
-    # 否则一个套餐含几十个商品会把订单/GMV 重复放大几十倍。
-    def _aggregate_by(key_fn):
-        acc = {}
-        for r in _item_sales_raw(start, end):
-            key = key_fn(r)
-            if key is None:
-                continue
-            slot = acc.setdefault(key, {"orders": 0.0, "quantity": 0.0, "gmv": 0.0})
-            slot["orders"] += float(_num(r["orders"]))
-            slot["quantity"] += float(_num(r["quantity"]))
-            slot["gmv"] += float(_num(r["gmv"]))
-        return acc
+        out = [{
+            "name": v["name"],
+            "refund_orders": v["refund_orders"],
+            "refund_amount": round(v["refund_amount"], 2),
+        } for v in agg.values()]
+        out.sort(key=lambda x: x["refund_amount"], reverse=True)
+        return out
 
-    def magazines():
-        acc = _aggregate_by(lambda r: r["name"])
-        rows = sorted(acc.items(), key=lambda kv: -kv[1]["quantity"])[:limit]
-        return [{
-            "name": name,
-            "orders": round(v["orders"]), "quantity": round(v["quantity"]),
-            "gmv": round(v["gmv"], 2),
-        } for name, v in rows]
+    return _cache(f"item_refund_agg:{start}:{end}", TTL_HEAVY, _load)
 
-    def publishers():
-        acc = _aggregate_by(lambda r: r["press"] if r["press"] else None)
-        rows = sorted(acc.items(), key=lambda kv: -kv[1]["quantity"])[:limit]
-        return [{
-            "press": press,
-            "orders": round(v["orders"]), "quantity": round(v["quantity"]),
-            "gmv": round(v["gmv"], 2),
-        } for press, v in rows]
 
-    def grades():
+def _grade_agg(start, end, exact_users=False):
+    """年级分布聚合：快照模式计算精确跨日去重 users；实时自定义区间优先走日宽表（未建时自动降级）。"""
+    def _fallback_live():
+        s_dt = start.strftime("%Y-%m-%d 00:00:00")
+        e_dt = (end + timedelta(days=1)).strftime("%Y-%m-%d 00:00:00")
         rows = _query(f"""
             SELECT t.grade_name,
                    COUNT(*) AS orders,
@@ -1127,28 +1261,201 @@ def get_product_analytics(days=90, limit=10, start=None, end=None):
             ORDER BY orders DESC
         """, (s_dt, e_dt))
         return [{
-            "grade_name": r["grade_name"], "orders": _num(r["orders"]),
-            "users": _num(r["users"]), "gmv": _num(r["gmv"])
+            "grade_name": r["grade_name"],
+            "orders": _num(r["orders"]),
+            "users": _num(r["users"]),
+            "gmv": round(float(_num(r["gmv"])), 2),
         } for r in rows]
 
-    def refund_top():
-        rows = _item_refund_raw(start, end)[:limit]
-        return [{
-            "name": r["name"],
-            "refund_orders": _num(r["refund_orders"]),
-            "refund_amount": round(float(_num(r["refund_amount"])), 2),
-        } for r in rows]
+    if exact_users:
+        return _fallback_live()
 
-    key = f"{start}:{end}:{limit}"
+    today = date.today()
+    hist_end = min(end, today - timedelta(days=1))
+    agg = {}
+    try:
+        if start <= hist_end:
+            for r in _query(f"""
+                SELECT grade_name,
+                       COALESCE(SUM(orders), 0) AS orders,
+                       COALESCE(SUM(users), 0) AS users,
+                       COALESCE(SUM(gmv), 0) AS gmv
+                FROM {GRADE_DAILY_TABLE}
+                WHERE stat_date BETWEEN %s AND %s
+                GROUP BY grade_name
+            """, (start, hist_end)):
+                gn = r.get("grade_name") or ""
+                if gn:
+                    agg[gn] = {
+                        "grade_name": gn,
+                        "orders": int(_num(r.get("orders"))),
+                        "users": int(_num(r.get("users"))),
+                        "gmv": float(_num(r.get("gmv"))),
+                    }
+        if end >= today and start <= today:
+            day_start = today.strftime("%Y-%m-%d 00:00:00")
+            day_end = (today + timedelta(days=1)).strftime("%Y-%m-%d 00:00:00")
+            for r in _query(f"""
+                SELECT LEFT(t.grade_name, 128) AS grade_name,
+                       COUNT(*) AS orders,
+                       COUNT(DISTINCT t.uid) AS users,
+                       COALESCE(SUM(t.receipt), 0) AS gmv
+                FROM qrzd_trade t
+                WHERE t.status = 0
+                  AND t.trade_status IN {STATUS_SQL}
+                  AND t.created_at >= %s
+                  AND t.created_at <  %s
+                  AND t.grade_name IS NOT NULL AND t.grade_name <> ''
+                GROUP BY LEFT(t.grade_name, 128)
+            """, (day_start, day_end)):
+                gn = r.get("grade_name") or ""
+                if not gn:
+                    continue
+                cur = agg.get(gn)
+                if cur is None:
+                    agg[gn] = {
+                        "grade_name": gn,
+                        "orders": int(_num(r.get("orders"))),
+                        "users": int(_num(r.get("users"))),
+                        "gmv": float(_num(r.get("gmv"))),
+                    }
+                else:
+                    cur["orders"] += int(_num(r.get("orders")))
+                    cur["users"] += int(_num(r.get("users")))
+                    cur["gmv"] += float(_num(r.get("gmv")))
+    except Exception:
+        return _fallback_live()
+
+    out = [{
+        "grade_name": v["grade_name"],
+        "orders": v["orders"],
+        "users": v["users"],
+        "gmv": round(v["gmv"], 2),
+    } for v in agg.values()]
+    out.sort(key=lambda x: x["orders"], reverse=True)
+    return out
+
+
+def _product_snapshot_read(days, limit, start, end):
+    """读取预设周期的商品分析快照；不存在、日期不匹配或过期时返回 None。"""
+    if days not in PRODUCT_SNAPSHOT_PRESETS:
+        return None
+    try:
+        rows = _query(f"""
+            SELECT start_date, end_date, payload, computed_at
+            FROM {PRODUCT_SNAPSHOT_TABLE}
+            WHERE period_days = %s AND limit_n = %s
+            LIMIT 1
+        """, (int(days), int(limit)))
+        if not rows:
+            return None
+        r = rows[0]
+        if str(r.get("start_date")) != start.isoformat() or str(r.get("end_date")) != end.isoformat():
+            return None
+        comp = r.get("computed_at")
+        if comp is not None and (datetime.now() - comp).total_seconds() > PRODUCT_SNAPSHOT_MAX_AGE_SEC:
+            return None
+        return json.loads(r["payload"])
+    except Exception:
+        return None
+
+
+def _compute_product_analytics_live(start, end, span, limit, exact_grade_users=False):
+    """并发计算商品分析 5 组数据（自定义区间或快照回填复用），严守现有返回字段与排序契约。"""
+    def _build_magazines_and_publishers():
+        mag_agg = {}
+        pub_agg = {}
+        for r in _item_sales_agg(start, end):
+            nm = r["name"]
+            m = mag_agg.setdefault(nm, {"orders": 0.0, "quantity": 0.0, "gmv": 0.0})
+            m["orders"] += float(_num(r["orders"]))
+            m["quantity"] += float(_num(r["quantity"]))
+            m["gmv"] += float(_num(r["gmv"]))
+            pr = r.get("press")
+            if pr:
+                p = pub_agg.setdefault(pr, {"orders": 0.0, "quantity": 0.0, "gmv": 0.0})
+                p["orders"] += float(_num(r["orders"]))
+                p["quantity"] += float(_num(r["quantity"]))
+                p["gmv"] += float(_num(r["gmv"]))
+        mags = [{
+            "name": name,
+            "orders": round(v["orders"]),
+            "quantity": round(v["quantity"]),
+            "gmv": round(v["gmv"], 2),
+        } for name, v in sorted(mag_agg.items(), key=lambda kv: -kv[1]["quantity"])[:limit]]
+        pubs = [{
+            "press": press,
+            "orders": round(v["orders"]),
+            "quantity": round(v["quantity"]),
+            "gmv": round(v["gmv"], 2),
+        } for press, v in sorted(pub_agg.items(), key=lambda kv: -kv[1]["quantity"])[:limit]]
+        return mags, pubs
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        f_packs = pool.submit(_pack_ranking, start, end, limit)
+        f_sales = pool.submit(_build_magazines_and_publishers)
+        f_grades = pool.submit(_grade_agg, start, end, exact_grade_users)
+        f_refund = pool.submit(lambda: _item_refund_agg(start, end)[:limit])
+        packs = f_packs.result()
+        magazines, publishers = f_sales.result()
+        grades = f_grades.result()
+        refund_top = f_refund.result()
+
     return {
         "period": {"days": span, "start": start.isoformat(), "end": end.isoformat()},
-        "packs": _cache(f"packs:{key}", TTL_HISTORY, lambda: _pack_ranking(start, end, limit)),
-        "magazines": _cache(f"magazines:{key}", TTL_HEAVY, magazines),
-        "publishers": _cache(f"publishers:{key}", TTL_HEAVY, publishers),
-        "grades": _cache(f"grades:{key}", TTL_HEAVY, grades),
-        "refund_top": _cache(f"refund_top:{key}", TTL_HEAVY, refund_top),
+        "packs": packs,
+        "magazines": magazines,
+        "publishers": publishers,
+        "grades": grades,
+        "refund_top": refund_top,
         "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
     }
+
+
+def write_product_period_snapshots(presets=PRODUCT_SNAPSHOT_PRESETS, limit=10, exact_grade_users=True):
+    """预计算并写入 7/30/90/365 天商品分析快照，供前端首次打开单行主键秒开。"""
+    written = 0
+    conn = _conn()
+    try:
+        cur = conn.cursor()
+        for d in presets:
+            start, end = _resolve_range(d, None, None)
+            span = (end - start).days + 1
+            data = _compute_product_analytics_live(start, end, span, limit, exact_grade_users=exact_grade_users)
+            payload_str = json.dumps(data, ensure_ascii=False)
+            cur.execute(f"""
+                INSERT INTO {PRODUCT_SNAPSHOT_TABLE}
+                  (period_days, limit_n, start_date, end_date, payload, computed_at)
+                VALUES (%s, %s, %s, %s, %s, NOW())
+                ON DUPLICATE KEY UPDATE
+                  start_date = VALUES(start_date),
+                  end_date = VALUES(end_date),
+                  payload = VALUES(payload),
+                  computed_at = NOW()
+            """, (int(d), int(limit), start, end, payload_str))
+            written += 1
+        conn.commit()
+    finally:
+        conn.close()
+    return written
+
+
+def get_product_analytics(days=90, limit=10, start=None, end=None):
+    """商品分析：预设周期优先命中内存缓存 -> 快照表单行直读（秒开）-> 并发回源兜底。"""
+    days = max(1, min(int(days), 1095))
+    limit = max(1, min(int(limit), 50))
+    start_d, end_d = _resolve_range(days, start, end)
+    span = (end_d - start_d).days + 1
+    is_preset = (start is None and end is None and span in PRODUCT_SNAPSHOT_PRESETS)
+
+    def _load():
+        if is_preset:
+            snap = _product_snapshot_read(span, limit, start_d, end_d)
+            if snap is not None:
+                return snap
+        return _compute_product_analytics_live(start_d, end_d, span, limit, exact_grade_users=False)
+
+    return _cache(f"product_analytics_v2:{start_d}:{end_d}:{limit}", TTL_HEAVY, _load)
 
 
 # ==============================================================================
@@ -3010,7 +3317,7 @@ def get_product_rank_page(dim="pack", days=90, start=None, end=None, page=1, pag
             } for i, r in enumerate(raw)]
         if dim == "magazine":
             acc = {}
-            for r in _item_sales_raw(start, end):
+            for r in _item_sales_agg(start, end):
                 name = r["name"]
                 slot = acc.setdefault(name, {"orders": 0.0, "quantity": 0.0, "gmv": 0.0, "press": r["press"] or ""})
                 slot["orders"] += float(_num(r["orders"]))
@@ -3024,7 +3331,7 @@ def get_product_rank_page(dim="pack", days=90, start=None, end=None, page=1, pag
             } for i, (name, v) in enumerate(rows)]
         if dim == "publisher":
             acc = {}
-            for r in _item_sales_raw(start, end):
+            for r in _item_sales_agg(start, end):
                 press = r["press"]
                 if not press:
                     continue
@@ -3038,7 +3345,7 @@ def get_product_rank_page(dim="pack", days=90, start=None, end=None, page=1, pag
                 "orders": round(v["orders"]), "quantity": round(v["quantity"]),
                 "gmv": round(v["gmv"], 2),
             } for i, (press, v) in enumerate(rows)]
-        rows = _item_refund_raw(start, end)
+        rows = _item_refund_agg(start, end)
         return [{
             "rank": i + 1, "name": r["name"],
             "refund_orders": _num(r["refund_orders"]),

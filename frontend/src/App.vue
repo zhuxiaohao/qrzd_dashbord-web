@@ -1,7 +1,9 @@
 <script setup>
 import { ref, onMounted, onUnmounted, computed, watch, defineAsyncComponent } from 'vue'
+import * as api from './api'
 import { useStore } from './store'
 import { useRouteState } from './composables/useRouteState'
+import { prefetchAnalytics } from './composables/useAnalytics'
 import Icon from './components/Icon.vue'
 import TimeRangeCard from './components/TimeRangeCard.vue'
 import StatusPanel from './components/StatusPanel.vue'
@@ -19,7 +21,8 @@ const asyncView = (loader) => defineAsyncComponent({
 const Dashboard = asyncView(() => import('./views/Dashboard.vue'))
 const BusinessView = asyncView(() => import('./views/BusinessView.vue'))
 const AnnualView = asyncView(() => import('./views/AnnualView.vue'))
-const ProductView = asyncView(() => import('./views/ProductView.vue'))
+const loadProductView = () => import('./views/ProductView.vue')
+const ProductView = asyncView(loadProductView)
 const OwnMagazinesView = asyncView(() => import('./views/OwnMagazinesView.vue'))
 const SilentMerchantsView = asyncView(() => import('./views/SilentMerchantsView.vue'))
 const UserView = asyncView(() => import('./views/UserView.vue'))
@@ -185,6 +188,23 @@ watch(current, () => {
   if (!state.running) runPanelOpen.value = false
 })
 
+let prefetchTimer = null
+function onNavPrefetch(key) {
+  if (prefetchTimer) clearTimeout(prefetchTimer)
+  prefetchTimer = setTimeout(() => {
+    if (key === 'product') {
+      loadProductView()
+      prefetchAnalytics('product', 90, (d, s, e) => api.getProductAnalytics(d, 10, s, e))
+    }
+  }, 80)
+}
+function cancelNavPrefetch() {
+  if (prefetchTimer) {
+    clearTimeout(prefetchTimer)
+    prefetchTimer = null
+  }
+}
+
 function navigate(key) {
   if (state.user && !allowedKeys().includes(key)) return
   navigateTo(key, {})
@@ -222,6 +242,7 @@ onMounted(() => {
   }
 })
 onUnmounted(() => {
+  cancelNavPrefetch()
   window.removeEventListener('hashchange', onHashChange)
   window.removeEventListener('qrzd:unauthorized', onUnauthorized)
   tabletMq?.removeEventListener?.('change', syncTabletSidebar)
@@ -274,6 +295,9 @@ function avatarText() {
           class="nav-item" :class="{ active: current === n.key }"
           :title="sidebarCollapsed ? n.label : ''"
           @click="navigate(n.key)"
+          @mouseenter="onNavPrefetch(n.key)"
+          @mouseleave="cancelNavPrefetch"
+          @focus="onNavPrefetch(n.key)"
         >
           <Icon :name="n.icon" :size="16" />
           <span class="nav-label">{{ n.label }}</span>

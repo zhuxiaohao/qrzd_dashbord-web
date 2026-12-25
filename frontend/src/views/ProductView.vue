@@ -89,7 +89,18 @@ function openRankDrawer(dim) {
       </template>
     </AnalyticsRange>
 
-    <div v-if="!data && loading" class="card" style="padding:24px;color:var(--text-muted)">加载中...</div>
+    <template v-if="!data && loading">
+      <div class="chart-grid-2 product-skeleton-grid" aria-busy="true" aria-label="商品分析数据加载中">
+        <div v-for="i in 4" :key="i" class="card skeleton-card">
+          <div class="skeleton-line skeleton-title"></div>
+          <div class="skeleton-chart"></div>
+        </div>
+      </div>
+      <div class="card skeleton-card" style="margin-top:16px">
+        <div class="skeleton-line skeleton-title"></div>
+        <div class="skeleton-chart skeleton-chart-sm"></div>
+      </div>
+    </template>
 
     <template v-if="data">
       <div class="chart-grid-2">
@@ -135,3 +146,24 @@ function openRankDrawer(dim) {
     />
   </div>
 </template>
+
+<style scoped>
+.skeleton-card { padding: 16px; }
+.skeleton-line, .skeleton-chart {
+  border-radius: 6px;
+  background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
+  background-size: 200% 100%;
+  animation: product-shimmer 1.4s ease-in-out infinite;
+}
+.skeleton-title { width: 38%; height: 18px; margin-bottom: 14px; }
+.skeleton-chart { width: 100%; height: 280px; }
+.skeleton-chart-sm { height: 220px; }
+@media (max-width: 768px) {
+  .skeleton-chart { height: 240px; }
+  .skeleton-chart-sm { height: 200px; }
+}
+@keyframes product-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+</style>
