@@ -6,6 +6,15 @@ import { escapeHtml } from '../utils/format'
 import EChart from '../components/EChart.vue'
 import DataDrawer from '../components/DataDrawer.vue'
 import { CHART_COLORS, MONO_FONT, BASE_TOOLTIP } from '../utils/chartTheme'
+import { useStore } from '../store'
+import { useRouteState } from '../composables/useRouteState'
+
+const { state } = useStore()
+const { navigateTo } = useRouteState()
+const canDetail = computed(() => state.user?.role === 'admin')
+function goMerchantDetail(row) {
+  navigateTo('detail', { merchant: row.name })
+}
 
 const overview = ref(null)
 const trend = ref([])
@@ -301,6 +310,9 @@ const hourlyOption = computed(() => ({
           <option value="abc">农行</option>
           <option value="llpay">连连</option>
         </select>
+      </template>
+      <template v-if="canDetail" #row-action="{ row }">
+        <button class="btn-mini" type="button" @click.stop="goMerchantDetail(row)">对账</button>
       </template>
     </DataDrawer>
   </div>

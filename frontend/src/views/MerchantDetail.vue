@@ -1,13 +1,27 @@
 <script setup>
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { useStore } from '../store'
+import { useRouteState } from '../composables/useRouteState'
 import Icon from '../components/Icon.vue'
 import SearchSelect from '../components/SearchSelect.vue'
 
 const { state, launch, refreshMerchants } = useStore()
+const { routeQuery } = useRouteState()
 const merge = ref(true)
 const splitByMonth = ref(true)
 const launching = ref(false)
+
+/** 根据 URL 中的 merchant 参数自动匹配并预填商户选项 */
+function applyMerchantFromQuery() {
+  const target = String(routeQuery.value.merchant || '').trim()
+  if (!target || !state.merchants.length) return
+  const exact = state.merchants.find(m => m === target)
+  const both = state.merchants.find(m => m.includes(target) && m.includes('农行+连连'))
+  const partial = state.merchants.find(m => m.includes(target))
+  const picked = exact || both || partial
+  if (picked) state.merchantSelection = picked
+}
+watch([() => state.merchants, () => routeQuery.value.merchant], applyMerchantFromQuery, { immediate: true })
 
 async function run() {
   if (state.running || launching.value) return

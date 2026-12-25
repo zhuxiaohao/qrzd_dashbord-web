@@ -11,7 +11,7 @@ import {
 } from '../utils/chartTheme'
 import { useAnalytics } from '../composables/useAnalytics'
 
-const { data, loading, error, onRangeChange, exportExcel } = useAnalytics(
+const { data, loading, error, refresh, onRangeChange, exportExcel } = useAnalytics(
   'channel',
   (days, start, end) => api.getChannelAnalytics(days, start, end)
 )
@@ -95,7 +95,7 @@ const channelBarOption = computed(() => {
   <div class="analytics-page">
     <div v-if="error" class="error-banner">{{ error }}</div>
 
-    <AnalyticsRange :initial-days="90" initial-key="90d" @change="onRangeChange">
+    <AnalyticsRange :initial-days="90" initial-key="90d" @change="onRangeChange" @refresh="refresh">
       <template #actions>
         <button class="btn-outline" @click="exportExcel">导出明细 Excel</button>
       </template>

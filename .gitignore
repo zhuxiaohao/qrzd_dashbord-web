@@ -32,5 +32,5 @@ frontend/check.png
 
 # 内部文档与部署脚本（含生产环境信息，公开仓库严禁提交）
 issue/
-scripts/
+/scripts/
 deploy/

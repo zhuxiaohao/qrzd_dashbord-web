@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
-import * as echarts from 'echarts'
+import echarts from '../utils/echartsCore'
 import * as api from '../api'
 import Icon from '../components/Icon.vue'
 import EChart from '../components/EChart.vue'
@@ -9,6 +9,9 @@ import AnalyticsRange from '../components/AnalyticsRange.vue'
 import { fmtNum, fmtMoney, normalizeProvince, escapeHtml } from '../utils/format'
 import { CHART_COLORS, BASE_TOOLTIP, valueAxis, hbarRankOption } from '../utils/chartTheme'
 import { useAnalytics } from '../composables/useAnalytics'
+import { useRouteState } from '../composables/useRouteState'
+
+const { routeQuery, patchQuery } = useRouteState()
 
 const mapReady = ref(false)
 const selectedProvince = ref(null)
@@ -81,7 +84,7 @@ async function ensureMap() {
   }
 }
 
-const { range, data, loading, error, load, onRangeChange, exportExcel } = useAnalytics(
+const { range, data, loading, error, load, refresh, onRangeChange, exportExcel } = useAnalytics(
   'region',
   (days, start, end) => api.getRegionAnalytics(days, start, end),
   { autoLoad: false }
@@ -92,11 +95,13 @@ function onRegionRangeChange(r) {
   range.value = r
   selectedProvince.value = null
   cityRows.value = []
+  patchQuery({ province_id: '' })
   load()
 }
 
-async function selectProvince(p) {
+async function selectProvince(p, syncUrl = true) {
   selectedProvince.value = p
+  if (syncUrl) patchQuery({ province_id: p.province_id })
   cityLoading.value = true
   try {
     const res = await api.getRegionCities(p.province_id, range.value.days, range.value.start, range.value.end)
@@ -108,6 +113,12 @@ async function selectProvince(p) {
   }
 }
 
+function clearProvince() {
+  selectedProvince.value = null
+  cityRows.value = []
+  patchQuery({ province_id: '' })
+}
+
 const isDesktopViewport = ref(typeof window !== 'undefined' ? window.innerWidth > 768 : true)
 function onViewportResize() {
   isDesktopViewport.value = window.innerWidth > 768
@@ -116,6 +127,11 @@ onMounted(async () => {
   window.addEventListener('resize', onViewportResize)
   await ensureMap()
   await load()
+  const pid = routeQuery.value.province_id
+  if (pid) {
+    const matched = (data.value?.provinces || []).find(x => String(x.province_id) === String(pid))
+    if (matched) selectProvince(matched, false)
+  }
 })
 onUnmounted(() => {
   window.removeEventListener('resize', onViewportResize)
@@ -201,7 +217,7 @@ function onProvinceBarClick(params) {
   <div class="analytics-page">
     <div v-if="error" class="error-banner">{{ error }}</div>
 
-    <AnalyticsRange :initial-days="90" initial-key="90d" @change="onRegionRangeChange">
+    <AnalyticsRange :initial-days="90" initial-key="90d" @change="onRegionRangeChange" @refresh="refresh">
       <template #actions>
         <button class="btn-outline" @click="exportExcel">导出明细 Excel</button>
       </template>
@@ -232,7 +248,7 @@ function onProvinceBarClick(params) {
           <div class="card-title" style="flex-wrap:wrap">
             <Icon name="chart" />
             {{ selectedProvince ? `${selectedProvince.province_name} · 城市 GMV 排行` : '城市 GMV 排行 TOP15（全部省份）' }}
-            <span v-if="selectedProvince" class="chip" style="cursor:pointer" @click="selectedProvince = null; cityRows = []">返回全国</span>
+            <span v-if="selectedProvince" class="chip" style="cursor:pointer" @click="clearProvince">返回全国</span>
             <button class="btn-more" @click="openRegionDrawer('city')">查看更多 <Icon name="chevron" :size="13" /></button>
           </div>
           <div v-if="cityLoading" class="chart-empty chart-empty-tall">加载中...</div>

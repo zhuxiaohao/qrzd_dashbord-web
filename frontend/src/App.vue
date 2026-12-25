@@ -1,6 +1,7 @@
 <script setup>
-import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
+import { ref, onMounted, onUnmounted, computed, watch, defineAsyncComponent } from 'vue'
 import { useStore } from './store'
+import { useRouteState } from './composables/useRouteState'
 import Icon from './components/Icon.vue'
 import TimeRangeCard from './components/TimeRangeCard.vue'
 import StatusPanel from './components/StatusPanel.vue'
@@ -8,27 +9,35 @@ import LogConsole from './components/LogConsole.vue'
 import ReportFilesPanel from './components/ReportFilesPanel.vue'
 import BottomBar from './components/BottomBar.vue'
 import Login from './components/Login.vue'
-import Dashboard from './views/Dashboard.vue'
-import BusinessView from './views/BusinessView.vue'
-import AnnualView from './views/AnnualView.vue'
-import ProductView from './views/ProductView.vue'
-import OwnMagazinesView from './views/OwnMagazinesView.vue'
-import SilentMerchantsView from './views/SilentMerchantsView.vue'
-import UserView from './views/UserView.vue'
-import RegionView from './views/RegionView.vue'
-import ChannelView from './views/ChannelView.vue'
-import SubscriptionView from './views/SubscriptionView.vue'
-import PayView from './views/PayView.vue'
-import SchoolView from './views/SchoolView.vue'
-import ScreenView from './views/ScreenView.vue'
-import OpsPlatformView from './views/OpsPlatformView.vue'
-import TargetsAlertsView from './views/TargetsAlertsView.vue'
-import TaxReport from './views/TaxReport.vue'
-import MerchantDetail from './views/MerchantDetail.vue'
-import FinanceExport from './views/FinanceExport.vue'
+
+const asyncView = (loader) => defineAsyncComponent({
+  loader,
+  delay: 150,
+  timeout: 15000
+})
+
+const Dashboard = asyncView(() => import('./views/Dashboard.vue'))
+const BusinessView = asyncView(() => import('./views/BusinessView.vue'))
+const AnnualView = asyncView(() => import('./views/AnnualView.vue'))
+const ProductView = asyncView(() => import('./views/ProductView.vue'))
+const OwnMagazinesView = asyncView(() => import('./views/OwnMagazinesView.vue'))
+const SilentMerchantsView = asyncView(() => import('./views/SilentMerchantsView.vue'))
+const UserView = asyncView(() => import('./views/UserView.vue'))
+const RegionView = asyncView(() => import('./views/RegionView.vue'))
+const ChannelView = asyncView(() => import('./views/ChannelView.vue'))
+const SubscriptionView = asyncView(() => import('./views/SubscriptionView.vue'))
+const PayView = asyncView(() => import('./views/PayView.vue'))
+const SchoolView = asyncView(() => import('./views/SchoolView.vue'))
+const ScreenView = asyncView(() => import('./views/ScreenView.vue'))
+const OpsPlatformView = asyncView(() => import('./views/OpsPlatformView.vue'))
+const TargetsAlertsView = asyncView(() => import('./views/TargetsAlertsView.vue'))
+const TaxReport = asyncView(() => import('./views/TaxReport.vue'))
+const MerchantDetail = asyncView(() => import('./views/MerchantDetail.vue'))
+const FinanceExport = asyncView(() => import('./views/FinanceExport.vue'))
 
 const { state, bootstrap, logout } = useStore()
-const current = ref('dashboard')
+const { routeView, navigateTo, syncFromHash, buildHash } = useRouteState()
+const current = routeView
 const mobileMenuOpen = ref(false)
 
 // 侧栏默认展开；769px~1024px 平板自动收起，手动切换后尊重用户选择
@@ -123,18 +132,23 @@ const defaultView = () => {
   if (!keys.length) return 'dashboard'
   return keys.includes('dashboard') ? 'dashboard' : keys[0]
 }
-function resolveView() {
-  const h = window.location.hash.replace(/^#\/?/, '')
-  const keys = allowedKeys()
-  if (keys.includes(h)) return h
-  return defaultView()
-}
-
 function syncView() {
-  current.value = resolveView()
-  if (state.user) window.location.hash = '/' + current.value
+  const { view, query, redirected } = syncFromHash(allowedKeys(), defaultView())
+  current.value = view
+  if (state.user) {
+    const targetHash = buildHash(view, query)
+    if (redirected || window.location.hash !== targetHash) {
+      window.history.replaceState(null, '', targetHash)
+    }
+  }
 }
-function onHashChange() { current.value = resolveView() }
+function onHashChange() {
+  const { view, query, redirected } = syncFromHash(allowedKeys(), defaultView())
+  current.value = view
+  if (state.user && redirected) {
+    window.history.replaceState(null, '', buildHash(view, query))
+  }
+}
 
 const currentView = computed(() => ({
   dashboard: Dashboard,
@@ -173,21 +187,19 @@ watch(current, () => {
 
 function navigate(key) {
   if (state.user && !allowedKeys().includes(key)) return
-  current.value = key
+  navigateTo(key, {})
   if (isMobileViewport()) closeMobileMenu()
   else if (sidebarCollapsed.value) sidebarCollapsed.value = false
-  window.location.hash = '/' + key
 }
 
 function exitScreen() {
-  current.value = defaultView()
-  window.location.hash = '/' + current.value
+  navigateTo(defaultView(), {})
 }
 
 function onLogout() {
   logout()
   current.value = 'dashboard'
-  window.location.hash = '/'
+  window.history.replaceState(null, '', '#/')
 }
 
 function onUnauthorized() {

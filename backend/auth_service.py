@@ -717,6 +717,10 @@ def api_allowed(user: dict, method: str, path: str) -> bool:
     if path.startswith("/api/targets"):
         return role == "ops"
 
+    # 异常名单运营跟进留痕：运营与管理员可读写（写操作留审计）
+    if path.startswith("/api/ops/followups"):
+        return role == "ops"
+
     # 报表文件列表与下载：仅财务（管理员在前面已放行）
     if path in ("/api/files", "/api/download"):
         return role == "finance"

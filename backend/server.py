@@ -45,6 +45,7 @@ import stats_service  # noqa: E402
 import auth_service  # noqa: E402
 import export_service  # noqa: E402
 import audit_service  # noqa: E402
+import followup_service  # noqa: E402
 import dq as dq_mod  # noqa: E402
 import report_service  # noqa: E402
 import scheduler as scheduler_mod  # noqa: E402
@@ -1130,6 +1131,66 @@ def api_targets_save(req: TargetRequest, request: Request):
         raise HTTPException(status_code=400, detail=str(ex))
     except Exception as ex:
         traceback.print_exc(); raise HTTPException(status_code=500, detail="目标保存失败，请稍后重试")
+
+
+class FollowupRequest(BaseModel):
+    entity_type: str
+    entity_key: str
+    entity_name: Optional[str] = ""
+    status: str = "pending"
+    assignee: Optional[str] = ""
+    note: Optional[str] = ""
+
+
+@app.get("/api/ops/followups")
+def api_ops_followups_get(
+    entity_type: str = Query(...),
+    keys: str = Query(""),
+):
+    """批量查询异常对象当前跟进状态（最多 200 个 key，单条 IN 查询）。"""
+    key_list = [k.strip() for k in str(keys or "").split(",") if k.strip()]
+    try:
+        return {"ok": True, "data": followup_service.get_followups_map(entity_type, key_list)}
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
+    except Exception:
+        traceback.print_exc(); raise HTTPException(status_code=500, detail="跟进状态查询失败，请稍后重试")
+
+
+@app.post("/api/ops/followups")
+def api_ops_followups_save(req: FollowupRequest, request: Request):
+    """保存或更新异常对象跟进状态，并写入流转日志与审计日志。"""
+    user = getattr(request.state, "user", None) or {}
+    try:
+        data = followup_service.upsert_followup(
+            req.entity_type,
+            req.entity_key,
+            entity_name=req.entity_name or "",
+            status=req.status,
+            assignee=req.assignee or "",
+            note=req.note or "",
+            operator=user.get("username", ""),
+        )
+        return {"ok": True, "data": data}
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
+    except Exception:
+        traceback.print_exc(); raise HTTPException(status_code=500, detail="跟进状态保存失败，请稍后重试")
+
+
+@app.get("/api/ops/followups/history")
+def api_ops_followups_history(
+    entity_type: str = Query(...),
+    entity_key: str = Query(...),
+    limit: int = Query(30, ge=1, le=100),
+):
+    """查询指定异常对象的跟进历史流水。"""
+    try:
+        return {"ok": True, "data": followup_service.list_followup_history(entity_type, entity_key, limit=limit)}
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
+    except Exception:
+        traceback.print_exc(); raise HTTPException(status_code=500, detail="跟进历史查询失败，请稍后重试")
 
 
 @app.get("/api/analytics/alerts")

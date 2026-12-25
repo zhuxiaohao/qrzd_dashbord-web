@@ -1,6 +1,6 @@
 <script setup>
 import { ref, onMounted, onUnmounted, watch, nextTick } from 'vue'
-import * as echarts from 'echarts'
+import echarts from '../utils/echartsCore'
 import { CHART_COLORS, SANS_FONT } from '../utils/chartTheme'
 
 const props = defineProps({

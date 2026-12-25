@@ -1,0 +1,433 @@
+const LONG_MERCHANT = '浙江博学好少年教育科技发展有限公司长名称测试样本'
+const LONG_SCHOOL = '余姚市东风教育集团实验小学附属分校高年级校区'
+
+const months = Array.from({ length: 12 }, (_, i) => `2026-${String(i + 1).padStart(2, '0')}`)
+const dailyDates = Array.from({ length: 30 }, (_, i) => `2026-11-${String(i + 1).padStart(2, '0')}`)
+const grades = [
+  '小班', '中班', '大班', '一年级', '二年级', '三年级', '四年级', '五年级',
+  '六年级', '七年级', '八年级', '九年级', '高一', '高二', '高三'
+]
+
+export const MOCK_ADMIN_USER = {
+  id: 1,
+  username: 'ci_admin',
+  display: '巡检管理员',
+  role: 'admin',
+  role_label: '管理员',
+  pages: [
+    'dashboard', 'business', 'annual', 'product', 'own_magazines', 'user', 'region', 'channel',
+    'subscription', 'pay', 'school', 'targets', 'screen', 'platform', 'silent_merchants',
+    'tax', 'detail', 'finance'
+  ]
+}
+
+const sampleTrend = dailyDates.map((d, i) => ({
+  label: d,
+  date: d,
+  orders: 400 + (i % 7) * 55,
+  users: 350 + (i % 7) * 40,
+  new_users: 40 + (i % 5) * 12,
+  gmv: 52000 + (i % 7) * 6800,
+  refund_amount: 120 + (i % 4) * 35,
+  refund_rate: Number((0.18 + (i % 4) * 0.05).toFixed(2)),
+  orders_total: 420 + (i % 7) * 55,
+  orders_paid: 400 + (i % 7) * 55,
+  orders_unpaid: 20 + (i % 3) * 6,
+  conv_rate: Number((93.5 + (i % 4) * 1.1).toFixed(2))
+}))
+
+const sampleHourly = Array.from({ length: 24 }, (_, h) => ({
+  hour: String(h).padStart(2, '0'),
+  orders: 30 + ((h * 17) % 120)
+}))
+
+const sampleChannels = [
+  { channel: 'abc', name: '农行渠道', orders: 12500, share_orders: 62.5, gmv: 1850000, share_gmv: 64.2, aov: 148, orders_total: 13200, orders_paid: 12500, orders_unpaid: 700, conv_rate: 94.7, gmv_paid: 1850000 },
+  { channel: 'llpay', name: '连连渠道', orders: 7500, share_orders: 37.5, gmv: 1030000, share_gmv: 35.8, aov: 137.33, orders_total: 8000, orders_paid: 7500, orders_unpaid: 500, conv_rate: 93.75, gmv_paid: 1030000 }
+]
+
+const sampleMerchants = Array.from({ length: 10 }, (_, i) => ({
+  rank: i + 1,
+  merchant_no: `M2026000${i + 1}`,
+  name: i === 0 ? LONG_MERCHANT : `示例出版社有限公司_${i + 1}`,
+  channel_label: i % 2 === 0 ? '农行' : '连连',
+  orders: 1200 - i * 80,
+  gmv: 280000 - i * 19000
+}))
+
+const sampleSchools = Array.from({ length: 20 }, (_, i) => ({
+  rank: i + 1,
+  school_id: 100 + i,
+  school_name: i === 0 ? LONG_SCHOOL : `示例实验学校_${i + 1}`,
+  province_name: '浙江省',
+  city_name: '杭州市',
+  region_name: '西湖区',
+  orders: 1800 - i * 60,
+  gmv: 320000 - i * 11000,
+  share_gmv: Number((8.5 - i * 0.3).toFixed(2)),
+  refund_rate: 0.25,
+  expired_users: 400 - i * 10,
+  renewed_users: 160 - i * 5,
+  renewal_rate: Number((40 - i * 0.5).toFixed(2))
+}))
+
+const sampleSilentRows = Array.from({ length: 20 }, (_, i) => ({
+  merchant_no: `SM2026${String(i + 1).padStart(3, '0')}`,
+  name: i % 3 === 0 ? LONG_MERCHANT : `沉默测试商户_${i + 1}`,
+  channel_label: i % 2 === 0 ? '农行' : '连连',
+  last_order_date: '2026-08-15',
+  silent_days: 45 + i * 5,
+  level: i < 6 ? 'warn' : (i < 12 ? 'high' : 'danger'),
+  level_label: i < 6 ? '提醒' : (i < 12 ? '重点关注' : '高风险'),
+  orders90: 0,
+  gmv90: 0,
+  gmv_all: 98000 - i * 1200
+}))
+
+export function buildApiMock(pathname, method = 'GET') {
+  if (pathname === '/api/health') return { ok: true, time: '2026-12-25T10:00:00' }
+  if (pathname === '/api/auth/me') return { ok: true, user: MOCK_ADMIN_USER }
+  if (pathname === '/api/auth/logout') return { ok: true }
+  if (pathname === '/api/periods') {
+    return {
+      ok: true,
+      periods: [
+        { label: '2026年 11月 (11-01 ~ 11-30)', start: '2026-11-01 00:00:00', end: '2026-11-30 23:59:59', default: true },
+        { label: '自定义时间范围', start: null, end: null }
+      ]
+    }
+  }
+  if (pathname === '/api/config') {
+    return {
+      finance_merchants: [
+        { merchant_name: '杭州贝乐文化传播有限公司', abc_id: '1', llpay_id: '2' },
+        { merchant_name: LONG_MERCHANT, abc_id: '', llpay_id: '3' }
+      ],
+      merged_subdir: '双渠道合并对账单',
+      can_open_dir: false
+    }
+  }
+  if (pathname === '/api/merchants') {
+    return {
+      ok: true,
+      count: 2,
+      counts: { abc: 1, llpay: 1, both: 1, total: 2 },
+      merchants: [`${LONG_MERCHANT}（农行+连连）`, '杭州经纬图书有限公司（农行）'],
+      mapping: {},
+      items: []
+    }
+  }
+  if (pathname === '/api/task/status') {
+    return { running: false, status_text: '系统就绪', progress: 0, indeterminate: true, success: null, logs: [] }
+  }
+  if (pathname === '/api/files') {
+    return {
+      ok: true,
+      exists: true,
+      files: [
+        { name: '双渠道明细对账-浙江博学好少年教育科技发展有限公司长名称测试.xlsx', rel_path: 'a.xlsx', size: 142310, mtime: '2026-12-25 09:00:00', category: 'detail' }
+      ],
+      packages: [
+        { name: '商户明细对账_20261225-090000_超长任务归档文件名称测试.zip', rel_path: '_packages/detail/p.zip', size: 3829100, mtime: '2026-12-25 09:00:00', file_count: 74, module: 'detail', module_label: '商户明细对账' }
+      ]
+    }
+  }
+  if (pathname === '/api/stats/overview') {
+    return {
+      ok: true,
+      data: {
+        updated_at: '2026-12-25 09:30:00',
+        today: { active_users: 1230, orders: 1480, gmv: 215000 },
+        month: { active_users: 18500, orders: 22400, gmv: 3420000 },
+        total: { orders: 520000, gmv: 78200000, users: 198000, merchants: 189, merchants_abc: 141, merchants_llpay: 87 },
+        refund: { orders: 920, amount: 124500 }
+      }
+    }
+  }
+  if (pathname === '/api/stats/trend') return { ok: true, data: sampleTrend }
+  if (pathname === '/api/stats/channels') return { ok: true, data: sampleChannels }
+  if (pathname === '/api/stats/top-merchants') return { ok: true, data: sampleMerchants }
+  if (pathname === '/api/stats/hourly') return { ok: true, data: sampleHourly }
+  if (pathname === '/api/stats/merchants') return { ok: true, data: { rows: sampleMerchants, total: 10, page: 1, page_size: 20 } }
+  if (pathname === '/api/stats/silent-merchants') {
+    return {
+      ok: true,
+      data: {
+        summary: { total: 65, warn: 20, high: 22, danger: 23, max_days: 245 },
+        rows: sampleSilentRows,
+        total: 65,
+        page: 1,
+        page_size: 20
+      }
+    }
+  }
+  if (pathname === '/api/analytics/business') {
+    return {
+      ok: true,
+      data: {
+        summary: { orders: 26500, gmv: 3920000, users: 18900, avg_order_value: 147.92, orders_per_user: 1.4, refund_rate: 0.21 },
+        compare: { orders: 8.5, gmv: 12.1, users: 6.2, avg_order_value: 3.1, orders_per_user: 1.4, refund_rate: -0.05 },
+        trend_daily: sampleTrend,
+        monthly_heatmap: months.map((_, i) => ({ y: 2026, m: i + 1, orders: 12000 + i * 1100, gmv: 1800000 + i * 150000 })),
+        quarterly: [{ y: 2026, q: 1, orders: 32000 }, { y: 2026, q: 2, orders: 41000 }, { y: 2026, q: 3, orders: 28000 }, { y: 2026, q: 4, orders: 49000 }],
+        semester: [{ semester: '2025秋', orders: 56000 }, { semester: '2026春', orders: 62000 }, { semester: '2026秋', orders: 68000 }],
+        weekday: ['周一', '周二', '周三', '周四', '周五', '周六', '周日'].map((l, i) => ({ label: l, orders: 3200 + i * 240 })),
+        hourly: sampleHourly
+      }
+    }
+  }
+  if (pathname === '/api/analytics/annual') {
+    return {
+      ok: true,
+      data: {
+        data_start: '2024-01-01',
+        as_of: '2026-12-25',
+        ytd: { year: 2026, orders: 180000, gmv: 26500000, avg_order_value: 147.22, yoy: { orders: 11.2, gmv: 14.5, avg_order_value: 2.9 } },
+        latest_month: { year: 2026, month: 11, gmv: 3420000, gmv_mom: 8.4, gmv_yoy: 15.2 },
+        years: [
+          { year: 2024, complete: true, period: '2024-01-01 ~ 2024-12-31', orders: 142000, gmv: 19800000, avg_order_value: 139.44, refund_rate: 0.28, yoy: {}, yoy_label: '基期年份无同比口径说明', note: '全年完整结算且包含历史迁移数据记录' },
+          { year: 2025, complete: true, period: '2025-01-01 ~ 2025-12-31', orders: 161800, gmv: 23140000, avg_order_value: 143.02, refund_rate: 0.22, yoy: { orders: 13.9, gmv: 16.9 }, yoy_label: '2025全年对比2024全年有效交易口径', note: '含寒暑假跨期顺延结算订单说明备注文本' },
+          { year: 2026, complete: false, period: '2026-01-01 ~ 2026-12-25', orders: 180000, gmv: 26500000, avg_order_value: 147.22, refund_rate: 0.19, yoy: { orders: 11.2, gmv: 14.5 }, yoy_label: '截至今日同比去年同期一致周期', note: '未完结年度持续按日增量刷新' }
+        ],
+        monthly: [2025, 2026].map(y => ({
+          year: y,
+          months: Array.from({ length: 12 }, (_, i) => ({ m: i + 1, orders: 12000 + i * 500, gmv: 1800000 + i * 90000, orders_yoy: 8.2, gmv_yoy: 10.5, gmv_mom: 3.1 }))
+        }))
+      }
+    }
+  }
+  if (pathname === '/api/analytics/product') {
+    return {
+      ok: true,
+      data: {
+        packs: Array.from({ length: 10 }, (_, i) => ({ title: `畅销套餐组合第${i + 1}期`, orders: 3200 - i * 210 })),
+        magazines: Array.from({ length: 10 }, (_, i) => ({ name: `少儿期刊系列_${i + 1}`, quantity: 5800 - i * 380 })),
+        publishers: Array.from({ length: 10 }, (_, i) => ({ press: `示例少年出版社_${i + 1}`, quantity: 8200 - i * 540 })),
+        refund_top: Array.from({ length: 8 }, (_, i) => ({ name: `退款样本刊物_${i + 1}`, refund_amount: 12800 - i * 900 })),
+        grades: grades.map((g, i) => ({ grade_name: g, orders: 2200 - i * 90 }))
+      }
+    }
+  }
+  if (pathname === '/api/analytics/own-magazines') {
+    return {
+      ok: true,
+      data: {
+        range: { start: '2026-09-26', end: '2026-12-25' },
+        total: { quantity: 48200, orders: 29400, gmv: 2310000, group_count: 8, name_count: 132 },
+        items: Array.from({ length: 8 }, (_, i) => ({ key: `g${i}`, label: `自研系列${i + 1}`, quantity: 8000 - i * 700, gmv: 380000 - i * 30000, order_share: 12.5, gmv_share: 12.5, names: ['期号A'] })),
+        trend: sampleTrend.map(x => ({ date: x.date, quantity: x.orders })),
+        breakdown: [],
+        note: '统计口径说明'
+      }
+    }
+  }
+  if (pathname === '/api/analytics/user') {
+    return {
+      ok: true,
+      data: {
+        summary: { period_users: 42000, new_users: 16800, old_users: 25200, repurchase_rate: 31.4, orders_per_user: 1.52, avg_order_value: 146.5 },
+        compare: { period_users: 7.2, new_users: 9.1, old_users: 5.8, repurchase_rate: 1.4, avg_order_value: 2.3 },
+        new_user_trend: sampleTrend,
+        semester_retention: ['2024春', '2024秋', '2025春', '2025秋', '2026春', '2026秋', '2027春'].map((s, i) => ({
+          semester: s, prev_semester: '上学期', ongoing: i === 6, prev_users: 28000, cur_users: 31000, retained_users: 12400 + i * 300, other_users: 18600, retention_rate: 44.2 + i
+        }))
+      }
+    }
+  }
+  if (pathname === '/api/analytics/rfm') {
+    return {
+      ok: true,
+      data: {
+        users: 42000,
+        total_gmv: 9800000,
+        segments: ['重要价值客户', '一般价值客户', '重要保持客户', '重要发展客户', '一般保持客户'].map((seg, i) => ({
+          segment: seg, users: 8000 - i * 800, share_users: 20, gmv: 2000000 - i * 180000, share_gmv: 20, avg_amount: 240 - i * 15
+        }))
+      }
+    }
+  }
+  if (pathname === '/api/analytics/region') {
+    const provinces = Array.from({ length: 15 }, (_, i) => ({
+      province_id: i + 1,
+      province_name: ['浙江省', '江苏省', '广东省', '山东省', '四川省', '河南省', '湖北省', '福建省', '安徽省', '湖南省', '河北省', '陕西省', '辽宁省', '江西省', '重庆市'][i],
+      orders: 9000 - i * 420,
+      gmv: 1450000 - i * 68000
+    }))
+    return {
+      ok: true,
+      data: {
+        province_count: 15,
+        provinces,
+        top_cities: Array.from({ length: 15 }, (_, i) => ({ city_name: `城市_${i + 1}`, province_name: '浙江省', gmv: 420000 - i * 21000, orders: 2400 - i * 120 }))
+      }
+    }
+  }
+  if (pathname === '/api/analytics/region/cities') {
+    return { ok: true, data: [{ city_name: '杭州市', gmv: 420000, orders: 2400 }, { city_name: '宁波市', gmv: 310000, orders: 1850 }] }
+  }
+  if (pathname === '/api/analytics/channel') {
+    return { ok: true, data: { channels: sampleChannels, refund_summary: { orders: 20000, refund_orders: 45, refund_amount: 6420, refund_rate: 0.23 }, refund_trend: sampleTrend } }
+  }
+  if (pathname === '/api/analytics/screen') {
+    return {
+      ok: true,
+      data: {
+        overview: { today: { active_users: 1230, orders: 1480, gmv: 215000 }, month: { gmv: 3420000 }, total: { gmv: 78200000 } },
+        trend: sampleTrend,
+        channels: sampleChannels,
+        hourly: sampleHourly,
+        top_merchants: sampleMerchants.slice(0, 6),
+        top_packs: Array.from({ length: 6 }, (_, i) => ({ title: `大屏热门套餐_${i + 1}`, orders: 3200 - i * 320 }))
+      }
+    }
+  }
+  if (pathname === '/api/analytics/subscription') {
+    return {
+      ok: true,
+      data: {
+        window_days: 90,
+        summary: { expired_users: 18400, renewed_users: 7120, renewal_rate: 38.7, mature_renewal_rate: 42.1, mature_month_count: 9, immature_month_count: 3 },
+        monthly: months.map((m, i) => ({ month: m, term: i < 7 ? '春' : '秋', mature: i < 9, expired_users: 1500 + i * 60, renewed_users: 600 + i * 25, renewal_rate: 40 })),
+        timing: ['提前30天', '到期7天内', '到期后7天', '到期后30天', '到期后90天'].map((l, i) => ({ label: l, users: 1800 - i * 220, share: 20 })),
+        by_grade: grades.map((g, i) => ({ grade_name: g, expired_users: 1200 - i * 40, renewed_users: 480 - i * 16, renewal_rate: 40 })),
+        by_school: sampleSchools.slice(0, 15)
+      }
+    }
+  }
+  if (pathname === '/api/analytics/unrenewed') {
+    return {
+      ok: true,
+      data: {
+        count: 5,
+        rows: Array.from({ length: 5 }, (_, i) => ({
+          uid: 9000 + i, school_name: i === 0 ? LONG_SCHOOL : `续订学校_${i}`, province_name: '浙江省', city_name: '杭州市', grade_name: '三年级', expire_end: '2026-09-30', mobile: `138****000${i}`
+        }))
+      }
+    }
+  }
+  if (pathname === '/api/analytics/pay') {
+    return {
+      ok: true,
+      data: {
+        summary: { orders_total: 21200, orders_paid: 20000, orders_unpaid: 1200, conv_rate: 94.34, gmv_paid: 2880000, avg_pay_minutes: 2.3 },
+        trend: sampleTrend,
+        channels: sampleChannels
+      }
+    }
+  }
+  if (pathname === '/api/analytics/unpaid') {
+    return {
+      ok: true,
+      data: {
+        rows: Array.from({ length: 6 }, (_, i) => ({
+          created_at: '2026-12-25 08:30:00',
+          order_no: `ORD2026122500000000000${i}`,
+          amount: '158.00',
+          channel: i % 2 === 0 ? '农行' : '连连',
+          school_name: i === 0 ? LONG_SCHOOL : `学校_${i + 1}`,
+          grade_name: '五年级',
+          pack_title: '2026秋季全学科订阅超长套餐标题示例',
+          mobile: `139****100${i}`
+        }))
+      }
+    }
+  }
+  if (pathname === '/api/analytics/school') {
+    return {
+      ok: true,
+      data: {
+        summary: { schools_with_orders: 2730, coverage_rate: 41.24, total_schools: 6620, orders: 265167, gmv: 35739000, avg_gmv_per_school: 13091, refund_rate: 0.16, refund_orders: 427 },
+        schools: sampleSchools
+      }
+    }
+  }
+  if (pathname === '/api/analytics/school/detail') {
+    return {
+      ok: true,
+      data: {
+        school: sampleSchools[0],
+        summary: { orders: 1800, gmv: 320000, accounts: 1450, aov: 177.78, refund_orders: 4, refund_rate: 0.22 },
+        trend: sampleTrend,
+        grades: grades.slice(0, 6).map((g, i) => ({ grade_name: g, orders: 300 - i * 20, gmv: 52000, accounts: 260 }))
+      }
+    }
+  }
+  if (pathname === '/api/targets') {
+    return {
+      ok: true,
+      data: {
+        month: '2026-12',
+        time_progress: 80.6,
+        elapsed_days: 25,
+        days_in_month: 31,
+        orders: { key: 'orders', label: '月度订单数', has_target: true, actual: 22400, target: 28000, completion: 80.0, gap: 5600, projected: 27776, updated_by: 'admin', updated_at: '2026-12-01' },
+        gmv: { key: 'gmv', label: '月度 GMV', has_target: true, actual: 3420000, target: 4000000, completion: 85.5, gap: 580000, projected: 4240800, updated_by: 'admin', updated_at: '2026-12-01' }
+      }
+    }
+  }
+  if (pathname === '/api/analytics/alerts') {
+    return {
+      ok: true,
+      data: {
+        alerts: [
+          { level: 'danger', title: 'GMV 波动超过阈值', detail: '近 7 天日均 GMV 下降 18%', category: 'GMV 波动' },
+          { level: 'warn', title: '支付转化率下降', detail: '昨日转化率 89.2%', category: '支付转化' },
+          { level: 'warn', title: '退款率偏高', detail: '连连渠道近 7 天退款率上升', category: '退款异常' },
+          { level: 'danger', title: '高风险沉默商户增加', detail: '新增 5 家超 90 天无单商户', category: '沉默商户' },
+          { level: 'info', title: '续订率略低于预期', detail: '当前批次续订率 34.1%', category: '续订率' }
+        ]
+      }
+    }
+  }
+  if (pathname === '/api/analytics/forecast') {
+    return {
+      ok: true,
+      data: {
+        method: '季节性同比外推',
+        yoy_orders_pct: 12.4,
+        yoy_gmv_pct: 14.8,
+        history: months.map((m, i) => ({ month: m, orders: 12000 + i * 600, gmv: 1800000 + i * 95000 })),
+        forecast: ['2027-01', '2027-02', '2027-03'].map((m, i) => ({ month: m, orders: 15000 + i * 900, gmv: 2250000 + i * 140000, basis: '同比外推' }))
+      }
+    }
+  }
+  if (pathname === '/api/dq/latest') {
+    return {
+      ok: true,
+      data: {
+        all_ok: true,
+        check_date: '2026-12-24',
+        checks: [{ check_name: '订单总量对账', wide_value: 1480, live_value: 1480, diff_value: 0, ok: true, checked_at: '2026-12-25 02:05:00' }]
+      }
+    }
+  }
+  if (pathname === '/api/reports/list') {
+    return { ok: true, reports: [{ file: 'qrzd_weekly_report_20261221_长文件名校验.xlsx', kind: 'weekly', size: 245760, mtime: '2026-12-21 08:00:00' }] }
+  }
+  if (pathname === '/api/scheduler/status') {
+    return {
+      ok: true,
+      data: {
+        started: false,
+        mode: 'web(no-scheduler)',
+        jobs: [{ id: 'daily_refresh', next_run_time: '2026-12-26 02:00:00' }],
+        last_daily: { ok: true, time: '2026-12-25 02:00:12', duration: 18 },
+        last_today: { ok: true, time: '2026-12-25 09:30:05', duration: 4 },
+        last_repair: { ok: true, time: '2026-12-25 03:00:08', duration: 12 },
+        last_report: { ok: true, time: '2026-12-21 08:00:22' }
+      }
+    }
+  }
+  if (pathname === '/api/audit/recent') {
+    return {
+      ok: true,
+      logs: [{ id: 1, created_at: '2026-12-25 09:00:00', username: 'ci_admin', role: 'admin', method: 'POST', path: '/api/ops/followups', query: 'entity_type=silent_merchant&entity_key=SM2026001', status_code: 200, ip: '127.0.0.1' }]
+    }
+  }
+  if (pathname === '/api/ops/followups') {
+    if (method === 'POST') return { ok: true, data: { status: 'following' } }
+    return { ok: true, data: {} }
+  }
+  if (pathname === '/api/ops/followups/history') return { ok: true, data: [] }
+  return { ok: true, data: {} }
+}

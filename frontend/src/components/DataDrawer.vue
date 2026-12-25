@@ -145,6 +145,7 @@ function cellText(col, row) {
                   :key="col.key"
                   :class="{ num: col.align === 'right' }"
                 >{{ col.label }}</th>
+                <th v-if="$slots['row-action']" style="text-align:right">操作</th>
               </tr>
             </thead>
             <tbody>
@@ -163,6 +164,9 @@ function cellText(col, row) {
                     col.className ? (typeof col.className === 'function' ? col.className(row) : col.className) : ''
                   ]"
                 >{{ cellText(col, row) }}</td>
+                <td v-if="$slots['row-action']" style="text-align:right;white-space:nowrap">
+                  <slot name="row-action" :row="row" />
+                </td>
               </tr>
             </tbody>
           </table>

@@ -2,7 +2,39 @@
 import { ref, computed, onMounted } from 'vue'
 import * as api from '../api'
 import Icon from '../components/Icon.vue'
+import FollowupModal from '../components/FollowupModal.vue'
 import { fmtNum, fmtMoney } from '../utils/format'
+import { useStore } from '../store'
+import { useRouteState } from '../composables/useRouteState'
+
+const { state } = useStore()
+const { routeQuery, patchQuery, navigateTo } = useRouteState()
+const canDetail = computed(() => state.user?.role === 'admin')
+const canFollowup = computed(() => ['admin', 'ops'].includes(state.user?.role))
+const followupMap = ref({})
+const followupModal = ref({ open: false, key: '', name: '', record: null })
+const FOLLOWUP_LABELS = { pending: '待跟进', following: '跟进中', recovered: '已恢复', churned: '确认流失' }
+
+async function loadFollowups(rows) {
+  if (!canFollowup.value || !rows || !rows.length) { followupMap.value = {}; return }
+  const keys = rows.map(r => r.merchant_no).filter(Boolean).slice(0, 200)
+  if (!keys.length) return
+  try {
+    const res = await api.getFollowups('silent_merchant', keys)
+    followupMap.value = res.data || {}
+  } catch (_) {}
+}
+function openFollowup(row) {
+  followupModal.value = {
+    open: true,
+    key: row.merchant_no,
+    name: row.name,
+    record: followupMap.value[row.merchant_no] || null
+  }
+}
+function onFollowupSaved(rec) {
+  followupMap.value = { ...followupMap.value, [rec.entity_key]: rec }
+}
 
 const loading = ref(false)
 const error = ref('')
@@ -37,6 +69,7 @@ async function load() {
     const r = await api.getSilentMerchants(page.value, pageSize.value, q.value, channel.value, level.value, minDays.value)
     if (mySeq !== reqSeq) return
     data.value = r.data
+    loadFollowups(r.data?.rows || [])
   } catch (e) {
     if (mySeq !== reqSeq) return
     error.value = e.message || '加载失败'
@@ -44,9 +77,19 @@ async function load() {
     if (mySeq === reqSeq) loading.value = false
   }
 }
-function onFilter() { page.value = 1; load() }
-function onPage(p) { page.value = p; load() }
+function syncQuery() {
+  patchQuery({
+    q: q.value.trim(),
+    channel: channel.value,
+    level: level.value,
+    min_days: minDays.value !== 30 ? minDays.value : '',
+    page: page.value > 1 ? page.value : ''
+  })
+}
+function onFilter() { page.value = 1; syncQuery(); load() }
+function onPage(p) { page.value = p; syncQuery(); load() }
 function onPageSize(e) { pageSize.value = Number(e.target.value); page.value = 1; load() }
+function goMerchantDetail(row) { navigateTo('detail', { merchant: row.name }) }
 
 async function exportExcel() {
   try {
@@ -73,7 +116,17 @@ const pages = computed(() => {
 })
 function fmtDate(s) { return s || '—' }
 
-onMounted(load)
+onMounted(() => {
+  const rq = routeQuery.value || {}
+  if (rq.q) q.value = rq.q
+  if (rq.channel && ['abc', 'llpay'].includes(rq.channel)) channel.value = rq.channel
+  if (rq.level && ['warn', 'high', 'danger'].includes(rq.level)) level.value = rq.level
+  const md = Number(rq.min_days)
+  if ([30, 60, 90, 180].includes(md)) minDays.value = md
+  const pg = Number(rq.page)
+  if (Number.isFinite(pg) && pg >= 1) page.value = Math.floor(pg)
+  load()
+})
 </script>
 
 <template>
@@ -145,6 +198,8 @@ onMounted(load)
                 <th class="num">近90天订单</th>
                 <th class="num">近90天GMV</th>
                 <th class="num">累计GMV</th>
+                <th v-if="canFollowup">跟进状态</th>
+                <th v-if="canDetail">操作</th>
               </tr>
             </thead>
             <tbody>
@@ -160,6 +215,11 @@ onMounted(load)
                 <td class="num mono">{{ fmtNum(r.orders90) }}</td>
                 <td class="num mono">¥{{ fmtMoney(r.gmv90) }}</td>
                 <td class="num mono">¥{{ fmtMoney(r.gmv_all) }}</td>
+                <td v-if="canFollowup" class="fu-cell">
+                  <span class="fu-badge" :class="'fu-' + (followupMap[r.merchant_no]?.status || 'pending')">{{ FOLLOWUP_LABELS[followupMap[r.merchant_no]?.status || 'pending'] }}</span>
+                  <button class="btn-mini" type="button" @click="openFollowup(r)">跟进</button>
+                </td>
+                <td v-if="canDetail"><button class="btn-mini" type="button" @click="goMerchantDetail(r)">对账</button></td>
               </tr>
             </tbody>
           </table>
@@ -182,6 +242,16 @@ onMounted(load)
         </div>
       </div>
     </template>
+
+    <FollowupModal
+      :open="followupModal.open"
+      entity-type="silent_merchant"
+      :entity-key="followupModal.key"
+      :entity-name="followupModal.name"
+      :initial-record="followupModal.record"
+      @close="followupModal.open = false"
+      @saved="onFollowupSaved"
+    />
   </div>
 </template>
 
@@ -194,6 +264,13 @@ onMounted(load)
 .lv-warn { background: var(--status-warn-bg); color: var(--status-warn); }
 .lv-high { background: #FEF3C7; color: #B45309; }
 .lv-danger { background: var(--status-err-bg); color: var(--status-err); }
+.fu-cell { display: table-cell; white-space: nowrap; }
+.fu-cell .btn-mini { margin-left: 6px; }
+.fu-badge { display: inline-block; padding: 2px 7px; border-radius: 10px; font-size: 11px; white-space: nowrap; }
+.fu-pending { background: var(--border-subtle); color: var(--text-muted); }
+.fu-following { background: var(--primary-soft); color: var(--primary); }
+.fu-recovered { background: var(--status-ok-bg); color: var(--status-ok); }
+.fu-churned { background: var(--status-err-bg); color: var(--status-err); }
 .sub { font-size: 11px; color: var(--text-muted); }
 .merchant-col { max-width: 220px; }
 .merchant-name, .merchant-no { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

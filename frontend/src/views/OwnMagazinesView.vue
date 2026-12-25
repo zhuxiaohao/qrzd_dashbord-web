@@ -9,7 +9,7 @@ import { fmtNum, fmtMoney } from '../utils/format'
 import { CHART_COLORS, BASE_TOOLTIP, cartesianGrid, categoryAxis, valueAxis, topLegend, lineSeries, donutOption, hbarRankOption } from '../utils/chartTheme'
 import { useAnalytics } from '../composables/useAnalytics'
 
-const { range, data, loading, error, onRangeChange, exportExcel } = useAnalytics(
+const { range, data, loading, error, refresh, onRangeChange, exportExcel } = useAnalytics(
   'own_magazines',
   (days, start, end) => api.getOwnMagazinesAnalytics(days, start, end)
 )
@@ -94,7 +94,7 @@ function openNames(group) {
   <div class="analytics-page">
     <div v-if="error" class="error-banner">{{ error }}</div>
 
-    <AnalyticsRange :initial-days="90" initial-key="90d" @change="onRangeChange">
+    <AnalyticsRange :initial-days="90" initial-key="90d" @change="onRangeChange" @refresh="refresh">
       <template #actions>
         <button class="btn-outline" @click="exportExcel">导出 Excel</button>
       </template>

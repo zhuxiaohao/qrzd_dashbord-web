@@ -4,7 +4,39 @@ import * as api from '../api'
 import Icon from '../components/Icon.vue'
 import EChart from '../components/EChart.vue'
 import DataDrawer from '../components/DataDrawer.vue'
+import FollowupModal from '../components/FollowupModal.vue'
 import AnalyticsRange from '../components/AnalyticsRange.vue'
+import { useStore } from '../store'
+
+const { state } = useStore()
+const canFollowup = computed(() => ['admin', 'ops'].includes(state.user?.role))
+const followupMap = ref({})
+const followupModal = ref({ open: false, key: '', name: '', record: null })
+const FOLLOWUP_LABELS = { pending: '待跟进', following: '跟进中', recovered: '已恢复', churned: '确认流失' }
+function unrenewedKey(r) {
+  return `${selectedMonth.value}:${r.school_name || ''}:${r.mobile || ''}`.slice(0, 128)
+}
+async function loadUnrenewedFollowups(rows) {
+  if (!canFollowup.value || !rows || !rows.length) { followupMap.value = {}; return }
+  const keys = rows.map(unrenewedKey).filter(Boolean).slice(0, 200)
+  if (!keys.length) return
+  try {
+    const res = await api.getFollowups('unrenewed_user', keys)
+    followupMap.value = res.data || {}
+  } catch (_) {}
+}
+function openUnrenewedFollowup(r) {
+  const key = unrenewedKey(r)
+  followupModal.value = {
+    open: true,
+    key,
+    name: `${r.school_name || ''} · ${r.mobile || ''}`,
+    record: followupMap.value[key] || null
+  }
+}
+function onFollowupSaved(rec) {
+  followupMap.value = { ...followupMap.value, [rec.entity_key]: rec }
+}
 import { fmtNum, escapeHtml } from '../utils/format'
 import {
   CHART_COLORS, MONO_FONT, BASE_TOOLTIP, categoryAxis, valueAxis, topLegend,
@@ -78,7 +110,7 @@ async function loadUnrenewedDrawer() {
   }
 }
 
-const { range, data, loading, error, onRangeChange, exportExcel } = useAnalytics('subscription',
+const { range, data, loading, error, refresh, onRangeChange, exportExcel } = useAnalytics('subscription',
   (days, start, end) => api.getSubscriptionAnalytics(days, start, end),
   {
     days: 365,
@@ -102,6 +134,7 @@ async function loadUnrenewed() {
   try {
     const res = await api.getUnrenewedAccounts(selectedMonth.value, 200)
     unrenewed.value = res.data
+    loadUnrenewedFollowups(res.data?.rows || [])
   } catch (e) {
     error.value = e.message || '未续订名单加载失败'
   } finally {
@@ -232,7 +265,7 @@ const gradeOption = computed(() => {
   <div class="analytics-page">
     <div v-if="error" class="error-banner">{{ error }}</div>
 
-    <AnalyticsRange :initial-days="365" initial-key="365d" @change="onRangeChange">
+    <AnalyticsRange :initial-days="365" initial-key="365d" @change="onRangeChange" @refresh="refresh">
       <template #actions>
         <button class="btn-outline" @click="exportExcel">导出续订分析 Excel</button>
       </template>
@@ -326,7 +359,7 @@ const gradeOption = computed(() => {
           <div v-else class="table-scroll table-scroll-y table-sticky-first" style="--table-max-h:440px">
             <table class="data-table">
               <thead>
-                <tr><th>学校</th><th>省 / 市</th><th>年级</th><th>到期日</th><th>手机号（脱敏）</th><th class="num">账号 UID</th></tr>
+                <tr><th>学校</th><th>省 / 市</th><th>年级</th><th>到期日</th><th>手机号（脱敏）</th><th class="num">账号 UID</th><th v-if="canFollowup">跟进状态</th></tr>
               </thead>
               <tbody>
                 <tr v-for="r in unrenewed.rows" :key="r.uid">
@@ -336,6 +369,10 @@ const gradeOption = computed(() => {
                   <td class="mono">{{ r.expire_end }}</td>
                   <td class="mono">{{ r.mobile }}</td>
                   <td class="num">{{ r.uid }}</td>
+                  <td v-if="canFollowup" class="fu-cell">
+                    <span class="fu-badge" :class="'fu-' + (followupMap[unrenewedKey(r)]?.status || 'pending')">{{ FOLLOWUP_LABELS[followupMap[unrenewedKey(r)]?.status || 'pending'] }}</span>
+                    <button class="btn-mini" type="button" @click="openUnrenewedFollowup(r)">跟进</button>
+                  </td>
                 </tr>
               </tbody>
             </table>
@@ -384,10 +421,27 @@ const gradeOption = computed(() => {
         <button class="btn-mini" @click="exportUnrenewed">导出 Excel</button>
       </template>
     </DataDrawer>
+
+    <FollowupModal
+      :open="followupModal.open"
+      entity-type="unrenewed_user"
+      :entity-key="followupModal.key"
+      :entity-name="followupModal.name"
+      :initial-record="followupModal.record"
+      @close="followupModal.open = false"
+      @saved="onFollowupSaved"
+    />
   </div>
 </template>
 
 <style scoped>
+.fu-cell { white-space: nowrap; }
+.fu-cell .btn-mini { margin-left: 6px; }
+.fu-badge { display: inline-block; padding: 2px 7px; border-radius: 10px; font-size: 11px; white-space: nowrap; }
+.fu-pending { background: var(--border-subtle); color: var(--text-muted); }
+.fu-following { background: var(--primary-soft); color: var(--primary); }
+.fu-recovered { background: var(--status-ok-bg); color: var(--status-ok); }
+.fu-churned { background: var(--status-err-bg); color: var(--status-err); }
 .sub-head-actions {
   display: flex;
   align-items: center;

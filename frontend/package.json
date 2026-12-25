@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
-    "preview": "vite preview --host 0.0.0.0"
+    "preview": "vite preview --host 0.0.0.0",
+    "check:bundle": "node scripts/check_bundle.mjs",
+    "test:responsive": "node scripts/check_responsive.mjs"
   },
   "dependencies": {
     "echarts": "^6.1.0",

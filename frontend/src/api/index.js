@@ -477,3 +477,18 @@ export function getForecast(months = 3) {
 export function getRfmAnalysis(days = 365) {
   return request(`/api/analytics/rfm?days=${days}`)
 }
+
+// ===== 异常名单运营跟进留痕 =====
+export function getFollowups(entityType, keys = []) {
+  const qs = `entity_type=${encodeURIComponent(entityType)}&keys=${encodeURIComponent(keys.join(','))}`
+  return request(`/api/ops/followups?${qs}`)
+}
+
+export function saveFollowup(payload) {
+  return request('/api/ops/followups', { method: 'POST', body: JSON.stringify(payload) })
+}
+
+export function getFollowupHistory(entityType, entityKey, limit = 30) {
+  const qs = `entity_type=${encodeURIComponent(entityType)}&entity_key=${encodeURIComponent(entityKey)}&limit=${limit}`
+  return request(`/api/ops/followups/history?${qs}`)
+}

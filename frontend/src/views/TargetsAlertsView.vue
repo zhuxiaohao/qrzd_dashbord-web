@@ -6,8 +6,10 @@ import EChart from '../components/EChart.vue'
 import { fmtNum, fmtMoney, escapeHtml } from '../utils/format'
 import { CHART_COLORS, MONO_FONT, BASE_TOOLTIP } from '../utils/chartTheme'
 import { useStore } from '../store'
+import { useRouteState } from '../composables/useRouteState'
 
 const { state } = useStore()
+const { navigateTo } = useRouteState()
 const isOps = computed(() => ['admin', 'ops'].includes(state.user?.role))
 
 const loading = ref(false)
@@ -129,6 +131,24 @@ const forecastOption = computed(() => {
 
 const levelText = { danger: '严重', warn: '警告', info: '提示' }
 
+/** 根据预警分类映射目标分析页路由 */
+function alertTargetRoute(category) {
+  const cat = String(category || '')
+  if (/GMV|订单/i.test(cat)) return { view: 'business', query: { range: '30d', days: 30 } }
+  if (/转化|支付/i.test(cat)) return { view: 'pay', query: { range: '30d', days: 30 } }
+  if (/退款|渠道/i.test(cat)) return { view: 'channel', query: { range: '30d', days: 30 } }
+  if (/沉默|商户/i.test(cat)) return { view: 'silent_merchants', query: { level: 'danger' } }
+  if (/续订/i.test(cat)) return { view: 'subscription', query: {} }
+  return null
+}
+
+/** 跳转到预警对应的分析页面 */
+function jumpToAlert(alert) {
+  const target = alertTargetRoute(alert?.category)
+  if (!target) return
+  navigateTo(target.view, target.query)
+}
+
 onMounted(loadAll)
 </script>
 
@@ -191,7 +211,10 @@ onMounted(loadAll)
               <b>{{ a.title }}</b>
               <span class="meta">{{ a.detail }}</span>
             </div>
-            <span class="alert-cat">{{ a.category }}</span>
+            <div class="alert-meta-col">
+              <span class="alert-cat">{{ a.category }}</span>
+              <button v-if="alertTargetRoute(a.category)" class="alert-jump" type="button" @click="jumpToAlert(a)">查看详情 →</button>
+            </div>
           </div>
         </div>
       </div>
@@ -252,6 +275,9 @@ onMounted(loadAll)
 .alert-body { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
 .alert-body b { font-weight: 600; color: var(--text-main); }
 .alert-cat { flex: none; color: var(--text-muted); font-size: 11px; }
+.alert-meta-col { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex: none; }
+.alert-jump { border: none; background: transparent; padding: 0; font-size: 11px; color: var(--primary); cursor: pointer; white-space: nowrap; }
+.alert-jump:hover { text-decoration: underline; }
 @media (max-width: 768px) {
   .target-edit { gap: 8px; }
   .target-edit .ipt { width: calc(50% - 4px); min-width: 120px; }
@@ -259,7 +285,7 @@ onMounted(loadAll)
   .target-edit .btn-primary { width: 100%; justify-content: center; }
   .alert-item { flex-wrap: wrap; }
   .alert-body { flex-basis: calc(100% - 60px); }
-  .alert-cat { margin-left: auto; }
+  .alert-meta-col { margin-left: auto; flex-direction: row; align-items: center; gap: 10px; }
 }
 @media (max-width: 420px) {
   .target-edit .ipt { width: 100%; min-width: 0; }

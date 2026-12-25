@@ -2,6 +2,55 @@
 // 8 个分析页原本各自复制了 ~25 行同样的样板代码，这里收敛为一处。
 import { ref, onMounted } from 'vue'
 import * as api from '../api'
+import { useRouteState } from './useRouteState'
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+const PRESET_KEYS = { today: 1, '7d': 7, '30d': 30, '90d': 90, '365d': 365 }
+const CACHE_TTL_MS = 60_000
+const CACHE_MAX_ENTRIES = 40
+const analyticsCache = new Map()
+
+/** 清空分析页内存缓存（登出或 401 时调用，防止跨账号串数据） */
+export function clearAnalyticsCache() {
+  analyticsCache.clear()
+}
+
+function makeCacheKey(topic, r) {
+  return `${topic}|${r.days}|${r.start || ''}|${r.end || ''}`
+}
+
+/** 从 URL query 解析初始统计范围，避免首屏重复请求 */
+function resolveInitialRange(defaultDays, query) {
+  const q = query || {}
+  if (DATE_RE.test(q.start || '') && DATE_RE.test(q.end || '')) {
+    const s = q.start <= q.end ? q.start : q.end
+    const e = q.start <= q.end ? q.end : q.start
+    const d = Math.round((new Date(e).getTime() - new Date(s).getTime()) / 86400000) + 1
+    if (d >= 1 && d <= 1095) return { days: d, start: s, end: e }
+  }
+  const qDays = Number(q.days)
+  if (Number.isFinite(qDays) && qDays >= 1 && qDays <= 1095) {
+    return { days: Math.round(qDays), start: null, end: null }
+  }
+  if (q.range && PRESET_KEYS[q.range]) {
+    return { days: PRESET_KEYS[q.range], start: null, end: null }
+  }
+  if (q.range === 'quarter') {
+    const t = new Date()
+    const s = new Date(t.getFullYear(), Math.floor(t.getMonth() / 3) * 3, 1)
+    const d = Math.round((new Date(t.getFullYear(), t.getMonth(), t.getDate()).getTime() - s.getTime()) / 86400000) + 1
+    return { days: Math.max(1, Math.min(1095, d)), start: null, end: null }
+  }
+  if (q.range === 'semester') {
+    const t = new Date()
+    const m = t.getMonth() + 1
+    const y = t.getFullYear()
+    const s = m >= 2 && m <= 7 ? new Date(y, 1, 1) : (m === 1 ? new Date(y - 1, 7, 1) : new Date(y, 7, 1))
+    const d = Math.round((new Date(t.getFullYear(), t.getMonth(), t.getDate()).getTime() - s.getTime()) / 86400000) + 1
+    return { days: Math.max(1, Math.min(1095, d)), start: null, end: null }
+  }
+  return { days: defaultDays, start: null, end: null }
+}
 
 /**
  * @param {string} topic 导出主题（与后端 /api/export/{topic} 对应）
@@ -15,19 +64,38 @@ import * as api from '../api'
 export function useAnalytics(topic, fetcher, options = {}) {
   const { days = 90, autoLoad = true, onLoaded = null } = options
 
-  const range = ref({ days, start: null, end: null })
+  const { routeQuery } = useRouteState()
+  const range = ref(resolveInitialRange(days, routeQuery.value))
   const data = ref(null)
   const loading = ref(false)
   const error = ref('')
 
   let reqSeq = 0
-  async function load() {
+  async function load({ force = false } = {}) {
     const mySeq = ++reqSeq
+    const key = makeCacheKey(topic, range.value)
+    if (!force && analyticsCache.has(key)) {
+      const entry = analyticsCache.get(key)
+      if (Date.now() - entry.ts < CACHE_TTL_MS) {
+        error.value = ''
+        data.value = entry.data
+        loading.value = false
+        if (onLoaded) await onLoaded(entry.data)
+        return
+      }
+      analyticsCache.delete(key)
+    }
     loading.value = true
     error.value = ''
     try {
       const res = await fetcher(range.value.days, range.value.start, range.value.end)
       if (mySeq !== reqSeq) return
+      if (analyticsCache.has(key)) analyticsCache.delete(key)
+      analyticsCache.set(key, { ts: Date.now(), data: res.data })
+      while (analyticsCache.size > CACHE_MAX_ENTRIES) {
+        const oldestKey = analyticsCache.keys().next().value
+        analyticsCache.delete(oldestKey)
+      }
       data.value = res.data
       if (onLoaded) await onLoaded(res.data)
     } catch (e) {
@@ -36,6 +104,10 @@ export function useAnalytics(topic, fetcher, options = {}) {
     } finally {
       if (mySeq === reqSeq) loading.value = false
     }
+  }
+
+  function refresh() {
+    return load({ force: true })
   }
 
   function onRangeChange(r) {
@@ -51,7 +123,7 @@ export function useAnalytics(topic, fetcher, options = {}) {
     }
   }
 
-  if (autoLoad) onMounted(load)
+  if (autoLoad) onMounted(() => load())
 
-  return { range, data, loading, error, load, onRangeChange, exportExcel }
+  return { range, data, loading, error, load, refresh, onRangeChange, exportExcel }
 }

@@ -13,6 +13,7 @@ AUDIT_EXACT = {
     "/api/audit/page",
     "/api/task/clear-logs",
     "/api/targets",
+    "/api/ops/followups",
     "/api/reports/generate",
     "/api/reports/download",
     "/api/dq/run",

@@ -11,6 +11,9 @@ import {
   cartesianGrid, lineSeries, barSeries
 } from '../utils/chartTheme'
 import { useAnalytics } from '../composables/useAnalytics'
+import { useRouteState } from '../composables/useRouteState'
+
+const { routeQuery, patchQuery } = useRouteState()
 
 const activeSchoolId = ref(null)
 const detail = ref(null)
@@ -52,7 +55,7 @@ function openSchoolDrawer() {
   loadSchoolDrawer()
 }
 
-const { range, data, loading, error, load, exportExcel } = useAnalytics(
+const { range, data, loading, error, load, refresh, exportExcel } = useAnalytics(
   'school',
   (days, start, end) => api.getSchoolAnalytics(days, 20, start, end),
   { autoLoad: false }
@@ -62,11 +65,13 @@ function onSchoolRangeChange(r) {
   range.value = r
   detail.value = null
   activeSchoolId.value = null
+  patchQuery({ school_id: '' })
   load()
 }
 
-async function openDetail(s) {
+async function openDetail(s, syncUrl = true) {
   activeSchoolId.value = s.school_id
+  if (syncUrl) patchQuery({ school_id: s.school_id })
   detailLoading.value = true
   error.value = ''
   try {
@@ -83,13 +88,14 @@ async function openDetail(s) {
 function closeDetail() {
   detail.value = null
   activeSchoolId.value = null
+  patchQuery({ school_id: '' })
 }
 
 onMounted(async () => {
   await load()
-  // 支持 ?school=<id> 直达单校档案（例如 /?school=731#/school）
-  const sid = Number(new URLSearchParams(window.location.search).get('school') || 0)
-  if (sid > 0) openDetail({ school_id: sid })
+  // 支持 #/school?school_id=<id> 或 ?school=<id> 直达单校档案
+  const sid = Number(routeQuery.value.school_id || new URLSearchParams(window.location.search).get('school') || 0)
+  if (sid > 0) openDetail({ school_id: sid }, false)
 })
 
 const summary = computed(() => data.value?.summary || {})
@@ -196,7 +202,7 @@ const detailGradeOption = computed(() => {
   <div class="analytics-page">
     <div v-if="error" class="error-banner">{{ error }}</div>
 
-    <AnalyticsRange :initial-days="90" initial-key="90d" @change="onSchoolRangeChange">
+    <AnalyticsRange :initial-days="90" initial-key="90d" @change="onSchoolRangeChange" @refresh="refresh">
       <template #actions>
         <button class="btn-outline" @click="exportExcel">导出学校分析 Excel</button>
       </template>

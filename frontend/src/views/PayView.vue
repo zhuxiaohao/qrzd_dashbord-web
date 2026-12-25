@@ -4,7 +4,36 @@ import * as api from '../api'
 import Icon from '../components/Icon.vue'
 import EChart from '../components/EChart.vue'
 import DataDrawer from '../components/DataDrawer.vue'
+import FollowupModal from '../components/FollowupModal.vue'
 import AnalyticsRange from '../components/AnalyticsRange.vue'
+import { useStore } from '../store'
+
+const { state } = useStore()
+const canFollowup = computed(() => ['admin', 'ops'].includes(state.user?.role))
+const followupMap = ref({})
+const followupModal = ref({ open: false, key: '', name: '', record: null })
+const FOLLOWUP_LABELS = { pending: '待跟进', following: '跟进中', recovered: '已恢复', churned: '确认流失' }
+
+async function loadUnpaidFollowups(rows) {
+  if (!canFollowup.value || !rows || !rows.length) { followupMap.value = {}; return }
+  const keys = rows.map(r => r.order_no).filter(Boolean).slice(0, 200)
+  if (!keys.length) return
+  try {
+    const res = await api.getFollowups('unpaid_order', keys)
+    followupMap.value = res.data || {}
+  } catch (_) {}
+}
+function openUnpaidFollowup(r) {
+  followupModal.value = {
+    open: true,
+    key: r.order_no,
+    name: `${r.order_no} · ${r.school_name || ''}`,
+    record: followupMap.value[r.order_no] || null
+  }
+}
+function onFollowupSaved(rec) {
+  followupMap.value = { ...followupMap.value, [rec.entity_key]: rec }
+}
 import { fmtNum, fmtMoney, escapeHtml } from '../utils/format'
 import {
   CHART_COLORS, MONO_FONT, BASE_TOOLTIP, categoryAxis, valueAxis, topLegend,
@@ -50,13 +79,14 @@ function openUnpaidDrawer() {
   loadUnpaidDrawer()
 }
 
-const { range, data, loading, error, onRangeChange, exportExcel } = useAnalytics('pay',
+const { range, data, loading, error, refresh, onRangeChange, exportExcel } = useAnalytics('pay',
   async (days, start, end) => {
     const [res, un] = await Promise.all([
       api.getPayAnalytics(days, start, end),
       api.getUnpaidOrders(days, start, end, 20)
     ])
     unpaid.value = un.data
+    loadUnpaidFollowups(un.data?.rows || [])
     return res
   })
 
@@ -152,7 +182,7 @@ const channelOption = computed(() => {
   <div class="analytics-page">
     <div v-if="error" class="error-banner">{{ error }}</div>
 
-    <AnalyticsRange :initial-days="90" initial-key="90d" @change="onRangeChange">
+    <AnalyticsRange :initial-days="90" initial-key="90d" @change="onRangeChange" @refresh="refresh">
       <template #actions>
         <button class="btn-outline" @click="exportExcel">导出支付转化 Excel</button>
       </template>
@@ -227,7 +257,7 @@ const channelOption = computed(() => {
         <div v-if="unpaid && unpaid.rows && unpaid.rows.length" class="table-scroll table-sticky-first">
           <table class="data-table">
             <thead>
-              <tr><th>下单时间</th><th>订单号</th><th class="num num-pad">金额</th><th>渠道</th><th>学校</th><th>年级</th><th>套餐</th><th>手机号（脱敏）</th></tr>
+              <tr><th>下单时间</th><th>订单号</th><th class="num num-pad">金额</th><th>渠道</th><th>学校</th><th>年级</th><th>套餐</th><th>手机号（脱敏）</th><th v-if="canFollowup">跟进状态</th></tr>
             </thead>
             <tbody>
               <tr v-for="r in unpaid.rows" :key="r.order_no">
@@ -239,6 +269,10 @@ const channelOption = computed(() => {
                 <td>{{ r.grade_name }}</td>
                 <td class="col-ellipsis" :title="r.pack_title">{{ r.pack_title }}</td>
                 <td class="mono">{{ r.mobile }}</td>
+                <td v-if="canFollowup" class="fu-cell">
+                  <span class="fu-badge" :class="'fu-' + (followupMap[r.order_no]?.status || 'pending')">{{ FOLLOWUP_LABELS[followupMap[r.order_no]?.status || 'pending'] }}</span>
+                  <button class="btn-mini" type="button" @click="openUnpaidFollowup(r)">跟进</button>
+                </td>
               </tr>
             </tbody>
           </table>
@@ -269,10 +303,27 @@ const channelOption = computed(() => {
         <button class="btn-mini" @click="exportUnpaid">导出 Excel</button>
       </template>
     </DataDrawer>
+
+    <FollowupModal
+      :open="followupModal.open"
+      entity-type="unpaid_order"
+      :entity-key="followupModal.key"
+      :entity-name="followupModal.name"
+      :initial-record="followupModal.record"
+      @close="followupModal.open = false"
+      @saved="onFollowupSaved"
+    />
   </div>
 </template>
 
 <style scoped>
+.fu-cell { white-space: nowrap; }
+.fu-cell .btn-mini { margin-left: 6px; }
+.fu-badge { display: inline-block; padding: 2px 7px; border-radius: 10px; font-size: 11px; white-space: nowrap; }
+.fu-pending { background: var(--border-subtle); color: var(--text-muted); }
+.fu-following { background: var(--primary-soft); color: var(--primary); }
+.fu-recovered { background: var(--status-ok-bg); color: var(--status-ok); }
+.fu-churned { background: var(--status-err-bg); color: var(--status-err); }
 .col-ellipsis { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pay-head-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 @media (max-width: 768px) {

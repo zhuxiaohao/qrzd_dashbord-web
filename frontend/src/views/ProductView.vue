@@ -9,7 +9,7 @@ import { fmtNum, fmtMoney } from '../utils/format'
 import { CHART_COLORS, hbarRankOption, columnOption } from '../utils/chartTheme'
 import { useAnalytics } from '../composables/useAnalytics'
 
-const { range, data, loading, error, onRangeChange, exportExcel } = useAnalytics(
+const { range, data, loading, error, refresh, onRangeChange, exportExcel } = useAnalytics(
   'product',
   (days, start, end) => api.getProductAnalytics(days, 10, start, end)
 )
@@ -83,7 +83,7 @@ function openRankDrawer(dim) {
   <div class="analytics-page">
     <div v-if="error" class="error-banner">{{ error }}</div>
 
-    <AnalyticsRange :initial-days="90" initial-key="90d" @change="onRangeChange">
+    <AnalyticsRange :initial-days="90" initial-key="90d" @change="onRangeChange" @refresh="refresh">
       <template #actions>
         <button class="btn-outline" @click="exportExcel">导出明细 Excel</button>
       </template>

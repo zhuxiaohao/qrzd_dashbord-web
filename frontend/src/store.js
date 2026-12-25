@@ -1,5 +1,6 @@
 import { reactive, computed } from 'vue'
 import * as api from './api'
+import { clearAnalyticsCache } from './composables/useAnalytics'
 
 // 全局单例状态：三个业务模块共用同一套时间范围 / 运行状态 / 进度 / 日志
 const state = reactive({
@@ -101,6 +102,7 @@ function resetBusinessState() {
 function logout() {
   api.logout()
   api.clearToken()
+  clearAnalyticsCache()
   stopPolling()
   state.user = null
   state.logs = []

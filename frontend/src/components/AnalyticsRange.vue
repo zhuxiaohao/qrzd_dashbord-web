@@ -1,11 +1,17 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
+import { useRouteState } from '../composables/useRouteState'
+import Icon from './Icon.vue'
+
+const { routeQuery, patchQuery } = useRouteState()
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+const PRESET_DAYS = { today: 1, '7d': 7, '30d': 30, '90d': 90, '365d': 365 }
 
 const props = defineProps({
   initialDays: { type: Number, default: 90 },
   initialKey: { type: String, default: '90d' }
 })
-const emit = defineEmits(['change'])
+const emit = defineEmits(['change', 'refresh'])
 
 const presets = [
   { key: 'today', label: '今日' },
@@ -83,6 +89,7 @@ function choose(key) {
   else if (key === 'quarter') d = quarterDays()
   else if (key === 'semester') d = semesterDays()
   days.value = Math.max(1, Math.min(1095, d))
+  patchQuery({ range: key, days: days.value, start: null, end: null }, { replace: true })
   emit('change', { days: days.value, start: null, end: null })
 }
 
@@ -98,6 +105,7 @@ function applyCustom() {
   days.value = d
   active.value = 'custom'
   showCustom.value = false
+  patchQuery({ range: 'custom', days: d, start: s, end: e }, { replace: true })
   emit('change', { days: d, start: s, end: e })
 }
 
@@ -105,6 +113,34 @@ onMounted(() => {
   const t = today()
   customEnd.value = fmtDate(t)
   customStart.value = fmtDate(addDays(t, -29))
+  const q = routeQuery.value || {}
+  if (DATE_RE.test(q.start || '') && DATE_RE.test(q.end || '')) {
+    let s = q.start
+    let e = q.end
+    if (s > e) { const tmp = s; s = e; e = tmp }
+    const d = diffDays(new Date(s), new Date(e))
+    if (d >= 1 && d <= 1095) {
+      active.value = 'custom'
+      days.value = d
+      customStart.value = s
+      customEnd.value = e
+      customRange.value = { start: s, end: e }
+      return
+    }
+  }
+  const presetKey = q.range && presets.some(p => p.key === q.range && p.key !== 'custom') ? q.range : ''
+  const qDays = Number(q.days)
+  if (presetKey) {
+    active.value = presetKey
+    if (PRESET_DAYS[presetKey]) days.value = PRESET_DAYS[presetKey]
+    else if (presetKey === 'quarter') days.value = quarterDays()
+    else if (presetKey === 'semester') days.value = semesterDays()
+  } else if (Number.isFinite(qDays) && qDays >= 1 && qDays <= 1095) {
+    const rounded = Math.round(qDays)
+    days.value = rounded
+    const matched = Object.entries(PRESET_DAYS).find(([, v]) => v === rounded)
+    active.value = matched ? matched[0] : (rounded === quarterDays() ? 'quarter' : (rounded === semesterDays() ? 'semester' : ''))
+  }
 })
 </script>
 
@@ -122,6 +158,9 @@ onMounted(() => {
     </div>
     <span class="range-period">{{ rangeText }}</span>
     <div class="range-actions">
+      <button class="btn-outline" type="button" title="刷新当前数据" @click="emit('refresh')">
+        <Icon name="refresh" :size="13" />刷新
+      </button>
       <slot name="actions" />
     </div>
   </div>
