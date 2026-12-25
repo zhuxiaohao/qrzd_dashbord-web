@@ -225,7 +225,7 @@ function onProvinceBarClick(params) {
       <div class="chart-grid-2">
         <div class="card chart-card">
           <div class="card-title"><Icon name="chart" />省份 GMV 排行 TOP15<button class="btn-more" @click="openRegionDrawer('province')">查看更多 <Icon name="chevron" :size="13" /></button></div>
-          <EChart :option="provinceBarOption" height="400px" mobile-height="320px" name="区域分析-省份排行" @chart-click="onProvinceBarClick" />
+          <EChart :option="provinceBarOption" height="400px" mobile-height="320px" preserve-landscape-height name="区域分析-省份排行" @chart-click="onProvinceBarClick" />
         </div>
 
         <div class="card chart-card">
@@ -241,6 +241,7 @@ function onProvinceBarClick(params) {
             :option="cityBarOption"
             height="400px"
             mobile-height="320px"
+            preserve-landscape-height
             name="区域分析-城市排行"
           />
           <div v-else class="chart-empty chart-empty-tall">暂无城市数据</div>

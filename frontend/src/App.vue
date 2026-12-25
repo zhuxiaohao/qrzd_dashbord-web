@@ -272,24 +272,26 @@ function avatarText() {
 
     <div class="main-wrap">
       <header class="topbar">
-        <button class="menu-toggle-btn" type="button" title="打开菜单" @click="openMobileMenu">
-          <Icon name="menu" :size="18" />
-        </button>
-        <div class="topbar-title-group">
-          <h1>征订运营数据中心-数据看板</h1>
-          <span class="subtitle">{{ currentNav.label }}</span>
-        </div>
-        <div class="topbar-right">
-          <span class="env-dot" :class="{ running: state.running }">
-            <i></i>{{ state.running ? '任务执行中' : '系统就绪' }}
-          </span>
-          <div class="topbar-user">
-            <span class="user-avatar">{{ avatarText() }}</span>
-            <div class="user-meta">
-              <b>{{ state.user.display }}</b>
-              <span>{{ state.user.role_label }} · {{ state.user.username }}</span>
+        <div class="topbar-inner">
+          <button class="menu-toggle-btn" type="button" title="打开菜单" @click="openMobileMenu">
+            <Icon name="menu" :size="18" />
+          </button>
+          <div class="topbar-title-group">
+            <h1>征订运营数据中心-数据看板</h1>
+            <span class="subtitle">{{ currentNav.label }}</span>
+          </div>
+          <div class="topbar-right">
+            <span class="env-dot" :class="{ running: state.running }">
+              <i></i>{{ state.running ? '任务执行中' : '系统就绪' }}
+            </span>
+            <div class="topbar-user">
+              <span class="user-avatar">{{ avatarText() }}</span>
+              <div class="user-meta">
+                <b>{{ state.user.display }}</b>
+                <span>{{ state.user.role_label }} · {{ state.user.username }}</span>
+              </div>
+              <button class="btn-logout" @click="onLogout">退出</button>
             </div>
-            <button class="btn-logout" @click="onLogout">退出</button>
           </div>
         </div>
       </header>

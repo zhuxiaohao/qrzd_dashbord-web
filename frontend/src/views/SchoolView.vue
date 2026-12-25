@@ -232,8 +232,10 @@ const detailGradeOption = computed(() => {
               <tbody>
                 <tr v-for="s in data.schools" :key="s.school_id" class="row-click" :class="{ 'row-active': activeSchoolId === s.school_id }" @click="openDetail(s)">
                   <td class="school-cell">
-                    <span class="rank-badge mono">{{ s.rank }}</span>
-                    <span class="school-name" :title="s.school_name">{{ s.school_name }}</span>
+                    <div class="school-cell-inner">
+                      <span class="rank-badge mono">{{ s.rank }}</span>
+                      <span class="school-name" :title="s.school_name">{{ s.school_name }}</span>
+                    </div>
                   </td>
                   <td>{{ s.province_name }} {{ s.city_name }}</td>
                   <td class="num">{{ fmtNum(s.orders) }}</td>
@@ -306,7 +308,8 @@ const detailGradeOption = computed(() => {
 </template>
 
 <style scoped>
-.school-cell { display: flex; align-items: center; gap: 6px; max-width: 180px; }
+.school-cell { max-width: 180px; }
+.school-cell-inner { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .rank-badge { font-size: 11px; color: var(--text-muted); min-width: 18px; flex-shrink: 0; }
 .school-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .detail-head { align-items: flex-start; flex-wrap: nowrap; }

@@ -7,6 +7,7 @@ const props = defineProps({
   option: { type: Object, required: true },
   height: { type: String, default: '280px' },
   mobileHeight: { type: String, default: '' },
+  preserveLandscapeHeight: { type: Boolean, default: false },
   exportable: { type: Boolean, default: true },
   name: { type: String, default: 'chart' }
 })
@@ -17,6 +18,7 @@ let chart = null
 let resizeObserver = null
 let resizeTimer = null
 let lastNarrow = null
+let lastShort = null
 let unmounted = false
 
 function cloneAxis(axis) {
@@ -89,13 +91,16 @@ function applyNarrowTweaks(opt) {
   if (opt.xAxis && !Array.isArray(opt.xAxis) && opt.xAxis.type === 'category') {
     opt.xAxis.axisLabel = { hideOverlap: true, ...(opt.xAxis.axisLabel || {}) }
   }
-  if (Array.isArray(opt.series)) {
-    opt.series = opt.series.map(s => {
-      if (!s || s.type !== 'pie') return s
-      const radius = Array.isArray(s.radius) ? ['40%', '58%'] : '58%'
-      return { ...s, radius, center: ['50%', '45%'] }
-    })
-  }
+  applyShortPieTweaks(opt)
+}
+
+function applyShortPieTweaks(opt) {
+  if (!Array.isArray(opt.series)) return
+  opt.series = opt.series.map(s => {
+    if (!s || s.type !== 'pie') return s
+    const radius = Array.isArray(s.radius) ? ['40%', '58%'] : '58%'
+    return { ...s, radius, center: ['50%', '45%'] }
+  })
 }
 
 function render() {
@@ -105,8 +110,11 @@ function render() {
     chart.on('click', (params) => emit('chartClick', params))
   }
   const w = el.value.clientWidth || 0
+  const h = el.value.clientHeight || 0
   const isNarrow = w > 0 && w < 520
+  const isShort = h > 0 && h <= 215
   lastNarrow = w > 0 ? isNarrow : lastNarrow
+  lastShort = h > 0 ? isShort : lastShort
 
   const rawTooltip = props.option?.tooltip
   const opt = {
@@ -144,16 +152,24 @@ function render() {
     }
   }
 
-  if (isNarrow) applyNarrowTweaks(opt)
+  if (isNarrow) {
+    applyNarrowTweaks(opt)
+  } else if (isShort) {
+    applyShortPieTweaks(opt)
+  }
   chart.setOption(opt, true)
 }
 
 function handleResize() {
   if (unmounted || !el.value || !chart) return
   const w = el.value.clientWidth || 0
+  const h = el.value.clientHeight || 0
   if (w <= 0) return
   const isNarrow = w < 520
-  if (lastNarrow !== null && isNarrow !== lastNarrow) {
+  const isShort = h > 0 && h <= 215
+  const narrowChanged = lastNarrow !== null && isNarrow !== lastNarrow
+  const shortChanged = h > 0 && lastShort !== null && isShort !== lastShort
+  if (narrowChanged || shortChanged) {
     render()
   }
   chart.resize()
@@ -184,6 +200,7 @@ onUnmounted(() => {
   <div
     ref="el"
     class="echart-box"
+    :class="{ 'echart-tall-landscape': preserveLandscapeHeight }"
     :style="{ '--chart-h': height, '--chart-h-sm': mobileHeight || height }"
   ></div>
 </template>
@@ -201,7 +218,7 @@ onUnmounted(() => {
   }
 }
 @media (max-height: 500px) and (orientation: landscape) {
-  .echart-box {
+  .echart-box:not(.echart-tall-landscape) {
     height: min(var(--chart-h-sm, 220px), 200px);
   }
 }

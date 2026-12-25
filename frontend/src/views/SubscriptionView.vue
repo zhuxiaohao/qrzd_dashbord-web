@@ -274,6 +274,7 @@ const gradeOption = computed(() => {
             :option="gradeOption"
             :height="`${Math.max(420, (data.by_grade || []).length * 32 + 60)}px`"
             :mobile-height="`${Math.max(360, (data.by_grade || []).length * 28 + 60)}px`"
+            preserve-landscape-height
             name="订阅续订-年级续订率"
           />
           <div v-else class="chart-empty">暂无数据</div>

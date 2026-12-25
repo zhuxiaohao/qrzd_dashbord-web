@@ -283,11 +283,25 @@ button, input, select { font-family: inherit; }
   height: 56px;
   display: flex;
   align-items: center;
-  gap: 16px;
   border-bottom: 1px solid var(--border);
   position: sticky;
   top: 0;
   z-index: 20;
+}
+.topbar-inner {
+  width: 100%;
+  max-width: 1600px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+@media (max-width: 1024px) {
+  .topbar-inner { gap: 12px; }
+}
+@media (max-width: 768px) {
+  .topbar-inner { gap: 10px; }
 }
 .topbar-title-group {
   display: flex;
@@ -418,7 +432,9 @@ button, input, select { font-family: inherit; }
   gap: var(--gap-md);
   align-items: stretch;
 }
-.report-layout > * { min-width: 0; }
+.report-layout > *,
+.report-main > *,
+.report-side > * { min-width: 0; }
 .report-main,
 .report-side,
 .report-form-wrap {
