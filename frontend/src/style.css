@@ -1615,7 +1615,8 @@ button, input, select { font-family: inherit; }
   }
   .chart-grid, .module-grid { grid-template-columns: minmax(0, 1fr); }
   .chart-head { flex-wrap: wrap; gap: 8px; }
-  .chart-controls { flex-wrap: wrap; }
+  .chart-controls { flex-wrap: wrap; width: 100%; }
+  .chart-controls .chip { min-height: 32px; flex: 1 1 auto; text-align: center; }
   .chart-card { padding: 14px 12px; }
   /* 移动端表格：保持单行内容，外层 .table-scroll 横向滑动，避免窄列被挤成竖排单字 */
   .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; width: 100%; max-width: 100%; }
@@ -1698,9 +1699,16 @@ button, input, select { font-family: inherit; }
   .info-grid .v {
     padding: 0 0 12px;
   }
+  .info-grid .v .form-note { flex-basis: 100%; }
   .control-select {
     max-width: 100%;
+    height: 38px;
   }
+  .tax-actions-primary,
+  .tax-actions-secondary { width: 100%; }
+  .tax-actions-primary .btn-primary { width: 100%; justify-content: center; min-height: 38px; }
+  .tax-actions-secondary .btn-outline { flex: 1 1 calc(50% - 4px); justify-content: center; min-height: 36px; }
+  .report-form-wrap > .btn-group .btn-primary { width: 100%; justify-content: center; min-height: 38px; }
   .bottom-bar .sign {
     margin-left: 0;
   }
@@ -1753,6 +1761,7 @@ button, input, select { font-family: inherit; }
   .console-clear-btn { min-height: 30px; padding: 6px 10px; }
 }
 @media (max-width: 420px) {
+  .tax-actions-secondary .btn-outline { flex: 1 1 100%; }
   .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .kpi-card { padding: 10px 12px; }
   .kpi-value { font-size: 17px; }

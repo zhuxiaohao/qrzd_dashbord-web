@@ -128,26 +128,26 @@ function openNames(group) {
       <div class="chart-grid-2">
         <div class="card chart-card">
           <div class="card-title"><Icon name="chart" />各系列销量排行（册）</div>
-          <EChart :option="ordersRankOption" height="320px" name="自研杂志-订单排行" />
+          <EChart :option="ordersRankOption" height="320px" mobile-height="260px" name="自研杂志-订单排行" />
         </div>
         <div class="card chart-card">
           <div class="card-title"><Icon name="file" />各系列 GMV 占比</div>
-          <EChart :option="gmvDonutOption" height="320px" name="自研杂志-GMV占比" />
+          <EChart :option="gmvDonutOption" height="320px" mobile-height="230px" name="自研杂志-GMV占比" />
         </div>
       </div>
 
       <div class="card chart-card">
         <div class="card-title"><Icon name="clock" />每日销量趋势（册）</div>
-        <EChart :option="trendOption" height="280px" name="自研杂志-趋势" />
+        <EChart :option="trendOption" height="280px" mobile-height="220px" name="自研杂志-趋势" />
       </div>
 
       <div class="card chart-card">
         <div class="card-title"><Icon name="receipt" />自研杂志销量明细 <span class="meta">{{ data.range.start }} ~ {{ data.range.end }}</span></div>
-        <div class="table-scroll">
+        <div class="table-scroll table-sticky-first">
           <table class="data-table">
             <thead>
               <tr>
-                <th v-for="c in COLS" :key="c.key" :class="c.align === 'right' ? 'num' : ''" :style="c.key === 'name_count' ? 'padding-right:24px' : ''">{{ c.label }}</th>
+                <th v-for="c in COLS" :key="c.key" :class="[c.align === 'right' ? 'num' : '', c.key === 'name_count' ? 'num-pad' : '']">{{ c.label }}</th>
                 <th>商品名</th>
               </tr>
             </thead>
@@ -158,7 +158,7 @@ function openNames(group) {
                 <td class="num">¥{{ fmtMoney(r.gmv) }}</td>
                 <td class="num">{{ r.order_share }}%</td>
                 <td class="num">{{ r.gmv_share }}%</td>
-                <td class="num" style="padding-right:24px">{{ r.name_count }}</td>
+                <td class="num num-pad">{{ r.name_count }}</td>
                 <td><button class="btn-mini" @click="openNames(r.key)">查看明细</button></td>
               </tr>
             </tbody>

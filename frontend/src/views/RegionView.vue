@@ -145,7 +145,7 @@ const mapOption = computed(() => {
     series: [{
       type: 'map',
       map: 'china',
-      roam: true,
+      roam: typeof window !== 'undefined' ? window.innerWidth > 768 : true,
       zoom: 1.15,
       top: 10,
       bottom: 10,
@@ -225,7 +225,7 @@ function onProvinceBarClick(params) {
             <span v-if="selectedProvince" class="chip" style="margin-left:8px;cursor:pointer" @click="selectedProvince = null; cityRows = []">返回全国</span>
             <button class="btn-more" @click="openRegionDrawer('city')">查看更多 <Icon name="chevron" :size="13" /></button>
           </div>
-          <div v-if="cityLoading" class="chart-empty" style="height:400px">加载中...</div>
+          <div v-if="cityLoading" class="chart-empty chart-empty-tall">加载中...</div>
           <EChart
             v-else-if="displayCities.length"
             :option="cityBarOption"
@@ -233,7 +233,7 @@ function onProvinceBarClick(params) {
             mobile-height="320px"
             name="区域分析-城市排行"
           />
-          <div v-else class="chart-empty" style="height:400px">暂无城市数据</div>
+          <div v-else class="chart-empty chart-empty-tall">暂无城市数据</div>
         </div>
       </div>
     </template>

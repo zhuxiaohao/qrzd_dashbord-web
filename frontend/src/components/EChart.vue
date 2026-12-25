@@ -186,4 +186,9 @@ onUnmounted(() => {
     height: var(--chart-h-sm, var(--chart-h, 240px));
   }
 }
+@media (max-height: 500px) and (orientation: landscape) {
+  .echart-box {
+    height: min(var(--chart-h-sm, 220px), 200px);
+  }
+}
 </style>

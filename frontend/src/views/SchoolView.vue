@@ -224,7 +224,7 @@ const detailGradeOption = computed(() => {
             <Icon name="building" />学校排行 TOP20 <span class="meta">点击行查看档案</span>
             <button class="btn-more" @click="openSchoolDrawer">查看更多 <Icon name="chevron" :size="13" /></button>
           </div>
-          <div class="table-scroll table-scroll-y" style="--table-max-h:340px">
+          <div class="table-scroll table-scroll-y table-sticky-first" style="--table-max-h:340px">
             <table class="data-table">
               <thead>
                 <tr><th class="num">#</th><th>学校</th><th>省 / 市</th><th class="num">订单</th><th class="num">GMV</th><th class="num">占比</th><th class="num">退款率</th></tr>
@@ -267,12 +267,12 @@ const detailGradeOption = computed(() => {
         <div class="chart-grid-2">
           <div class="sub-panel">
             <div class="card-title"><Icon name="chart" />订单与 GMV 趋势</div>
-            <EChart v-if="(detail.trend || []).length" :option="detailTrendOption" height="280px" name="单校档案-趋势" />
+            <EChart v-if="(detail.trend || []).length" :option="detailTrendOption" height="280px" mobile-height="220px" name="单校档案-趋势" />
             <div v-else class="chart-empty">暂无数据</div>
           </div>
           <div class="sub-panel">
             <div class="card-title"><Icon name="file" />年级结构</div>
-            <EChart v-if="(detail.grades || []).length" :option="detailGradeOption" height="280px" name="单校档案-年级结构" />
+            <EChart v-if="(detail.grades || []).length" :option="detailGradeOption" height="280px" mobile-height="220px" name="单校档案-年级结构" />
             <div v-else class="chart-empty">暂无数据</div>
           </div>
         </div>

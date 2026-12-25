@@ -165,6 +165,13 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.data-table th.num-pad,
+.data-table td.num-pad {
+  padding-right: 24px;
+}
+.chart-empty-tall {
+  height: 400px;
+}
 
 .row-click { cursor: pointer; transition: background 0.12s; }
 .row-click:hover td { background: var(--surface-subtle); }
@@ -299,7 +306,18 @@ select.btn-mini {
   .screen-kpi-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .screen-kpi:last-child { grid-column: 1 / -1; }
   .screen-grid { display: flex; flex-direction: column; flex: none; }
-  .screen-card { height: 300px; }
+  .screen-card { height: 250px; }
+}
+@media (max-width: 1024px) and (min-width: 769px) {
+  .screen-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto;
+    flex: none;
+  }
+  .screen-grid .s-span4 { grid-column: 1 / -1; }
+  .screen-grid .s-span2 { grid-column: span 1; }
+  .screen-card { height: 280px; }
 }
 
 @media (max-width: 1180px) {
@@ -334,11 +352,39 @@ select.btn-mini {
   .heatmap { overflow-x: auto; padding-bottom: 4px; }
   .hm-cell { font-size: 11px; }
   .hm-head .hm-col { font-size: 12px; }
-  .hm-label { font-size: 11px; }
+  .hm-label {
+    font-size: 11px;
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    background: var(--card-bg);
+    padding-right: 4px;
+  }
+  .data-table th.num-pad,
+  .data-table td.num-pad { padding-right: 12px; }
+  .chart-empty-tall { height: 260px; }
+  /* 宽表横向滚动时冻结第一列，防止滑到右侧不知道对应哪一行 */
+  .table-sticky-first .data-table th:first-child,
+  .table-sticky-first .data-table td:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 3;
+    background: var(--card-bg);
+    box-shadow: 2px 0 6px -2px rgba(15, 23, 42, 0.08);
+  }
+  .table-sticky-first .data-table thead th:first-child {
+    z-index: 4;
+    background: var(--surface-subtle);
+  }
   .sub-panel { padding: 12px; }
 }
 @media (max-width: 420px) {
   .kpi-grid.six { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .kpi-grid.six .kpi-card { padding: 10px 12px; }
   .kpi-grid.six .kpi-value { font-size: clamp(13px, 4vw, 16px); }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .topbar { height: 44px; }
+  .content { padding: 10px 14px; }
+  .screen-card { height: 220px; }
 }

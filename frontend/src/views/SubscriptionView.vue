@@ -254,7 +254,7 @@ const gradeOption = computed(() => {
           口径：账号（uid）维度；到期 = 订阅服务期在当月结束；续订 = 到期前下单之后、且不晚于到期日 + 90 天内再次下单。
           近 3 个月到期批次的窗口尚未走完，续订率仍会继续上升。
         </div>
-        <EChart :option="monthlyOption" height="320px" name="订阅续订-月度续订率" />
+        <EChart :option="monthlyOption" height="320px" mobile-height="240px" name="订阅续订-月度续订率" />
       </div>
 
       <div class="card chart-card" v-if="timingOption">
@@ -262,7 +262,7 @@ const gradeOption = computed(() => {
         <div class="kpi-caption" style="margin-bottom:8px">
           口径：区间内全部续订账号按「下单时间相对服务期到期日」分桶。
         </div>
-        <EChart :option="timingOption" height="230px" name="订阅续订-时效分布" />
+        <EChart :option="timingOption" height="230px" mobile-height="210px" name="订阅续订-时效分布" />
       </div>
 
       <div class="chart-grid-2">
@@ -276,7 +276,7 @@ const gradeOption = computed(() => {
             <Icon name="database" />到期账号 TOP15 学校
             <button class="btn-more" @click="schoolDrawer.open = true; schoolDrawer.page = 1; loadSubSchoolDrawer()">查看更多 <Icon name="chevron" :size="13" /></button>
           </div>
-          <div class="table-scroll table-scroll-y" style="--table-max-h:460px">
+          <div class="table-scroll table-scroll-y table-sticky-first" style="--table-max-h:460px">
             <table class="data-table">
               <thead>
                 <tr><th>学校</th><th>省 / 市</th><th class="num">到期账号</th><th class="num">续订账号</th><th class="num">续订率</th></tr>
@@ -299,7 +299,7 @@ const gradeOption = computed(() => {
       <div class="card">
         <div class="card-title" style="flex-wrap:wrap">
           <Icon name="receipt" />到期未续订名单
-          <select class="btn-mini" v-model="selectedMonth" @change="loadUnrenewed">
+          <select class="btn-mini sub-month-select" v-model="selectedMonth" @change="loadUnrenewed">
             <option v-for="m in monthOptions" :key="m.month" :value="m.month">
               {{ m.month }}（{{ m.term }}{{ m.mature ? '' : ' · 窗口未走完' }}）
             </option>
@@ -313,7 +313,7 @@ const gradeOption = computed(() => {
         <div v-if="unrenewedLoading" class="chart-empty" style="height:120px">加载中...</div>
         <template v-else-if="unrenewed">
           <div v-if="unrenewed.count === 0" class="chart-empty" style="height:120px">该批次暂无未续订账号</div>
-          <div v-else class="table-scroll table-scroll-y" style="--table-max-h:440px">
+          <div v-else class="table-scroll table-scroll-y table-sticky-first" style="--table-max-h:440px">
             <table class="data-table">
               <thead>
                 <tr><th>学校</th><th>省 / 市</th><th>年级</th><th>到期日</th><th>手机号（脱敏）</th><th class="num">账号 UID</th></tr>
@@ -376,3 +376,12 @@ const gradeOption = computed(() => {
     </DataDrawer>
   </div>
 </template>
+
+<style scoped>
+@media (max-width: 768px) {
+  .sub-month-select {
+    min-height: 34px;
+    flex: 1 1 160px;
+  }
+}
+</style>

@@ -112,7 +112,7 @@ const forecastOption = computed(() => {
       }
     },
     legend: { data: ['订单数(实际)', 'GMV(实际)', '订单数(预测)', 'GMV(预测)'], top: 0, left: 0, right: 36, type: 'scroll', textStyle: { color: CHART_COLORS.slate, fontSize: 11 } },
-    grid: { left: 8, right: 24, bottom: 8, top: 68, containLabel: true },
+    grid: { left: 8, right: 24, bottom: 8, top: 74, containLabel: true },
     xAxis: { type: 'category', data: months, axisLabel: { color: CHART_COLORS.slate, fontSize: 10, fontFamily: MONO_FONT }, axisLine: { lineStyle: { color: CHART_COLORS.axisLine } } },
     yAxis: [
       { type: 'value', name: '订单', nameGap: 10, nameTextStyle: { color: CHART_COLORS.slate, fontSize: 10 }, axisLabel: { color: CHART_COLORS.slate, fontSize: 10, fontFamily: MONO_FONT, formatter: v => v >= 10000 ? (v / 10000) + '万' : v }, splitLine: { lineStyle: { color: CHART_COLORS.gridLine } } },
@@ -201,7 +201,7 @@ onMounted(loadAll)
           <Icon name="chart" :size="16" />销量预测（未来 {{ (forecast.forecast || []).length }} 个月）
           <span class="meta-right mono">{{ forecast.method }} · 订单同比 {{ forecast.yoy_orders_pct > 0 ? '+' : '' }}{{ forecast.yoy_orders_pct }}% · GMV 同比 {{ forecast.yoy_gmv_pct > 0 ? '+' : '' }}{{ forecast.yoy_gmv_pct }}%</span>
         </div>
-        <EChart :option="forecastOption" height="300px" name="目标预警-销量预测" />
+        <EChart :option="forecastOption" height="300px" mobile-height="240px" name="目标预警-销量预测" />
       </div>
     </template>
   </div>
@@ -260,5 +260,9 @@ onMounted(loadAll)
   .alert-item { flex-wrap: wrap; }
   .alert-body { flex-basis: calc(100% - 60px); }
   .alert-cat { margin-left: auto; }
+}
+@media (max-width: 420px) {
+  .target-edit .ipt { width: 100%; min-width: 0; }
+  .alert-body { flex-basis: 100%; }
 }
 </style>

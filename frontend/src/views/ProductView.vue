@@ -95,25 +95,25 @@ function openRankDrawer(dim) {
       <div class="chart-grid-2">
         <div class="card chart-card">
           <div class="card-title"><Icon name="file" />套餐销量 TOP 10<button class="btn-more" @click="openRankDrawer('pack')">查看更多 <Icon name="chevron" :size="13" /></button></div>
-          <EChart :option="packsOption" height="300px" name="商品分析-套餐" />
+          <EChart :option="packsOption" height="300px" mobile-height="260px" name="商品分析-套餐" />
         </div>
         <div class="card chart-card">
           <div class="card-title"><Icon name="file" />杂志销量 TOP 10<button class="btn-more" @click="openRankDrawer('magazine')">查看更多 <Icon name="chevron" :size="13" /></button></div>
-          <EChart :option="magazinesOption" height="300px" name="商品分析-杂志" />
+          <EChart :option="magazinesOption" height="300px" mobile-height="260px" name="商品分析-杂志" />
         </div>
         <div class="card chart-card">
           <div class="card-title"><Icon name="chart" />出版社排行 TOP 10<button class="btn-more" @click="openRankDrawer('publisher')">查看更多 <Icon name="chevron" :size="13" /></button></div>
-          <EChart :option="publishersOption" height="300px" name="商品分析-出版社" />
+          <EChart :option="publishersOption" height="300px" mobile-height="260px" name="商品分析-出版社" />
         </div>
         <div class="card chart-card">
           <div class="card-title"><Icon name="receipt" />退款商品 TOP 10<button class="btn-more" @click="openRankDrawer('refund')">查看更多 <Icon name="chevron" :size="13" /></button></div>
-          <EChart :option="refundOption" height="300px" name="商品分析-退款商品" />
+          <EChart :option="refundOption" height="300px" mobile-height="260px" name="商品分析-退款商品" />
         </div>
       </div>
 
       <div class="card chart-card">
         <div class="card-title"><Icon name="chart" />年级分布（订单数）</div>
-        <EChart :option="gradeOption" height="280px" name="商品分析-年级" />
+        <EChart :option="gradeOption" height="280px" mobile-height="220px" name="商品分析-年级" />
       </div>
     </template>
 

@@ -1088,4 +1088,11 @@ onUnmounted(() => {
     gap: 6px 12px;
   }
 }
+
+@media (max-height: 500px) and (orientation: landscape) {
+  .stage-container { padding: 12px 16px; gap: 10px; max-width: 440px; }
+  .hero-block p, .card-note { display: none; }
+  .login-card { padding: 16px; }
+  .card-foot { margin-top: 12px; padding-top: 10px; }
+}
 </style>

@@ -225,23 +225,23 @@ const monthlyRows = computed(() => {
 
       <div class="card chart-card">
         <div class="card-title"><Icon name="chart" :size="16" />年度订单与 GMV 对比</div>
-        <EChart :option="annualOption" height="300px" name="年度对比-年度趋势" />
+        <EChart :option="annualOption" height="300px" mobile-height="230px" name="年度对比-年度趋势" />
       </div>
 
       <div class="chart-grid-2">
         <div class="card chart-card">
           <div class="card-title"><Icon name="calendar" :size="16" />各年逐月 GMV 对比</div>
-          <EChart :option="monthOption" height="280px" name="年度对比-逐月GMV" />
+          <EChart :option="monthOption" height="280px" mobile-height="220px" name="年度对比-逐月GMV" />
         </div>
         <div class="card chart-card">
           <div class="card-title"><Icon name="chart" :size="16" />{{ data.ytd.year }}年各月 GMV / 订单同比</div>
-          <EChart :option="growthOption" height="280px" name="年度对比-同比环比" />
+          <EChart :option="growthOption" height="280px" mobile-height="220px" name="年度对比-同比环比" />
         </div>
       </div>
 
       <div class="card">
         <div class="card-title"><Icon name="calendar" :size="16" />年度汇总</div>
-        <div class="table-scroll">
+        <div class="table-scroll table-sticky-first">
           <table class="data-table">
             <thead>
               <tr>
@@ -252,7 +252,7 @@ const monthlyRows = computed(() => {
                 <th class="num">客单价</th>
                 <th class="num">退款率</th>
                 <th class="num">订单同比</th>
-                <th class="num" style="padding-right:24px">GMV同比</th>
+                <th class="num num-pad">GMV同比</th>
                 <th>同比口径</th>
                 <th>备注</th>
               </tr>
@@ -271,7 +271,7 @@ const monthlyRows = computed(() => {
                 <td class="num">
                   <span class="growth" :class="growthClass(r.yoy?.orders)">{{ fmtGrowth(r.yoy?.orders) }}</span>
                 </td>
-                <td class="num" style="padding-right:24px">
+                <td class="num num-pad">
                   <span class="growth" :class="growthClass(r.yoy?.gmv)">{{ fmtGrowth(r.yoy?.gmv) }}</span>
                 </td>
                 <td class="muted">{{ r.yoy_label || '—' }}</td>
@@ -286,7 +286,7 @@ const monthlyRows = computed(() => {
         <div class="card-title">
           <Icon name="calendar" :size="16" />{{ data.ytd.year }}年逐月明细（对比 {{ data.ytd.year - 1 }} 年同月）
         </div>
-        <div class="table-scroll">
+        <div class="table-scroll table-sticky-first">
           <table class="data-table">
             <thead>
               <tr>

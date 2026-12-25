@@ -220,7 +220,7 @@ const hourlyOption = computed(() => ({
           <span class="kpi-tag">ALL</span>
         </div>
         <div class="kpi-value">{{ fmtNum(overview.total.orders) }}<span class="kpi-unit">笔</span></div>
-        <div class="kpi-caption">农行 {{ fmtNum(overview.total.merchants_abc) }} 家 · 连连 {{ fmtNum(overview.total.merchants_llpay) }} 家</div>
+        <div class="kpi-caption kpi-caption-ellipsis" :title="`农行 ${fmtNum(overview.total.merchants_abc)} 家 · 连连 ${fmtNum(overview.total.merchants_llpay)} 家`">农行 {{ fmtNum(overview.total.merchants_abc) }} 家 · 连连 {{ fmtNum(overview.total.merchants_llpay) }} 家</div>
         <div class="kpi-split"><span>商户 {{ fmtNum(overview.total.merchants) }}</span><span>退款 {{ fmtNum(overview.refund.orders) }}</span></div>
       </div>
 
@@ -251,13 +251,13 @@ const hourlyOption = computed(() => ({
             <button class="chip" :class="{ active: trendUnit === 'month' }" @click="trendUnit = 'month'; onTrendChange()">按月</button>
           </div>
         </div>
-        <EChart v-if="trend.length" :option="trendOption" height="300px" name="概览-订单趋势" />
+        <EChart v-if="trend.length" :option="trendOption" height="300px" mobile-height="230px" name="概览-订单趋势" />
         <div v-else class="chart-empty">暂无趋势数据</div>
       </div>
 
       <div class="card chart-card">
         <div class="card-title"><Icon name="layers" :size="16" />渠道订单占比</div>
-        <EChart v-if="channels.length" :option="channelOption" height="300px" name="概览-渠道占比" />
+        <EChart v-if="channels.length" :option="channelOption" height="300px" mobile-height="220px" name="概览-渠道占比" />
         <div v-else class="chart-empty">暂无渠道数据</div>
       </div>
     </div>
@@ -268,13 +268,13 @@ const hourlyOption = computed(() => ({
           <Icon name="wallet" :size="16" />商户交易排行 TOP 10<span class="meta">按 GMV 降序</span>
           <button class="btn-more" @click="openMerchantDrawer">查看更多 <Icon name="chevron" :size="13" /></button>
         </div>
-        <EChart v-if="topMerchants.length" :option="merchantOption" height="320px" name="概览-商户排行" />
+        <EChart v-if="topMerchants.length" :option="merchantOption" height="320px" mobile-height="280px" name="概览-商户排行" />
         <div v-else class="chart-empty">暂无商户数据</div>
       </div>
 
       <div class="card chart-card">
         <div class="card-title"><Icon name="clock" :size="16" />今日 24 小时订单分布</div>
-        <EChart v-if="hourly.length" :option="hourlyOption" height="320px" name="概览-时段分布" />
+        <EChart v-if="hourly.length" :option="hourlyOption" height="320px" mobile-height="230px" name="概览-时段分布" />
         <div v-else class="chart-empty">暂无小时数据</div>
       </div>
     </div>
@@ -306,3 +306,11 @@ const hourlyOption = computed(() => ({
     </DataDrawer>
   </div>
 </template>
+
+<style scoped>
+.kpi-caption-ellipsis {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+</style>

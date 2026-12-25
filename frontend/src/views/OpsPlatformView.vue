@@ -140,7 +140,7 @@ onMounted(loadAll)
               {{ reportBusy === 'dq' ? '校验中...' : '手动校验' }}
             </button>
           </div>
-          <div class="table-scroll">
+          <div class="table-scroll table-sticky-first">
             <table class="data-table">
               <thead>
                 <tr><th>校验项</th><th class="num">宽表值</th><th class="num">明细值</th><th class="num">差异</th><th>结果</th><th>校验时间</th></tr>
@@ -175,7 +175,7 @@ onMounted(loadAll)
             {{ reportBusy === 'monthly' ? '生成中...' : '生成经营月报' }}
           </button>
         </div>
-        <div v-if="reports.length" class="table-scroll">
+        <div v-if="reports.length" class="table-scroll table-sticky-first">
           <table class="data-table">
             <thead>
               <tr><th>文件</th><th>类型</th><th class="num">大小</th><th>生成时间</th><th></th></tr>
@@ -252,7 +252,7 @@ onMounted(loadAll)
           <span class="meta">导出、名单查询、校验及报表生成记录</span>
           <button class="btn-more" @click="auditDrawer.open = true; auditDrawer.page = 1; loadAuditDrawer()">查看更多 <Icon name="chevron" :size="13" /></button>
         </div>
-        <div v-if="audit.length" class="table-scroll">
+        <div v-if="audit.length" class="table-scroll table-sticky-first">
           <table class="data-table">
             <thead>
               <tr><th>时间</th><th>用户</th><th>角色</th><th>方法</th><th>路径</th><th>参数</th><th class="num">状态码</th><th>IP</th></tr>
@@ -303,6 +303,7 @@ onMounted(loadAll)
 .ellipsis { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 768px) {
   .ellipsis { max-width: 160px; }
+  .sched-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 }
 .dq-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 12px; }
 .pill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: var(--radius-badge); font-size: 11px; font-weight: 500; }

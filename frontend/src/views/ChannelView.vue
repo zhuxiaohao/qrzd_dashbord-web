@@ -112,22 +112,22 @@ const channelBarOption = computed(() => {
       <div class="chart-grid">
         <div class="card chart-card span2">
           <div class="card-title"><Icon name="chart" />退款趋势（金额 / 退款率）</div>
-          <EChart :option="refundTrendOption" height="300px" name="渠道质量-退款趋势" />
+          <EChart :option="refundTrendOption" height="300px" mobile-height="230px" name="渠道质量-退款趋势" />
         </div>
         <div class="card chart-card">
           <div class="card-title"><Icon name="wallet" />渠道订单占比</div>
-          <EChart :option="pieOption" height="300px" name="渠道质量-渠道占比" />
+          <EChart :option="pieOption" height="300px" mobile-height="230px" name="渠道质量-渠道占比" />
         </div>
       </div>
 
       <div class="chart-grid-2">
         <div class="card chart-card">
           <div class="card-title"><Icon name="chart" />渠道订单数对比</div>
-          <EChart :option="channelBarOption" height="260px" name="渠道质量-渠道对比" />
+          <EChart :option="channelBarOption" height="260px" mobile-height="220px" name="渠道质量-渠道对比" />
         </div>
         <div class="card chart-card">
           <div class="card-title"><Icon name="receipt" />渠道明细</div>
-          <div class="table-scroll">
+          <div class="table-scroll table-sticky-first">
             <table class="data-table">
               <thead>
                 <tr>

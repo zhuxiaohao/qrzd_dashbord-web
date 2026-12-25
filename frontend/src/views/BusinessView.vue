@@ -126,7 +126,7 @@ const hourlyOption = computed(() => {
     <template v-if="data">
       <div class="card chart-card">
         <div class="card-title"><Icon name="chart" />订单与 GMV 趋势</div>
-        <EChart :option="trendOption" height="300px" name="经营分析-趋势" />
+        <EChart :option="trendOption" height="300px" mobile-height="230px" name="经营分析-趋势" />
       </div>
 
       <div class="card chart-card">
@@ -149,19 +149,19 @@ const hourlyOption = computed(() => {
       <div class="chart-grid-2">
         <div class="card chart-card">
           <div class="card-title"><Icon name="chart" />季度销量对比</div>
-          <EChart :option="quarterlyOption" height="250px" name="经营分析-季度" />
+          <EChart :option="quarterlyOption" height="250px" mobile-height="210px" name="经营分析-季度" />
         </div>
         <div class="card chart-card">
-          <div class="card-title"><Icon name="calendar" />学期销量（自然学期：春 2-7 月 / 秋 8-次年1月）</div>
-          <EChart :option="semesterOption" height="250px" name="经营分析-学期" />
+          <div class="card-title"><Icon name="calendar" />学期销量<span class="meta">春 2-7 月 / 秋 8-次年 1 月</span></div>
+          <EChart :option="semesterOption" height="250px" mobile-height="210px" name="经营分析-学期" />
         </div>
         <div class="card chart-card">
           <div class="card-title"><Icon name="clock" />周内下单分布</div>
-          <EChart :option="weekdayOption" height="250px" name="经营分析-周内" />
+          <EChart :option="weekdayOption" height="250px" mobile-height="210px" name="经营分析-周内" />
         </div>
         <div class="card chart-card">
           <div class="card-title"><Icon name="clock" />24 小时时段分布（近 90 天）</div>
-          <EChart :option="hourlyOption" height="250px" name="经营分析-时段" />
+          <EChart :option="hourlyOption" height="250px" mobile-height="210px" name="经营分析-时段" />
         </div>
       </div>
     </template>

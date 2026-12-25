@@ -128,7 +128,7 @@ onMounted(load)
       <div class="card chart-card">
         <div class="card-title"><Icon name="users" />商户列表 <span class="meta">共 {{ data.total }} 家</span></div>
         <div v-if="!data.rows.length" class="chart-empty" style="height:120px">当前筛选条件下无沉默商户。</div>
-        <div v-else class="table-scroll">
+        <div v-else class="table-scroll table-sticky-first">
           <table class="data-table">
             <thead>
               <tr>
@@ -191,5 +191,9 @@ onMounted(load)
   .export-btn { margin-left: 0; width: 100%; justify-content: center; }
   .filters .ipt { flex: 1 1 45%; min-width: 0; }
   .pager { justify-content: center; }
+}
+@media (max-width: 420px) {
+  .filters input.ipt { flex: 1 1 100%; }
+  .filters .btn-primary { width: 100%; justify-content: center; }
 }
 </style>

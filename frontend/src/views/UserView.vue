@@ -188,11 +188,11 @@ const semesterRetentionOption = computed(() => {
       <div class="chart-grid">
         <div class="card chart-card span2">
           <div class="card-title"><Icon name="chart" />新增用户趋势</div>
-          <EChart :option="trendOption" height="280px" name="用户分析-新增趋势" />
+          <EChart :option="trendOption" height="280px" mobile-height="220px" name="用户分析-新增趋势" />
         </div>
         <div class="card chart-card">
           <div class="card-title"><Icon name="database" />新老客占比</div>
-          <EChart :option="newOldOption" height="280px" name="用户分析-新老客" />
+          <EChart :option="newOldOption" height="280px" mobile-height="220px" name="用户分析-新老客" />
         </div>
       </div>
 
@@ -204,7 +204,7 @@ const semesterRetentionOption = computed(() => {
         <div class="kpi-caption" style="margin-bottom:8px">
           口径：跨学期留存率 =（上学期下单用户 ∩ 本学期下单用户）÷ 上学期下单用户数。进行中学期随订购推进会持续上升。
         </div>
-        <EChart v-if="(data.semester_retention || []).length" :option="semesterRetentionOption" height="300px" name="用户分析-学期跨期留存" />
+        <EChart v-if="(data.semester_retention || []).length" :option="semesterRetentionOption" height="300px" mobile-height="240px" name="用户分析-学期跨期留存" />
         <div v-else class="chart-empty">暂无数据</div>
       </div>
 
@@ -217,11 +217,11 @@ const semesterRetentionOption = computed(() => {
         </div>
         <div v-if="rfmLoading" class="chart-empty" style="height:160px">RFM 计算中...</div>
         <template v-else-if="rfmOption">
-          <EChart :option="rfmOption" height="300px" name="用户分析-RFM分层" />
-          <div class="table-scroll">
+          <EChart :option="rfmOption" height="300px" mobile-height="240px" name="用户分析-RFM分层" />
+          <div class="table-scroll table-sticky-first">
             <table class="data-table" style="margin-top:12px">
               <thead>
-                <tr><th>客群</th><th class="num">人数</th><th class="num">人数占比</th><th class="num">GMV</th><th class="num">GMV占比</th><th class="num" style="padding-right:24px">人均消费</th><th>运营建议</th></tr>
+                <tr><th>客群</th><th class="num">人数</th><th class="num">人数占比</th><th class="num">GMV</th><th class="num">GMV占比</th><th class="num num-pad">人均消费</th><th>运营建议</th></tr>
               </thead>
               <tbody>
                 <tr v-for="s in rfm.segments" :key="s.segment">
@@ -230,8 +230,8 @@ const semesterRetentionOption = computed(() => {
                   <td class="num">{{ s.share_users }}%</td>
                   <td class="num">¥{{ fmtMoney(s.gmv) }}</td>
                   <td class="num">{{ s.share_gmv }}%</td>
-                  <td class="num" style="padding-right:24px">¥{{ fmtMoney(s.avg_amount) }}</td>
-                  <td style="color:var(--text-muted)">
+                  <td class="num num-pad">¥{{ fmtMoney(s.avg_amount) }}</td>
+                  <td class="rfm-advice" style="color:var(--text-muted)">
                     {{ rfmAdvice(s.segment) }}
                   </td>
                 </tr>
@@ -243,3 +243,12 @@ const semesterRetentionOption = computed(() => {
     </template>
   </div>
 </template>
+
+<style scoped>
+@media (max-width: 768px) {
+  .rfm-advice {
+    white-space: normal !important;
+    min-width: 180px;
+  }
+}
+</style>

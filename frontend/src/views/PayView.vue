@@ -174,18 +174,18 @@ const channelOption = computed(() => {
         <div class="kpi-caption" style="margin-bottom:8px">
           口径：下单口径（status=0 全部订单）；已支付 = pay_status 2，未支付 = pay_status 1。当日数据每 30 分钟刷新。
         </div>
-        <EChart :option="trendOption" height="300px" name="支付转化-趋势" />
+        <EChart :option="trendOption" height="300px" mobile-height="230px" name="支付转化-趋势" />
       </div>
 
       <div class="chart-grid-2">
         <div class="card chart-card">
           <div class="card-title"><Icon name="wallet" />分渠道支付转化率</div>
-          <EChart v-if="(data.channels || []).length" :option="channelOption" height="160px" name="支付转化-渠道对比" />
+          <EChart v-if="(data.channels || []).length" :option="channelOption" height="160px" mobile-height="180px" name="支付转化-渠道对比" />
           <div v-else class="chart-empty">暂无数据</div>
         </div>
         <div class="card chart-card">
           <div class="card-title"><Icon name="receipt" />渠道明细</div>
-          <div class="table-scroll">
+          <div class="table-scroll table-sticky-first">
             <table class="data-table">
               <thead>
                 <tr><th>渠道</th><th class="num">下单</th><th class="num">已支付</th><th class="num">未支付</th><th class="num">转化率</th><th class="num">已支付 GMV</th><th class="num">下单占比</th></tr>
@@ -216,16 +216,16 @@ const channelOption = computed(() => {
         <div class="kpi-caption" style="margin-bottom:10px">
           按时间倒序展示最近 20 条（导出前 2000 条），手机号已脱敏。
         </div>
-        <div v-if="unpaid && unpaid.rows && unpaid.rows.length" class="table-scroll">
+        <div v-if="unpaid && unpaid.rows && unpaid.rows.length" class="table-scroll table-sticky-first">
           <table class="data-table">
             <thead>
-              <tr><th>下单时间</th><th>订单号</th><th class="num" style="padding-right:24px">金额</th><th>渠道</th><th>学校</th><th>年级</th><th>套餐</th><th>手机号（脱敏）</th></tr>
+              <tr><th>下单时间</th><th>订单号</th><th class="num num-pad">金额</th><th>渠道</th><th>学校</th><th>年级</th><th>套餐</th><th>手机号（脱敏）</th></tr>
             </thead>
             <tbody>
               <tr v-for="r in unpaid.rows" :key="r.order_no">
                 <td class="mono">{{ r.created_at }}</td>
                 <td class="mono">{{ r.order_no }}</td>
-                <td class="num" style="padding-right:24px">¥{{ r.amount }}</td>
+                <td class="num num-pad">¥{{ r.amount }}</td>
                 <td>{{ r.channel }}</td>
                 <td>{{ r.school_name }}</td>
                 <td>{{ r.grade_name }}</td>
