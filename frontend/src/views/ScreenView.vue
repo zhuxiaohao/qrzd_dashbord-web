@@ -2,7 +2,7 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import * as api from '../api'
 import EChart from '../components/EChart.vue'
-import { fmtNum, fmtMoney } from '../utils/format'
+import { fmtNum, fmtMoney, escapeHtml } from '../utils/format'
 import { CHART_COLORS, MONO_FONT } from '../utils/chartTheme'
 
 const emit = defineEmits(['exit'])
@@ -35,16 +35,23 @@ async function load() {
 
 const darkText = CHART_COLORS.darkText
 const darkLine = CHART_COLORS.darkLine
+const DARK_TOOLTIP = {
+  confine: true,
+  backgroundColor: '#0F172A',
+  borderColor: '#334155',
+  borderWidth: 1,
+  textStyle: { color: '#F8FAFC', fontSize: 12 }
+}
 
 const trendOption = computed(() => {
   const t = data.value?.trend || []
   return {
-    tooltip: { trigger: 'axis' },
+    tooltip: { trigger: 'axis', ...DARK_TOOLTIP },
     legend: { data: ['订单量', 'GMV'], top: 0, right: 20, textStyle: { color: darkText, fontSize: 12 } },
     grid: { left: 10, right: 10, bottom: 6, top: 34, containLabel: true },
     xAxis: {
       type: 'category', data: t.map(x => x.label.slice(5)),
-      axisLabel: { color: darkText, fontSize: 11, fontFamily: MONO_FONT }, axisLine: { lineStyle: { color: darkLine } }
+      axisLabel: { color: darkText, fontSize: 11, fontFamily: MONO_FONT, hideOverlap: true }, axisLine: { lineStyle: { color: darkLine } }
     },
     yAxis: [
       { type: 'value', axisLabel: { color: darkText, fontSize: 11, fontFamily: MONO_FONT }, splitLine: { lineStyle: { color: darkLine } } },
@@ -67,7 +74,7 @@ const trendOption = computed(() => {
 const channelOption = computed(() => {
   const ch = data.value?.channels || []
   return {
-    tooltip: { trigger: 'item', formatter: '{b}: {c} 单 ({d}%)' },
+    tooltip: { trigger: 'item', ...DARK_TOOLTIP, formatter: '{b}: {c} 单 ({d}%)' },
     legend: { bottom: 0, textStyle: { color: darkText, fontSize: 12 } },
     color: [CHART_COLORS.darkPrimary, CHART_COLORS.darkNeutral],
     series: [{
@@ -82,11 +89,11 @@ const channelOption = computed(() => {
 const hourlyOption = computed(() => {
   const h = data.value?.hourly || []
   return {
-    tooltip: { trigger: 'axis' },
+    tooltip: { trigger: 'axis', ...DARK_TOOLTIP },
     grid: { left: 10, right: 10, bottom: 6, top: 20, containLabel: true },
     xAxis: {
       type: 'category', data: h.map(x => x.hour + '时'),
-      axisLabel: { color: darkText, fontSize: 10, fontFamily: MONO_FONT, interval: 2 }, axisLine: { lineStyle: { color: darkLine } }
+      axisLabel: { color: darkText, fontSize: 10, fontFamily: MONO_FONT, interval: 2, hideOverlap: true }, axisLine: { lineStyle: { color: darkLine } }
     },
     yAxis: { type: 'value', axisLabel: { color: darkText, fontSize: 10, fontFamily: MONO_FONT }, splitLine: { lineStyle: { color: darkLine } } },
     series: [{
@@ -99,7 +106,17 @@ const hourlyOption = computed(() => {
 function miniBarOption(list, nameKey, valueKey, color, fmt) {
   const arr = [...list].reverse()
   return {
-    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+      ...DARK_TOOLTIP,
+      formatter: ps => {
+        if (!ps || !ps.length) return ''
+        const item = arr[ps[0].dataIndex] || {}
+        const ch = item.channel_label ? `（${escapeHtml(item.channel_label)}）` : ''
+        return `${escapeHtml(String(item[nameKey] || ''))}${ch}<br/>${fmt(item[valueKey])}`
+      }
+    },
     grid: { left: 10, right: 68, bottom: 6, top: 8, containLabel: true },
     xAxis: { type: 'value', axisLabel: { color: darkText, fontSize: 10, fontFamily: MONO_FONT, formatter: v => fmt(v) }, splitLine: { lineStyle: { color: darkLine } } },
     yAxis: {
@@ -121,7 +138,8 @@ function miniBarOption(list, nameKey, valueKey, color, fmt) {
 
 const merchantsOption = computed(() => {
   const list = (data.value?.top_merchants || []).map(x => ({
-    name: x.channel_label ? `[${x.channel_label}] ${x.name}` : x.name,
+    name: x.name,
+    channel_label: x.channel_label,
     value: x.gmv
   }))
   return miniBarOption(list, 'name', 'value', CHART_COLORS.darkPrimary, v => fmtMoney(v))

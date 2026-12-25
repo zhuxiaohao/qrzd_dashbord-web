@@ -25,6 +25,7 @@ export const MONO_FONT = '"JetBrains Mono", "SFMono-Regular", ui-monospace, Menl
 export const SANS_FONT = '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif'
 
 export const BASE_TOOLTIP = {
+  confine: true,
   backgroundColor: '#111827',
   borderWidth: 0,
   textStyle: { color: '#F9FAFB', fontSize: 12, fontFamily: SANS_FONT }
@@ -43,6 +44,7 @@ export function categoryAxis(data, opts = {}) {
     data,
     axisLabel: {
       color: CHART_COLORS.slate, fontSize: 10, fontFamily: MONO_FONT,
+      hideOverlap: true,
       ...(rotate ? { rotate } : {}),
       ...(interval !== undefined ? { interval } : {}),
       ...(axisLabel || {})
@@ -108,7 +110,7 @@ export function barSeries(name, data, opts = {}) {
 /** 环形饼图：统一内外半径 / 居中 / 标签隐藏 / 白色描边，避免底部与图例重叠 */
 export function donutOption(items, opts = {}) {
   const {
-    radius = ['48%', '68%'], center = ['50%', '42%'],
+    radius = ['44%', '62%'], center = ['50%', '44%'],
     colors = [CHART_COLORS.primary, CHART_COLORS.slateLight],
     tooltipFormatter = '{b}: {c} ({d}%)', legend = true, ...rest
   } = opts
@@ -178,6 +180,7 @@ export function columnOption(labels, values, opts = {}) {
     series: [{
       name: seriesName, type: 'bar', data: values, barMaxWidth,
       itemStyle: { color, borderRadius: [2, 2, 0, 0] },
+      labelLayout: { hideOverlap: true },
       ...(showLabel ? {
         label: {
           show: true, position: labelPosition, color: CHART_COLORS.slate,

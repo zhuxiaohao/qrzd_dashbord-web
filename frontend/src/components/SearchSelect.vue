@@ -76,8 +76,8 @@ function onDocClick(e) {
   }
 }
 
-onMounted(() => document.addEventListener('mousedown', onDocClick))
-onUnmounted(() => document.removeEventListener('mousedown', onDocClick))
+onMounted(() => document.addEventListener('pointerdown', onDocClick))
+onUnmounted(() => document.removeEventListener('pointerdown', onDocClick))
 </script>
 
 <template>
@@ -232,7 +232,7 @@ onUnmounted(() => document.removeEventListener('mousedown', onDocClick))
   padding-right: 2px;
 }
 .ss-list {
-  max-height: 260px;
+  max-height: min(260px, 45dvh);
   overflow-y: auto;
   padding: 4px;
 }

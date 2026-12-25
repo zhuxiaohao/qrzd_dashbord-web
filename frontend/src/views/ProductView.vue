@@ -39,7 +39,7 @@ const gradeOption = computed(() => {
   return columnOption(
     g.map(x => x.grade_name),
     g.map(x => x.orders),
-    { valueFmt: fmtMoney, barMaxWidth: 32, top: 20 }
+    { valueFmt: fmtMoney, barMaxWidth: 32, top: 24 }
   )
 })
 

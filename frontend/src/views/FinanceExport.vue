@@ -81,3 +81,11 @@ async function run() {
       </div>
   </div>
 </template>
+
+<style scoped>
+@media (max-width: 768px) {
+  .info-grid .v { min-width: 0; }
+  .control-select { width: 100%; max-width: 100%; min-width: 0; text-overflow: ellipsis; }
+  .tag { max-width: 100%; white-space: normal; word-break: break-word; line-height: 1.4; }
+}
+</style>

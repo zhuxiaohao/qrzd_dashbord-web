@@ -82,3 +82,10 @@ async function run() {
       </div>
   </div>
 </template>
+
+<style scoped>
+.field-inline :deep(.ss-wrap) {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+</style>

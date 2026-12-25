@@ -75,11 +75,12 @@ const channelBarOption = computed(() => {
   const ch = data.value?.channels || []
   return {
     tooltip: { trigger: 'axis', ...BASE_TOOLTIP },
-    grid: cartesianGrid(16),
+    grid: cartesianGrid(28),
     xAxis: categoryAxis(ch.map(x => x.name), { axisLabel: { color: CHART_COLORS.slateDark, fontSize: 11 } }),
     yAxis: valueAxis(),
     series: [{
       name: '订单数', type: 'bar', data: ch.map(x => x.orders), barMaxWidth: 36,
+      labelLayout: { hideOverlap: true },
       itemStyle: { color: CHART_COLORS.primary, borderRadius: [2, 2, 0, 0] },
       label: {
         show: true, position: 'top', color: CHART_COLORS.slate,

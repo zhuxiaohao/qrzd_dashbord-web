@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useStore } from '../store'
 import Icon from './Icon.vue'
 
@@ -70,6 +70,12 @@ function openPicker(which) {
 
 function closePicker() { picker.value = null }
 
+function onPickerKeydown(e) {
+  if (e.key === 'Escape' && picker.value) closePicker()
+}
+onMounted(() => window.addEventListener('keydown', onPickerKeydown))
+onUnmounted(() => window.removeEventListener('keydown', onPickerKeydown))
+
 function shiftMonth(delta) {
   let m = viewMonth.value + delta
   let y = viewYear.value
@@ -126,6 +132,7 @@ function isSelected(d) {
         <option v-for="p in state.periods" :key="p.label" :value="p.label">{{ p.label }}</option>
       </select>
       <span v-if="!customExpanded" class="time-range-summary mono">{{ rangeSummary }}</span>
+      <div v-if="picker" class="date-pop-mask" @click="closePicker"></div>
       <div v-if="customExpanded" class="time-custom-fields">
         <div class="time-custom-field">
           <span class="time-custom-prefix">开始</span>

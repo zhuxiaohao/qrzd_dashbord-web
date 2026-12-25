@@ -28,7 +28,8 @@ const gmvDonutOption = computed(() => donutOption(
       CHART_COLORS.slateDark, CHART_COLORS.slate, CHART_COLORS.slateMid,
       CHART_COLORS.slateLight, '#E2E8F0'
     ],
-    radius: ['46%', '68%']
+    radius: ['42%', '60%'],
+    center: ['50%', '44%']
   }
 ))
 
@@ -105,7 +106,7 @@ function openNames(group) {
       <div class="kpi-grid">
         <div class="kpi-card">
           <div class="kpi-label">自研杂志总销量</div>
-          <div class="kpi-value">{{ fmtNum(data.total.quantity) }} <span style="font-size:13px;font-weight:400">册</span></div>
+          <div class="kpi-value">{{ fmtNum(data.total.quantity) }}<span class="kpi-unit">册</span></div>
           <div class="kpi-split">{{ fmtNum(data.total.orders) }} 条明细 · 8 个系列</div>
         </div>
         <div class="kpi-card">
@@ -115,12 +116,12 @@ function openNames(group) {
         </div>
         <div class="kpi-card">
           <div class="kpi-label">覆盖系列</div>
-          <div class="kpi-value">{{ data.total.group_count }} <span style="font-size:13px;font-weight:400">个</span></div>
+          <div class="kpi-value">{{ data.total.group_count }}<span class="kpi-unit">个</span></div>
           <div class="kpi-split">公司自研杂志</div>
         </div>
         <div class="kpi-card">
           <div class="kpi-label">库内商品名</div>
-          <div class="kpi-value">{{ fmtNum(data.total.name_count) }} <span style="font-size:13px;font-weight:400">种</span></div>
+          <div class="kpi-value">{{ fmtNum(data.total.name_count) }}<span class="kpi-unit">种</span></div>
           <div class="kpi-split">含各期号与版本</div>
         </div>
       </div>

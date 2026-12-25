@@ -106,7 +106,7 @@ const trendOption = computed(() => ({
     type: 'category',
     data: trend.value.map(d => d.label.slice(5)),
     axisLine: { lineStyle: { color: CHART_COLORS.axisLine } },
-    axisLabel: { color: CHART_COLORS.slate, fontSize: 11, fontFamily: MONO_FONT }
+    axisLabel: { color: CHART_COLORS.slate, fontSize: 11, fontFamily: MONO_FONT, hideOverlap: true }
   },
   yAxis: [
     { type: 'value', axisLabel: { color: CHART_COLORS.slate, fontSize: 11, fontFamily: MONO_FONT, formatter: v => v >= 10000 ? (v / 10000) + '万' : v }, splitLine: { lineStyle: { color: CHART_COLORS.gridLine } } },
@@ -134,7 +134,7 @@ const channelOption = computed(() => ({
   legend: { bottom: 0, type: 'scroll', textStyle: { color: CHART_COLORS.slate, fontSize: 11 } },
   color: [CHART_COLORS.primary, CHART_COLORS.slateMid, CHART_COLORS.slateLight],
   series: [{
-    type: 'pie', radius: ['48%', '68%'], center: ['50%', '42%'],
+    type: 'pie', radius: ['44%', '62%'], center: ['50%', '44%'],
     avoidLabelOverlap: true,
     itemStyle: { borderColor: '#FFFFFF', borderWidth: 2 },
     label: { show: false },
@@ -145,9 +145,8 @@ const channelOption = computed(() => ({
 const merchantOption = computed(() => {
   const data = [...topMerchants.value].reverse()
   const axisLabel = m => {
-    const ch = m.channel_label ? `[${m.channel_label}] ` : ''
-    const raw = ch + (m.name || '')
-    return raw.length > 16 ? raw.slice(0, 16) + '…' : raw
+    const raw = m.name || ''
+    return raw.length > 14 ? raw.slice(0, 14) + '…' : raw
   }
   return {
     tooltip: {
@@ -174,7 +173,7 @@ const merchantOption = computed(() => {
 const hourlyOption = computed(() => ({
   tooltip: { trigger: 'axis', ...BASE_TOOLTIP },
   grid: { left: 8, right: 8, bottom: 4, top: 16, containLabel: true },
-  xAxis: { type: 'category', data: hourly.value.map(h => h.hour + '时'), axisLabel: { color: CHART_COLORS.slate, fontSize: 10, fontFamily: MONO_FONT, interval: 3 }, axisLine: { lineStyle: { color: CHART_COLORS.axisLine } } },
+  xAxis: { type: 'category', data: hourly.value.map(h => h.hour + '时'), axisLabel: { color: CHART_COLORS.slate, fontSize: 10, fontFamily: MONO_FONT, interval: 3, hideOverlap: true }, axisLine: { lineStyle: { color: CHART_COLORS.axisLine } } },
   yAxis: { type: 'value', axisLabel: { color: CHART_COLORS.slate, fontSize: 10, fontFamily: MONO_FONT }, splitLine: { lineStyle: { color: CHART_COLORS.gridLine } } },
   series: [{
     type: 'bar', data: hourly.value.map(h => h.orders), barMaxWidth: 16,

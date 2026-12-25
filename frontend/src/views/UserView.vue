@@ -50,16 +50,19 @@ const rfmOption = computed(() => {
     grid: cartesianGrid(48, 20),
     xAxis: categoryAxis(segs.map(s => s.segment), {
       interval: 0,
-      axisLabel: { color: CHART_COLORS.slateDark, fontSize: 11 }
+      rotate: segs.length >= 5 ? 25 : 0,
+      axisLabel: { color: CHART_COLORS.slateDark, fontSize: 11, hideOverlap: true }
     }),
     yAxis: valueAxis({ percent: true }),
     series: [
       barSeries('人数占比', segs.map(s => s.share_users), {
         barMaxWidth: 36, barGap: '18%',
+        labelLayout: { hideOverlap: true },
         label: { show: true, position: 'top', formatter: '{c}%', fontSize: 10, color: CHART_COLORS.slate }
       }),
       barSeries('GMV占比', segs.map(s => s.share_gmv), {
         color: CHART_COLORS.slateLight, barMaxWidth: 36,
+        labelLayout: { hideOverlap: true },
         label: { show: true, position: 'top', formatter: '{c}%', fontSize: 10, color: CHART_COLORS.slate }
       })
     ]
@@ -136,6 +139,7 @@ const semesterRetentionOption = computed(() => {
     legend: topLegend(['上学期老客留存', '本学期新/回流用户', '跨学期留存率']),
     grid: cartesianGrid(48, 24),
     xAxis: categoryAxis(sr.map(x => x.semester + (x.ongoing ? '*' : '')), {
+      rotate: sr.length > 6 ? 25 : 0,
       axisLabel: { color: CHART_COLORS.slateDark, fontSize: 11 }
     }),
     yAxis: [
@@ -155,6 +159,7 @@ const semesterRetentionOption = computed(() => {
       },
       lineSeries('跨学期留存率', sr.map(x => x.retention_rate), {
         color: CHART_COLORS.slateDark, yAxisIndex: 1, showSymbol: true, symbol: 'circle', symbolSize: 6,
+        labelLayout: { hideOverlap: true },
         label: { show: true, position: 'top', distance: 6, formatter: '{c}%', fontSize: 10, color: CHART_COLORS.slateDark }
       })
     ]

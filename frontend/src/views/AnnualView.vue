@@ -274,8 +274,8 @@ const monthlyRows = computed(() => {
                 <td class="num num-pad">
                   <span class="growth" :class="growthClass(r.yoy?.gmv)">{{ fmtGrowth(r.yoy?.gmv) }}</span>
                 </td>
-                <td class="muted">{{ r.yoy_label || '—' }}</td>
-                <td class="muted">{{ r.note || '—' }}</td>
+                <td class="muted annual-text-col">{{ r.yoy_label || '—' }}</td>
+                <td class="muted annual-text-col">{{ r.note || '—' }}</td>
               </tr>
             </tbody>
           </table>
@@ -324,3 +324,10 @@ const monthlyRows = computed(() => {
     </template>
   </div>
 </template>
+
+<style scoped>
+.annual-text-col { max-width: 220px; white-space: normal; line-height: 1.45; }
+@media (max-width: 768px) {
+  .annual-text-col { white-space: normal !important; min-width: 140px; max-width: 220px; }
+}
+</style>

@@ -180,7 +180,13 @@ const channelOption = computed(() => {
       <div class="chart-grid-2">
         <div class="card chart-card">
           <div class="card-title"><Icon name="wallet" />分渠道支付转化率</div>
-          <EChart v-if="(data.channels || []).length" :option="channelOption" height="160px" mobile-height="180px" name="支付转化-渠道对比" />
+          <EChart
+            v-if="(data.channels || []).length"
+            :option="channelOption"
+            :height="`${Math.max(180, (data.channels || []).length * 44 + 68)}px`"
+            :mobile-height="`${Math.max(190, (data.channels || []).length * 40 + 68)}px`"
+            name="支付转化-渠道对比"
+          />
           <div v-else class="chart-empty">暂无数据</div>
         </div>
         <div class="card chart-card">
@@ -210,8 +216,10 @@ const channelOption = computed(() => {
       <div class="card">
         <div class="card-title" style="flex-wrap:wrap">
           <Icon name="receipt" />未支付订单名单
-          <button class="btn-more" @click="openUnpaidDrawer">查看更多 <Icon name="chevron" :size="13" /></button>
-          <button class="btn-outline" @click="exportUnpaid">导出名单 Excel</button>
+          <div class="pay-head-actions">
+            <button class="btn-more" @click="openUnpaidDrawer">查看更多 <Icon name="chevron" :size="13" /></button>
+            <button class="btn-outline" @click="exportUnpaid">导出名单 Excel</button>
+          </div>
         </div>
         <div class="kpi-caption" style="margin-bottom:10px">
           按时间倒序展示最近 20 条（导出前 2000 条），手机号已脱敏。
@@ -224,12 +232,12 @@ const channelOption = computed(() => {
             <tbody>
               <tr v-for="r in unpaid.rows" :key="r.order_no">
                 <td class="mono">{{ r.created_at }}</td>
-                <td class="mono">{{ r.order_no }}</td>
+                <td class="mono col-ellipsis" :title="r.order_no">{{ r.order_no }}</td>
                 <td class="num num-pad">¥{{ r.amount }}</td>
                 <td>{{ r.channel }}</td>
-                <td>{{ r.school_name }}</td>
+                <td class="col-ellipsis" :title="r.school_name">{{ r.school_name }}</td>
                 <td>{{ r.grade_name }}</td>
-                <td>{{ r.pack_title }}</td>
+                <td class="col-ellipsis" :title="r.pack_title">{{ r.pack_title }}</td>
                 <td class="mono">{{ r.mobile }}</td>
               </tr>
             </tbody>
@@ -263,3 +271,14 @@ const channelOption = computed(() => {
     </DataDrawer>
   </div>
 </template>
+
+<style scoped>
+.col-ellipsis { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pay-head-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+@media (max-width: 768px) {
+  .col-ellipsis { max-width: 140px; }
+  .pay-head-actions { margin-left: 0; width: 100%; }
+  .pay-head-actions .btn-more { margin-left: 0; }
+  .pay-head-actions .btn-outline { flex: 1 1 auto; justify-content: center; }
+}
+</style>

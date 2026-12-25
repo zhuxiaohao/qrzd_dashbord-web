@@ -76,7 +76,7 @@ function applyNarrowTweaks(opt) {
   if (opt.grid && !Array.isArray(opt.grid)) {
     const g = { ...opt.grid }
     if (typeof g.right === 'number') {
-      const rightCap = hasRightLabel ? 56 : 20
+      const rightCap = hasRightLabel ? Math.min(g.right, 108) : 20
       if (g.right > rightCap) g.right = rightCap
     }
     if (typeof g.top === 'number') {
@@ -85,6 +85,16 @@ function applyNarrowTweaks(opt) {
       g.top = Math.max(g.top, narrowMinTop)
     }
     opt.grid = g
+  }
+  if (opt.xAxis && !Array.isArray(opt.xAxis) && opt.xAxis.type === 'category') {
+    opt.xAxis.axisLabel = { hideOverlap: true, ...(opt.xAxis.axisLabel || {}) }
+  }
+  if (Array.isArray(opt.series)) {
+    opt.series = opt.series.map(s => {
+      if (!s || s.type !== 'pie') return s
+      const radius = Array.isArray(s.radius) ? ['40%', '58%'] : '58%'
+      return { ...s, radius, center: ['50%', '45%'] }
+    })
   }
 }
 
@@ -98,9 +108,13 @@ function render() {
   const isNarrow = w > 0 && w < 520
   lastNarrow = w > 0 ? isNarrow : lastNarrow
 
+  const rawTooltip = props.option?.tooltip
   const opt = {
     textStyle: { fontFamily: SANS_FONT },
-    ...props.option
+    ...props.option,
+    ...(rawTooltip && !Array.isArray(rawTooltip)
+      ? { tooltip: { confine: true, ...rawTooltip } }
+      : {})
   }
 
   if (props.exportable && !opt.toolbox) {

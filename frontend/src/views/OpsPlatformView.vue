@@ -182,7 +182,7 @@ onMounted(loadAll)
             </thead>
             <tbody>
               <tr v-for="r in reports" :key="r.file">
-                <td class="mono">{{ r.file }}</td>
+                <td class="mono ellipsis" :title="r.file">{{ r.file }}</td>
                 <td>{{ r.kind === 'monthly' ? '月报' : '周报' }}</td>
                 <td class="num">{{ fmtBytes(r.size) }}</td>
                 <td class="muted mono">{{ r.mtime }}</td>
@@ -263,7 +263,7 @@ onMounted(loadAll)
                 <td>{{ l.username || '—' }}</td>
                 <td>{{ l.role || '—' }}</td>
                 <td class="mono">{{ l.method }}</td>
-                <td class="mono">{{ l.path }}</td>
+                <td class="mono ellipsis" :title="l.path">{{ l.path }}</td>
                 <td class="muted mono ellipsis" :title="l.query">{{ l.query || '—' }}</td>
                 <td class="num">{{ l.status_code }}</td>
                 <td class="muted mono">{{ l.ip || '—' }}</td>
@@ -301,10 +301,6 @@ onMounted(loadAll)
 .muted { color: var(--text-muted); font-size: 12px; }
 .nowrap { white-space: nowrap; }
 .ellipsis { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (max-width: 768px) {
-  .ellipsis { max-width: 160px; }
-  .sched-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-}
 .dq-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 12px; }
 .pill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: var(--radius-badge); font-size: 11px; font-weight: 500; }
 .pill.ok { background: var(--status-ok-bg); color: var(--status-ok); border: 1px solid var(--status-ok-border); }
@@ -317,4 +313,12 @@ onMounted(loadAll)
 .stat-label { color: var(--text-muted); font-size: 11px; }
 .ok-text { color: var(--status-ok); }
 .bad-text { color: var(--status-err); }
+@media (max-width: 768px) {
+  .ellipsis { max-width: 160px; }
+  .sched-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .dq-head .btn-outline { margin-left: auto; }
+}
+@media (max-width: 360px) {
+  .sched-grid { grid-template-columns: 1fr; }
+}
 </style>

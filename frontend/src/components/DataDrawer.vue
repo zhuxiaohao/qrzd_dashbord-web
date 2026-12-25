@@ -285,7 +285,7 @@ function cellText(col, row) {
   background: var(--surface-subtle);
 }
 .drawer-total { font-size: 12px; color: var(--text-muted); }
-.drawer-pager { display: flex; align-items: center; gap: 8px; }
+.drawer-pager { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .drawer-page-info { font-size: 12px; color: var(--text-sub); min-width: 56px; text-align: center; }
 
 @media (max-width: 768px) {

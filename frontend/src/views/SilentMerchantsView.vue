@@ -60,9 +60,14 @@ const totalPages = computed(() => data.value ? Math.ceil(data.value.total / page
 const pages = computed(() => {
   const t = totalPages.value
   const cur = page.value
-  const out = []
+  const nums = []
   for (let i = 1; i <= t; i++) {
-    if (i === 1 || i === t || Math.abs(i - cur) <= 2) out.push(i)
+    if (i === 1 || i === t || Math.abs(i - cur) <= 2) nums.push(i)
+  }
+  const out = []
+  for (let idx = 0; idx < nums.length; idx++) {
+    if (idx > 0 && nums[idx] - nums[idx - 1] > 1) out.push('…')
+    out.push(nums[idx])
   }
   return out
 })
@@ -144,7 +149,10 @@ onMounted(load)
             </thead>
             <tbody>
               <tr v-for="r in data.rows" :key="r.merchant_no">
-                <td><b>{{ r.name }}</b><br /><span class="mono sub">{{ r.merchant_no }}</span></td>
+                <td class="merchant-col" :title="`${r.name} (${r.merchant_no})`">
+                  <b class="merchant-name">{{ r.name }}</b>
+                  <span class="mono sub merchant-no">{{ r.merchant_no }}</span>
+                </td>
                 <td>{{ r.channel_label }}</td>
                 <td class="mono">{{ fmtDate(r.last_order_date) }}</td>
                 <td class="num mono">{{ r.silent_days }}</td>
@@ -164,7 +172,11 @@ onMounted(load)
           </span>
           <div class="pager-btns">
             <button class="btn-mini" :disabled="page <= 1" @click="onPage(page - 1)">上一页</button>
-            <button v-for="p in pages" :key="p" class="btn-mini" :class="{ active: p === page }" @click="onPage(p)">{{ p }}</button>
+            <template v-for="(p, idx) in pages" :key="typeof p === 'number' ? p : `dots-${idx}`">
+              <span v-if="p === '…'" class="pager-dots">…</span>
+              <button v-else class="btn-mini pager-num" :class="{ active: p === page }" @click="onPage(p)">{{ p }}</button>
+            </template>
+            <span class="pager-compact mono">{{ page }} / {{ totalPages }}</span>
             <button class="btn-mini" :disabled="page >= totalPages" @click="onPage(page + 1)">下一页</button>
           </div>
         </div>
@@ -183,14 +195,23 @@ onMounted(load)
 .lv-high { background: #FEF3C7; color: #B45309; }
 .lv-danger { background: var(--status-err-bg); color: var(--status-err); }
 .sub { font-size: 11px; color: var(--text-muted); }
+.merchant-col { max-width: 220px; }
+.merchant-name, .merchant-no { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pager { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 14px; font-size: 12px; color: var(--text-sub); }
-.pager-btns { display: flex; gap: 4px; flex-wrap: wrap; }
+.pager-btns { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.pager-dots { padding: 0 4px; color: var(--text-muted); }
+.pager-compact { display: none; padding: 0 8px; font-size: 12px; color: var(--text-sub); }
 .btn-mini.active { background: var(--primary); color: #fff; border-color: var(--primary); }
 .export-btn { margin-left: auto; }
 @media (max-width: 768px) {
+  .merchant-col { max-width: 148px; }
   .export-btn { margin-left: 0; width: 100%; justify-content: center; }
   .filters .ipt { flex: 1 1 45%; min-width: 0; }
   .pager { justify-content: center; }
+}
+@media (max-width: 480px) {
+  .pager-num, .pager-dots { display: none; }
+  .pager-compact { display: inline-block; }
 }
 @media (max-width: 420px) {
   .filters input.ipt { flex: 1 1 100%; }

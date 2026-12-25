@@ -500,8 +500,49 @@ watch(() => state.running, (running, prev) => {
 @media (max-width: 768px) {
   .pkg-latest { flex-wrap: wrap; gap: 6px 8px; }
   .pkg-main { flex: 1 1 160px; }
+  .pkg-meta { white-space: normal; }
   .pkg-link { min-width: 44px; min-height: 34px; display: inline-flex; align-items: center; justify-content: center; }
   .pkg-toggle { min-height: 34px; }
+  .pkg-history-item {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+    gap: 2px 10px;
+    align-items: center;
+  }
+  .pkg-hname {
+    grid-column: 1;
+    grid-row: 1;
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    word-break: break-all;
+  }
+  .pkg-hmeta {
+    grid-column: 1;
+    grid-row: 2;
+    white-space: normal;
+  }
+  .pkg-history-item .pkg-link {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: center;
+  }
+  .report-files-card .file-main .fname {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    word-break: break-all;
+  }
+  .file-dl-link {
+    min-width: 44px;
+    min-height: 34px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
   .final-file-item {
     flex-wrap: wrap;
     align-items: flex-start;

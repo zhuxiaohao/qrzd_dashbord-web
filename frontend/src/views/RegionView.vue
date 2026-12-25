@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import * as echarts from 'echarts'
 import * as api from '../api'
 import Icon from '../components/Icon.vue'
@@ -108,9 +108,17 @@ async function selectProvince(p) {
   }
 }
 
+const isDesktopViewport = ref(typeof window !== 'undefined' ? window.innerWidth > 768 : true)
+function onViewportResize() {
+  isDesktopViewport.value = window.innerWidth > 768
+}
 onMounted(async () => {
+  window.addEventListener('resize', onViewportResize)
   await ensureMap()
   await load()
+})
+onUnmounted(() => {
+  window.removeEventListener('resize', onViewportResize)
 })
 
 const mapOption = computed(() => {
@@ -125,6 +133,7 @@ const mapOption = computed(() => {
   return {
     tooltip: {
       trigger: 'item',
+      ...BASE_TOOLTIP,
       formatter: params => {
         const d = params.data
         if (!d) return escapeHtml(params.name)
@@ -134,10 +143,11 @@ const mapOption = computed(() => {
     visualMap: {
       min: 0,
       max,
-      left: 12,
-      bottom: 10,
+      orient: isDesktopViewport.value ? 'vertical' : 'horizontal',
+      left: isDesktopViewport.value ? 12 : 'center',
+      bottom: 6,
       itemWidth: 10,
-      itemHeight: 80,
+      itemHeight: isDesktopViewport.value ? 80 : 72,
       text: ['高', '低'],
       textStyle: { color: '#64748B', fontSize: 10 },
       inRange: { color: ['#DBEAFE', '#93C5FD', '#3B82F6', '#1D4ED8'] }
@@ -145,7 +155,7 @@ const mapOption = computed(() => {
     series: [{
       type: 'map',
       map: 'china',
-      roam: typeof window !== 'undefined' ? window.innerWidth > 768 : true,
+      roam: isDesktopViewport.value,
       zoom: 1.15,
       top: 10,
       bottom: 10,
@@ -219,10 +229,10 @@ function onProvinceBarClick(params) {
         </div>
 
         <div class="card chart-card">
-          <div class="card-title">
+          <div class="card-title" style="flex-wrap:wrap">
             <Icon name="chart" />
             {{ selectedProvince ? `${selectedProvince.province_name} · 城市 GMV 排行` : '城市 GMV 排行 TOP15（全部省份）' }}
-            <span v-if="selectedProvince" class="chip" style="margin-left:8px;cursor:pointer" @click="selectedProvince = null; cityRows = []">返回全国</span>
+            <span v-if="selectedProvince" class="chip" style="cursor:pointer" @click="selectedProvince = null; cityRows = []">返回全国</span>
             <button class="btn-more" @click="openRegionDrawer('city')">查看更多 <Icon name="chevron" :size="13" /></button>
           </div>
           <div v-if="cityLoading" class="chart-empty chart-empty-tall">加载中...</div>

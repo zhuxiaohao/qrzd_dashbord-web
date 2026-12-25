@@ -227,12 +227,14 @@ const detailGradeOption = computed(() => {
           <div class="table-scroll table-scroll-y table-sticky-first" style="--table-max-h:340px">
             <table class="data-table">
               <thead>
-                <tr><th class="num">#</th><th>学校</th><th>省 / 市</th><th class="num">订单</th><th class="num">GMV</th><th class="num">占比</th><th class="num">退款率</th></tr>
+                <tr><th>学校</th><th>省 / 市</th><th class="num">订单</th><th class="num">GMV</th><th class="num">占比</th><th class="num">退款率</th></tr>
               </thead>
               <tbody>
                 <tr v-for="s in data.schools" :key="s.school_id" class="row-click" :class="{ 'row-active': activeSchoolId === s.school_id }" @click="openDetail(s)">
-                  <td class="num">{{ s.rank }}</td>
-                  <td>{{ s.school_name }}</td>
+                  <td class="school-cell">
+                    <span class="rank-badge mono">{{ s.rank }}</span>
+                    <span class="school-name" :title="s.school_name">{{ s.school_name }}</span>
+                  </td>
                   <td>{{ s.province_name }} {{ s.city_name }}</td>
                   <td class="num">{{ fmtNum(s.orders) }}</td>
                   <td class="num">¥{{ fmtMoney(s.gmv) }}</td>
@@ -248,11 +250,13 @@ const detailGradeOption = computed(() => {
       <div v-if="detailLoading" class="card" style="color:var(--text-muted)">单校档案加载中...</div>
 
       <div v-else-if="detail" class="card page-stack">
-        <div class="card-title" style="margin-bottom:0;flex-wrap:wrap">
-          <Icon name="building" />
-          <span>{{ detail.school.school_name }}</span>
-          <span class="meta">{{ detail.school.province_name }} {{ detail.school.city_name }} {{ detail.school.region_name }}</span>
-          <button class="btn-mini" style="margin-left:auto" @click="closeDetail">关闭</button>
+        <div class="card-title detail-head" style="margin-bottom:0">
+          <Icon name="building" style="flex-shrink:0" />
+          <div class="detail-head-text">
+            <span>{{ detail.school.school_name }}</span>
+            <span class="meta">{{ detail.school.province_name }} {{ detail.school.city_name }} {{ detail.school.region_name }}</span>
+          </div>
+          <button class="btn-mini detail-close-btn" @click="closeDetail">关闭</button>
         </div>
 
         <div class="kpi-grid six">
@@ -300,3 +304,16 @@ const detailGradeOption = computed(() => {
     />
   </div>
 </template>
+
+<style scoped>
+.school-cell { display: flex; align-items: center; gap: 6px; max-width: 180px; }
+.rank-badge { font-size: 11px; color: var(--text-muted); min-width: 18px; flex-shrink: 0; }
+.school-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.detail-head { align-items: flex-start; flex-wrap: nowrap; }
+.detail-head-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; flex: 1; min-width: 0; word-break: break-word; }
+.detail-head-text .meta { min-width: 0; word-break: break-word; margin-left: 0; }
+.detail-close-btn { margin-left: auto; flex-shrink: 0; }
+@media (max-width: 768px) {
+  .school-cell { max-width: 140px; }
+}
+</style>

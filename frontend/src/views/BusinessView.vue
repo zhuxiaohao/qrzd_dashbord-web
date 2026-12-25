@@ -97,7 +97,7 @@ const weekdayOption = computed(() => {
 const hourlyOption = computed(() => {
   const h = data.value?.hourly || []
   return columnOption(h.map(x => x.hour + '时'), h.map(x => x.orders),
-    { barMaxWidth: 16, top: 16, showLabel: false, xInterval: 2 })
+    { barMaxWidth: 16, top: 16, showLabel: false, xInterval: 3 })
 })
 </script>
 

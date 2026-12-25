@@ -1081,7 +1081,7 @@ onUnmounted(() => {
     gap: 16px;
   }
   .hero-block h1 { font-size: 21px; }
-  .login-card { padding: 22px 18px; }
+  .glass-card { padding: 22px 18px; }
   .card-foot {
     flex-wrap: wrap;
     justify-content: center;
@@ -1090,9 +1090,12 @@ onUnmounted(() => {
 }
 
 @media (max-height: 500px) and (orientation: landscape) {
-  .stage-container { padding: 12px 16px; gap: 10px; max-width: 440px; }
-  .hero-block p, .card-note { display: none; }
-  .login-card { padding: 16px; }
-  .card-foot { margin-top: 12px; padding-top: 10px; }
+  .stage-container { padding: 10px 16px; gap: 8px; max-width: 440px; }
+  .hero-block p, .card-note, .mode-bar { display: none; }
+  .glass-card { padding: 14px 18px; }
+  .card-head { margin-bottom: 12px; }
+  .glass-form { gap: 10px; }
+  .g-input-wrap, .g-submit { height: 38px; }
+  .card-foot { margin-top: 10px; padding-top: 8px; }
 }
 </style>

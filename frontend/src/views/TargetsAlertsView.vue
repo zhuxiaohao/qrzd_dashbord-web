@@ -113,7 +113,7 @@ const forecastOption = computed(() => {
     },
     legend: { data: ['订单数(实际)', 'GMV(实际)', '订单数(预测)', 'GMV(预测)'], top: 0, left: 0, right: 36, type: 'scroll', textStyle: { color: CHART_COLORS.slate, fontSize: 11 } },
     grid: { left: 8, right: 24, bottom: 8, top: 74, containLabel: true },
-    xAxis: { type: 'category', data: months, axisLabel: { color: CHART_COLORS.slate, fontSize: 10, fontFamily: MONO_FONT }, axisLine: { lineStyle: { color: CHART_COLORS.axisLine } } },
+    xAxis: { type: 'category', data: months, axisLabel: { color: CHART_COLORS.slate, fontSize: 10, fontFamily: MONO_FONT, hideOverlap: true, rotate: months.length > 10 ? 30 : 0 }, axisLine: { lineStyle: { color: CHART_COLORS.axisLine } } },
     yAxis: [
       { type: 'value', name: '订单', nameGap: 10, nameTextStyle: { color: CHART_COLORS.slate, fontSize: 10 }, axisLabel: { color: CHART_COLORS.slate, fontSize: 10, fontFamily: MONO_FONT, formatter: v => v >= 10000 ? (v / 10000) + '万' : v }, splitLine: { lineStyle: { color: CHART_COLORS.gridLine } } },
       { type: 'value', name: 'GMV', nameGap: 10, nameTextStyle: { color: CHART_COLORS.slate, fontSize: 10 }, axisLabel: { color: CHART_COLORS.slate, fontSize: 10, fontFamily: MONO_FONT, formatter: v => v >= 10000 ? (v / 10000) + '万' : v }, splitLine: { show: false } }
@@ -162,7 +162,7 @@ onMounted(loadAll)
                 class="target-fill"
                 :style="{ width: Math.min(100, it.completion || 0) + '%', background: (it.completion || 0) >= target.time_progress ? 'var(--primary)' : 'var(--status-warn)' }"
               ></div>
-              <div class="target-mark" :style="{ left: target.time_progress + '%' }" :title="`时间进度 ${target.time_progress}%`"></div>
+              <div class="target-mark" :style="{ left: `clamp(0px, calc(${Math.min(100, Math.max(0, target.time_progress || 0))}% - 1px), calc(100% - 2px))` }" :title="`时间进度 ${target.time_progress}%`"></div>
             </div>
           </div>
         </div>

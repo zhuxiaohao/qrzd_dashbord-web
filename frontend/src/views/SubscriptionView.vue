@@ -149,8 +149,8 @@ const monthlyOption = computed(() => {
       }
     },
     legend: topLegend(['已续订', '未续订', '续订率']),
-    grid: cartesianGrid(48, 20),
-    xAxis: categoryAxis(ms.map(m => m.month)),
+    grid: cartesianGrid(52, 20),
+    xAxis: categoryAxis(ms.map(m => m.month), { interval: 0, rotate: ms.length > 8 ? 30 : 0 }),
     yAxis: [
       valueAxis({ formatter: v => v >= 10000 ? (v / 10000) + '万' : v }),
       valueAxis({ percent: true, splitLine: false, max: 100 })
@@ -160,6 +160,7 @@ const monthlyOption = computed(() => {
       { name: '未续订', type: 'bar', stack: 'u', data: ms.map(m => Math.max(0, m.expired_users - m.renewed_users)), barMaxWidth: 24, itemStyle: { color: CHART_COLORS.slateLight, borderRadius: [2, 2, 0, 0] } },
       lineSeries('续订率', ms.map(m => m.renewal_rate), {
         color: CHART_COLORS.slateDark, yAxisIndex: 1, showSymbol: true, symbol: 'circle', symbolSize: 5,
+        labelLayout: { hideOverlap: true },
         label: { show: true, position: 'top', distance: 6, formatter: '{c}%', fontSize: 10, fontFamily: MONO_FONT, color: CHART_COLORS.slateDark }
       })
     ]
@@ -181,7 +182,7 @@ const timingOption = computed(() => {
         return `${escapeHtml(t.label)}<br/>续订 ${fmtNum(t.users)} 户 · 占比 ${t.share}%`
       }
     },
-    grid: { left: 8, right: 120, bottom: 16, top: 24, containLabel: true },
+    grid: { left: 8, right: 108, bottom: 16, top: 28, containLabel: true },
     xAxis: valueAxis({ formatter: v => v >= 10000 ? (v / 10000) + '万' : v, type: 'value' }),
     yAxis: {
       type: 'category', data: ts.map(t => t.label),
@@ -215,7 +216,7 @@ const gradeOption = computed(() => {
     xAxis: valueAxis({ percent: true }),
     yAxis: {
       type: 'category', data: gs.map(g => g.grade_name),
-      axisLabel: { color: CHART_COLORS.slateDark, fontSize: 11 },
+      axisLabel: { color: CHART_COLORS.slateDark, fontSize: 11, hideOverlap: true },
       axisLine: { lineStyle: { color: CHART_COLORS.axisLine } }
     },
     series: [{
@@ -268,7 +269,13 @@ const gradeOption = computed(() => {
       <div class="chart-grid-2">
         <div class="card chart-card">
           <div class="card-title"><Icon name="chart" />各年级续订率</div>
-          <EChart v-if="(data.by_grade || []).length" :option="gradeOption" height="460px" mobile-height="340px" name="订阅续订-年级续订率" />
+          <EChart
+            v-if="(data.by_grade || []).length"
+            :option="gradeOption"
+            :height="`${Math.max(420, (data.by_grade || []).length * 32 + 60)}px`"
+            :mobile-height="`${Math.max(360, (data.by_grade || []).length * 28 + 60)}px`"
+            name="订阅续订-年级续订率"
+          />
           <div v-else class="chart-empty">暂无数据</div>
         </div>
         <div class="card chart-card">
@@ -304,8 +311,10 @@ const gradeOption = computed(() => {
               {{ m.month }}（{{ m.term }}{{ m.mature ? '' : ' · 窗口未走完' }}）
             </option>
           </select>
-          <button class="btn-more" :disabled="!selectedMonth" @click="unrenewedDrawer.open = true; unrenewedDrawer.page = 1; loadUnrenewedDrawer()">查看更多 <Icon name="chevron" :size="13" /></button>
-          <button class="btn-outline" @click="exportUnrenewed">导出名单 Excel</button>
+          <div class="sub-head-actions">
+            <button class="btn-more" :disabled="!selectedMonth" @click="unrenewedDrawer.open = true; unrenewedDrawer.page = 1; loadUnrenewedDrawer()">查看更多 <Icon name="chevron" :size="13" /></button>
+            <button class="btn-outline" @click="exportUnrenewed">导出名单 Excel</button>
+          </div>
         </div>
         <div class="kpi-caption" style="margin-bottom:10px">
           展示按到期日排序的前 200 条（导出前 2000 条），手机号已脱敏。
@@ -378,10 +387,28 @@ const gradeOption = computed(() => {
 </template>
 
 <style scoped>
+.sub-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
 @media (max-width: 768px) {
   .sub-month-select {
+    width: 100%;
+    flex: 1 1 100%;
     min-height: 34px;
-    flex: 1 1 160px;
+  }
+  .sub-head-actions {
+    margin-left: 0;
+    width: 100%;
+  }
+  .sub-head-actions .btn-more {
+    margin-left: 0;
+  }
+  .sub-head-actions .btn-outline {
+    flex: 1 1 auto;
+    justify-content: center;
   }
 }
 </style>
