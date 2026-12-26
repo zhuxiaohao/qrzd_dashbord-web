@@ -26,7 +26,7 @@ const emit = defineEmits(['click'])
 
 const animated = useCountUp(
   () => (typeof props.value === 'number' ? props.value : NaN),
-  { decimals: props.decimals }
+  { decimals: () => props.decimals }
 )
 
 const displayValue = computed(() => {
@@ -48,12 +48,15 @@ const deltaInfo = computed(() => {
   if (typeof props.delta === 'number') {
     const n = Number(props.delta)
     if (!Number.isFinite(n)) return null
-    direction = n > 0 ? 1 : (n < 0 ? -1 : 0)
     const abs = Math.abs(n)
-    text = `${n > 0 ? '+' : n < 0 ? '-' : ''}${Number.isInteger(abs) ? abs : abs.toFixed(1)}%`
+    const rounded = Number(abs.toFixed(1))
+    direction = rounded === 0 ? 0 : (n > 0 ? 1 : -1)
+    text = `${direction > 0 ? '+' : direction < 0 ? '-' : ''}${Number.isInteger(rounded) ? rounded : rounded.toFixed(1)}%`
   } else {
     text = String(props.delta)
-    if (/^[+-]/.test(text)) direction = text[0] === '+' ? 1 : -1
+    const parsed = parseFloat(text.replace(/[^0-9.+-]/g, ''))
+    if (Number.isFinite(parsed) && Number(Math.abs(parsed).toFixed(1)) === 0) direction = 0
+    else if (/^[+-]/.test(text)) direction = text[0] === '+' ? 1 : -1
     else if (/下降|减少|降低|跌|流失/.test(text)) direction = -1
     else if (/上升|增加|增长|涨|恢复/.test(text)) direction = 1
   }
@@ -115,7 +118,7 @@ const deltaInfo = computed(() => {
 }
 .kpi-top { white-space: nowrap; }
 .kpi-label-wrap { min-width: 0; white-space: nowrap; }
-.kpi-label { white-space: nowrap; }
+.kpi-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kpi-badge {
   flex-shrink: 0;
   font-size: 10px;
@@ -146,7 +149,7 @@ const deltaInfo = computed(() => {
   font-size: 11px;
   white-space: nowrap;
 }
-.kpi-delta.up { color: #10B981; }
+.kpi-delta.up { color: var(--status-ok); }
 .kpi-delta.down { color: #EF4444; }
 .kpi-delta.flat { color: var(--text-muted); }
 .kpi-delta-label { color: var(--text-muted); font-size: 11px; white-space: nowrap; }

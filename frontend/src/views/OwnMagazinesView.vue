@@ -4,10 +4,11 @@ import * as api from '../api'
 import Icon from '../components/Icon.vue'
 import KpiCard from '../components/KpiCard.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
+import EmptyState from '../components/EmptyState.vue'
 import EChart from '../components/EChart.vue'
 import DataDrawer from '../components/DataDrawer.vue'
 import AnalyticsRange from '../components/AnalyticsRange.vue'
-import { fmtNum, fmtMoney } from '../utils/format'
+import { fmtNum, fmtMoney, escapeHtml, formatTrendLabels } from '../utils/format'
 import {
   CHART_COLORS, BASE_TOOLTIP, SERIES_PALETTE, cartesianGrid,
   categoryAxis, valueAxis, topLegend, lineSeries, donutOption, hbarRankOption
@@ -27,7 +28,7 @@ const ordersRankOption = computed(() => hbarRankOption(
 const gmvDonutOption = computed(() => donutOption(
   (data.value?.items || []).filter(x => x.gmv > 0).map(x => ({ name: x.label, value: x.gmv })),
   {
-    tooltipFormatter: p => `${p.name}: ¥${fmtMoney(p.value)} (${p.percent}%)`,
+    tooltipFormatter: p => `${escapeHtml(p.name)}: ¥${fmtMoney(p.value)} (${p.percent}%)`,
     colors: SERIES_PALETTE,
     radius: ['42%', '60%'],
     center: ['50%', '44%'],
@@ -42,7 +43,7 @@ const trendOption = computed(() => {
     tooltip: { trigger: 'axis', ...BASE_TOOLTIP },
     legend: topLegend(['销量(册)']),
     grid: cartesianGrid(46, 20),
-    xAxis: categoryAxis(t.map(x => x.date.slice(5)), {
+    xAxis: categoryAxis(formatTrendLabels(t.map(x => x.date)), {
       axisLabel: { color: CHART_COLORS.slate, fontSize: 11, hideOverlap: true }
     }),
     yAxis: valueAxis({ formatter: fmtNum }),
@@ -113,7 +114,7 @@ function openNames(group) {
       <SkeletonBlock preset="chart" height="280px" />
       <SkeletonBlock preset="table" :count="6" />
     </template>
-    <template v-else-if="data">
+    <div v-else-if="data" class="analytics-body" :class="{ 'is-refetching': loading }">
       <div class="kpi-grid">
         <KpiCard label="自研杂志总销量" icon="book" :value="data.total.quantity" unit="册"
           :caption="`${fmtNum(data.total.orders)} 条明细 · ${data.total.group_count} 个系列`" :stagger-index="0" />
@@ -173,7 +174,8 @@ function openNames(group) {
         </div>
         <p class="name-note">{{ data.note }}</p>
       </div>
-    </template>
+    </div>
+    <EmptyState v-else tone="error" title="自研杂志数据加载失败" :description="error || '请检查网络后重试'" retry @retry="refresh" />
 
     <DataDrawer
       :open="drawer.open"

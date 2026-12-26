@@ -28,10 +28,10 @@ const clockText = computed(() => {
 })
 const countdownWidth = computed(() => Math.max(0, Math.min(100, countdown.value / 60 * 100)) + '%')
 
-let loadInFlight = false
+const loadInFlight = ref(false)
 async function load(manual = false) {
-  if (loadInFlight) return
-  loadInFlight = true
+  if (loadInFlight.value) return
+  loadInFlight.value = true
   if (manual) syncWarning.value = ''
   try {
     const res = await api.getScreenData()
@@ -47,7 +47,7 @@ async function load(manual = false) {
       syncWarning.value = '数据同步延迟：' + (e.message || '轮询失败，保留上次数据')
     }
   } finally {
-    loadInFlight = false
+    loadInFlight.value = false
   }
 }
 
@@ -212,7 +212,7 @@ const kpis = computed(() => {
   const ov = data.value?.overview
   if (!ov) return []
   return [
-    { label: '今日日活', value: fmtNum(activeUsers.value), unit: '人', tone: 'cyan' },
+    { label: '今日下单用户', value: fmtNum(activeUsers.value), unit: '人', tone: 'cyan' },
     { label: '今日订单', value: fmtNum(todayOrders.value), unit: '单', tone: 'cyan' },
     { label: '今日 GMV', value: '¥' + fmtMoney(todayGmv.value), unit: '', tone: 'blue' },
     { label: '本月 GMV', value: '¥' + fmtMoney(monthGmv.value), unit: '', tone: 'indigo' },
@@ -240,6 +240,12 @@ function onKeydown(e) {
   emit('exit')
 }
 
+function onVisibilityChange() {
+  if (!document.hidden && Date.now() - lastRefreshAt >= REFRESH_MS) {
+    load()
+  }
+}
+
 onMounted(() => {
   load()
   dataTimer = setInterval(() => { if (!document.hidden) load() }, REFRESH_MS)
@@ -249,6 +255,7 @@ onMounted(() => {
     countdown.value = Math.max(0, Math.ceil((REFRESH_MS - (Date.now() - lastRefreshAt)) / 1000))
   }, 250)
   document.addEventListener('fullscreenchange', onFullscreenChange)
+  document.addEventListener('visibilitychange', onVisibilityChange)
   window.addEventListener('keydown', onKeydown)
 })
 
@@ -257,6 +264,7 @@ onUnmounted(() => {
   if (clockTimer) clearInterval(clockTimer)
   if (tickTimer) clearInterval(tickTimer)
   document.removeEventListener('fullscreenchange', onFullscreenChange)
+  document.removeEventListener('visibilitychange', onVisibilityChange)
   window.removeEventListener('keydown', onKeydown)
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
 })
@@ -271,7 +279,6 @@ onUnmounted(() => {
           征订运营数据中心-数据看板 · 监控大屏
         </div>
         <div class="screen-right">
-          <span v-if="syncWarning" class="sync-warning"><Icon name="alert" :size="13" />{{ syncWarning }}</span>
           <span class="live-tag"><span class="live-dot"></span>实时同步</span>
           <span class="screen-clock">{{ clockText }}</span>
           <button class="screen-exit" type="button" title="手动刷新" :disabled="loadInFlight" @click="load(true)">
@@ -286,6 +293,7 @@ onUnmounted(() => {
           <div class="countdown-fill" :style="{ width: countdownWidth }"></div>
         </div>
       </div>
+      <div v-if="syncWarning" class="sync-warning-bar" role="status"><Icon name="alert" :size="13" />{{ syncWarning }}</div>
 
       <template v-if="data">
         <div class="screen-kpi-row">
@@ -407,16 +415,16 @@ onUnmounted(() => {
   background: rgba(34, 211, 238, 0.1);
   border: 1px solid rgba(34, 211, 238, 0.24);
 }
-.sync-warning {
-  display: inline-flex;
+.sync-warning-bar {
+  display: flex;
   align-items: center;
-  gap: 5px;
-  padding: 3px 10px;
-  border-radius: var(--radius-pill);
-  background: rgba(245, 158, 11, 0.16);
-  border: 1px solid rgba(245, 158, 11, 0.4);
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: var(--radius-control);
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.36);
   color: #FCD34D;
-  font-size: 11px;
+  font-size: 12px;
 }
 .screen-exit {
   display: inline-flex;
@@ -479,9 +487,15 @@ onUnmounted(() => {
   color: #FCA5A5;
   font-size: 14px;
 }
-.sk-dark-label { width: 46%; height: 10px; margin-bottom: 10px; background: rgba(148, 163, 184, 0.18); }
-.sk-dark-value { width: 76%; height: 28px; background: rgba(148, 163, 184, 0.14); }
-.sk-dark-chart { flex: 1; min-height: 140px; width: 100%; border-radius: var(--radius-control); background: rgba(148, 163, 184, 0.1); }
+.sk-dark-label,
+.sk-dark-value,
+.sk-dark-chart {
+  background: linear-gradient(90deg, rgba(30, 41, 59, 0.72) 25%, rgba(51, 65, 85, 0.92) 50%, rgba(30, 41, 59, 0.72) 75%);
+  background-size: 200% 100%;
+}
+.sk-dark-label { width: 46%; height: 10px; margin-bottom: 10px; }
+.sk-dark-value { width: 76%; height: 28px; }
+.sk-dark-chart { flex: 1; min-height: 140px; width: 100%; border-radius: var(--radius-control); }
 @media (max-width: 768px) {
   .screen-right { gap: 8px; flex-wrap: wrap; }
   .screen-exit { padding: 5px 10px; min-height: 30px; }

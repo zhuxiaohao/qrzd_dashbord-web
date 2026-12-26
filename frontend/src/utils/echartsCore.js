@@ -7,7 +7,9 @@ import {
   ToolboxComponent,
   VisualMapComponent,
   GeoComponent,
-  TitleComponent
+  TitleComponent,
+  MarkLineComponent,
+  MarkAreaComponent
 } from 'echarts/components'
 import { LabelLayout } from 'echarts/features'
 import { CanvasRenderer } from 'echarts/renderers'
@@ -24,6 +26,8 @@ echarts.use([
   VisualMapComponent,
   GeoComponent,
   TitleComponent,
+  MarkLineComponent,
+  MarkAreaComponent,
   LabelLayout,
   CanvasRenderer
 ])

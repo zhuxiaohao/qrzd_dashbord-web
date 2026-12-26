@@ -9,8 +9,8 @@ import AnalyticsRange from '../components/AnalyticsRange.vue'
 import KpiCard from '../components/KpiCard.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 import EmptyState from '../components/EmptyState.vue'
-import { useStore } from '../store'
-import { fmtNum, fmtMoney, escapeHtml } from '../utils/format'
+import { useStore, showToast } from '../store'
+import { fmtNum, fmtMoney, escapeHtml, formatTrendLabels } from '../utils/format'
 import {
   CHART_COLORS, MONO_FONT, BASE_TOOLTIP, categoryAxis, valueAxis, topLegend,
   cartesianGrid, lineSeries, barSeries
@@ -20,6 +20,7 @@ import { useAnalytics } from '../composables/useAnalytics'
 const { state } = useStore()
 const canFollowup = computed(() => ['admin', 'ops'].includes(state.user?.role))
 const followupMap = ref({})
+let followupReqSeq = 0
 const followupError = ref('')
 const followupModal = ref({ open: false, key: '', name: '', record: null })
 const FOLLOWUP_LABELS = { pending: '待跟进', following: '跟进中', recovered: '已恢复', churned: '确认流失' }
@@ -33,14 +34,17 @@ const FOLLOWUP_FILTERS = [
 const followupFilter = ref('all')
 
 async function loadUnpaidFollowups(rows) {
+  const mySeq = ++followupReqSeq
   followupError.value = ''
   if (!canFollowup.value || !rows || !rows.length) { followupMap.value = {}; return }
   const keys = rows.map(r => r.order_no).filter(Boolean).slice(0, 200)
   if (!keys.length) return
   try {
     const res = await api.getFollowups('unpaid_order', keys)
+    if (mySeq !== followupReqSeq) return
     followupMap.value = res.data || {}
   } catch (e) {
+    if (mySeq !== followupReqSeq) return
     followupError.value = '跟进状态加载失败：' + (e.message || '未知错误')
   }
 }
@@ -59,6 +63,8 @@ function onFollowupSaved(rec) {
 const unpaid = ref(null)
 const unpaidLoading = ref(false)
 const unpaidError = ref('')
+const exportingUnpaid = ref(false)
+let unpaidReqSeq = 0
 
 const drawer = ref({ open: false, loading: false, error: '', rows: [], total: 0, page: 1, pageSize: 20, q: '' })
 let drawerReqSeq = 0
@@ -96,20 +102,39 @@ function openUnpaidDrawer() {
   loadUnpaidDrawer()
 }
 
-const { range, data, loading, error, refresh, onRangeChange, exportExcel } = useAnalytics('pay',
-  async (days, start, end) => {
-    const [res, un] = await Promise.all([
-      api.getPayAnalytics(days, start, end),
-      api.getUnpaidOrders(days, start, end, 20)
-    ])
+async function loadUnpaid() {
+  const mySeq = ++unpaidReqSeq
+  unpaidLoading.value = true
+  unpaidError.value = ''
+  try {
+    const un = await api.getUnpaidOrders(range.value.days, range.value.start, range.value.end, 20)
+    if (mySeq !== unpaidReqSeq) return
     unpaid.value = un.data
     loadUnpaidFollowups(un.data?.rows || [])
-    return res
-  })
+  } catch (e) {
+    if (mySeq !== unpaidReqSeq) return
+    unpaid.value = null
+    followupMap.value = {}
+    unpaidError.value = e.message || '未支付名单加载失败'
+  } finally {
+    if (mySeq === unpaidReqSeq) unpaidLoading.value = false
+  }
+}
+
+const { range, data, loading, error, refresh, onRangeChange, exportExcel } = useAnalytics('pay',
+  (days, start, end) => api.getPayAnalytics(days, start, end),
+  { onLoaded: () => loadUnpaid() })
 
 async function exportUnpaid() {
-  try { await api.downloadExport('unpaid', range.value.days, range.value.start, range.value.end) }
-  catch (e) { error.value = e.message || '导出失败' }
+  if (exportingUnpaid.value) return
+  exportingUnpaid.value = true
+  try {
+    await api.downloadExport('unpaid', range.value.days, range.value.start, range.value.end)
+  } catch (e) {
+    showToast(e.message || '导出失败', 'error')
+  } finally {
+    exportingUnpaid.value = false
+  }
 }
 
 function fmtAvgPay(m) {
@@ -148,7 +173,7 @@ const trendOption = computed(() => {
     },
     legend: topLegend(['未支付单量', '支付转化率']),
     grid: cartesianGrid(66, 24),
-    xAxis: categoryAxis(t.map(x => x.date.slice(5))),
+    xAxis: categoryAxis(formatTrendLabels(t.map(x => x.date))),
     yAxis: [
       valueAxis({ name: '笔', nameGap: 10, nameTextStyle: { color: CHART_COLORS.slate, fontSize: 10 } }),
       valueAxis({
@@ -227,7 +252,7 @@ const filteredUnpaid = computed(() => {
   <div class="analytics-page">
     <div v-if="error" class="error-banner">{{ error }}</div>
 
-    <AnalyticsRange :initial-days="90" initial-key="90d" @change="onRangeChange" @refresh="refresh">
+    <AnalyticsRange :initial-days="90" initial-key="90d" :loading="loading" @change="onRangeChange" @refresh="refresh">
       <template #actions>
         <button class="btn-outline" @click="exportExcel">导出支付转化 Excel</button>
       </template>
@@ -235,6 +260,7 @@ const filteredUnpaid = computed(() => {
 
     <SkeletonBlock v-if="!data && loading" preset="kpi" :count="6" />
     <template v-else-if="data">
+      <div class="analytics-body" :class="{ 'is-refetching': loading }">
       <div class="kpi-grid six">
         <KpiCard
           v-for="(k, i) in kpis"
@@ -314,7 +340,7 @@ const filteredUnpaid = computed(() => {
           <div class="card-title"><Icon name="receipt" />未支付订单名单</div>
           <div class="pay-head-actions">
             <button class="btn-more" @click="openUnpaidDrawer">查看更多 <Icon name="chevron" :size="13" /></button>
-            <button class="btn-outline" @click="exportUnpaid">导出名单 Excel</button>
+            <button class="btn-outline" :disabled="exportingUnpaid" @click="exportUnpaid">{{ exportingUnpaid ? '导出中...' : '导出名单 Excel' }}</button>
           </div>
         </div>
         <div class="kpi-caption sub-note">按时间倒序展示最近 20 条（导出前 2000 条），手机号已脱敏。</div>
@@ -337,7 +363,7 @@ const filteredUnpaid = computed(() => {
           title="未支付名单加载失败"
           :description="unpaidError"
           retry
-          @retry="refresh"
+          @retry="loadUnpaid"
         />
         <EmptyState
           v-else-if="!filteredUnpaid.length"
@@ -368,8 +394,9 @@ const filteredUnpaid = computed(() => {
           </table>
         </div>
       </div>
+      </div>
     </template>
-    <SkeletonBlock v-else preset="charts8_4" height="300px" />
+    <EmptyState v-else tone="error" title="支付转化数据加载失败" :description="error || '请检查网络后重试'" retry @retry="refresh" />
 
     <DataDrawer
       :open="drawer.open"
@@ -390,7 +417,7 @@ const filteredUnpaid = computed(() => {
       @search="kw => { drawer.q = kw; drawer.page = 1; loadUnpaidDrawer() }"
     >
       <template #tools>
-        <button class="btn-mini" @click="exportUnpaid">导出 Excel</button>
+        <button class="btn-mini" :disabled="exportingUnpaid" @click="exportUnpaid">{{ exportingUnpaid ? '导出中...' : '导出 Excel' }}</button>
       </template>
     </DataDrawer>
 

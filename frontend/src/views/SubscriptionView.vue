@@ -36,14 +36,17 @@ function unrenewedKey(r) {
   return `${selectedMonth.value}:${r.school_name || ''}:${r.mobile || ''}`.slice(0, 128)
 }
 async function loadUnrenewedFollowups(rows) {
+  const mySeq = ++followupReqSeq
   followupError.value = ''
   if (!canFollowup.value || !rows || !rows.length) { followupMap.value = {}; return }
   const keys = rows.map(unrenewedKey).filter(Boolean).slice(0, 200)
   if (!keys.length) return
   try {
     const res = await api.getFollowups('unrenewed_user', keys)
+    if (mySeq !== followupReqSeq) return
     followupMap.value = res.data || {}
   } catch (e) {
+    if (mySeq !== followupReqSeq) return
     followupError.value = '跟进状态加载失败：' + (e.message || '未知错误')
   }
 }
@@ -65,6 +68,8 @@ const selectedMonth = ref('')
 const unrenewed = ref(null)
 const unrenewedLoading = ref(false)
 const unrenewedError = ref('')
+let unrenewedReqSeq = 0
+let followupReqSeq = 0
 
 const schoolDrawer = ref({ open: false, loading: false, error: '', rows: [], total: 0, page: 1, pageSize: 20, q: '' })
 let schoolDrawerReqSeq = 0
@@ -147,17 +152,21 @@ const { range, data, loading, error, refresh, onRangeChange, exportExcel } = use
 
 async function loadUnrenewed() {
   if (!selectedMonth.value) return
+  const mySeq = ++unrenewedReqSeq
   unrenewedLoading.value = true
   unrenewedError.value = ''
   try {
     const res = await api.getUnrenewedAccounts(selectedMonth.value, 200)
+    if (mySeq !== unrenewedReqSeq) return
     unrenewed.value = res.data
     loadUnrenewedFollowups(res.data?.rows || [])
   } catch (e) {
+    if (mySeq !== unrenewedReqSeq) return
     unrenewed.value = null
+    followupMap.value = {}
     unrenewedError.value = e.message || '未续订名单加载失败'
   } finally {
-    unrenewedLoading.value = false
+    if (mySeq === unrenewedReqSeq) unrenewedLoading.value = false
   }
 }
 
@@ -248,7 +257,7 @@ const timingOption = computed(() => {
       }
     },
     grid: { left: 8, right: 108, bottom: 16, top: 28, containLabel: true },
-    xAxis: valueAxis({ formatter: v => v >= 10000 ? (v / 10000) + '万' : v, type: 'value' }),
+    xAxis: valueAxis({ formatter: v => v >= 10000 ? (v / 10000) + '万' : v }),
     yAxis: {
       type: 'category', data: ts.map(t => t.label),
       axisLabel: { color: CHART_COLORS.slateDark, fontSize: 11 },
@@ -259,7 +268,7 @@ const timingOption = computed(() => {
       showBackground: true,
       backgroundStyle: { color: CHART_COLORS.gridLine, borderRadius: [0, 6, 6, 0] },
       itemStyle: { color: CHART_COLORS.primary, borderRadius: [0, 6, 6, 0] },
-      label: { show: true, position: 'right', fontSize: 10, fontFamily: MONO_FONT, color: CHART_COLORS.slate, formatter: (p) => `${fmtNum(p.value)}（${ts[p.dataIndex].share}%）` }
+      label: { show: true, position: 'right', fontSize: 10, fontFamily: MONO_FONT, color: CHART_COLORS.slate, formatter: (p) => `${fmtNum(p.value)}（${ts[p.dataIndex]?.share ?? 0}%）` }
     }]
   }
 })
@@ -306,7 +315,7 @@ const filteredUnrenewed = computed(() => {
   <div class="analytics-page">
     <div v-if="error" class="error-banner">{{ error }}</div>
 
-    <AnalyticsRange :initial-days="365" initial-key="365d" @change="onRangeChange" @refresh="refresh">
+    <AnalyticsRange :initial-days="365" initial-key="365d" :loading="loading" @change="onRangeChange" @refresh="refresh">
       <template #actions>
         <button class="btn-outline" @click="exportExcel">导出续订分析 Excel</button>
       </template>
@@ -314,6 +323,7 @@ const filteredUnrenewed = computed(() => {
 
     <SkeletonBlock v-if="!data && loading" preset="kpi" :count="6" />
     <template v-else-if="data">
+      <div class="analytics-body" :class="{ 'is-refetching': loading }">
       <div class="kpi-grid six">
         <KpiCard
           v-for="(k, i) in kpis"
@@ -399,7 +409,7 @@ const filteredUnrenewed = computed(() => {
               </option>
             </select>
             <button class="btn-more" :disabled="!selectedMonth" @click="unrenewedDrawer.open = true; unrenewedDrawer.page = 1; loadUnrenewedDrawer()">查看更多 <Icon name="chevron" :size="13" /></button>
-            <button class="btn-outline" @click="exportUnrenewed">导出名单 Excel</button>
+            <button class="btn-outline" :disabled="!selectedMonth" @click="exportUnrenewed">导出名单 Excel</button>
           </div>
         </div>
         <div class="kpi-caption sub-note">展示按期满日排序的前 200 条（导出前 2000 条），手机号已脱敏。</div>
@@ -457,8 +467,9 @@ const filteredUnrenewed = computed(() => {
           </table>
         </div>
       </div>
+      </div>
     </template>
-    <SkeletonBlock v-else preset="charts8_4" height="300px" />
+    <EmptyState v-else tone="error" title="期满续订数据加载失败" :description="error || '请检查网络后重试'" retry @retry="refresh" />
 
     <DataDrawer
       :open="schoolDrawer.open"

@@ -4,10 +4,11 @@ import * as api from '../api'
 import Icon from '../components/Icon.vue'
 import KpiCard from '../components/KpiCard.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
+import EmptyState from '../components/EmptyState.vue'
 import EChart from '../components/EChart.vue'
 import DataDrawer from '../components/DataDrawer.vue'
 import AnalyticsRange from '../components/AnalyticsRange.vue'
-import { fmtNum, fmtMoney } from '../utils/format'
+import { fmtNum, fmtMoney, fmtCompactNum } from '../utils/format'
 import { CHART_COLORS, hbarRankOption, columnOption } from '../utils/chartTheme'
 import { useAnalytics } from '../composables/useAnalytics'
 
@@ -30,7 +31,7 @@ const summary = computed(() => {
 
 const packsOption = computed(() => hbarRankOption(
   (data.value?.packs || []).map(x => ({ name: x.title, value: x.orders })),
-  { seriesName: '订单数', valueFmt: fmtMoney }
+  { seriesName: '订单数', valueFmt: fmtCompactNum }
 ))
 
 const magazinesOption = computed(() => hbarRankOption(
@@ -53,7 +54,7 @@ const gradeOption = computed(() => {
   return columnOption(
     g.map(x => x.grade_name),
     g.map(x => x.orders),
-    { valueFmt: fmtMoney, barMaxWidth: 32, top: 24 }
+    { valueFmt: fmtCompactNum, barMaxWidth: 32, top: 24 }
   )
 })
 
@@ -103,19 +104,18 @@ function openRankDrawer(dim) {
       </template>
     </AnalyticsRange>
 
-    <SkeletonBlock v-if="loading && !data" preset="kpi" :count="4" />
-    <div v-else-if="summary" class="kpi-grid">
-      <KpiCard label="TOP10 套餐订单" icon="box" badge="TOP10" :value="summary.packOrders" unit="笔" caption="套餐排行 TOP10 订单汇总" :stagger-index="0" />
-      <KpiCard label="TOP10 杂志册数" icon="book" badge="TOP10" :value="summary.magazineQty" unit="册" caption="杂志排行 TOP10 销量汇总" :stagger-index="1" />
-      <KpiCard label="上榜出版社" icon="layers" badge="TOP10" :value="summary.publisherCount" unit="家" caption="排行 TOP10 出版社数量（上限 10 家）" :stagger-index="2" />
-      <KpiCard label="TOP10 退款额" icon="receipt" badge="警示" badge-tone="warn" :value="summary.refundAmount" prefix="¥" caption="退款商品 TOP10 金额汇总" :stagger-index="3" />
-    </div>
-
     <template v-if="loading && !data">
+      <SkeletonBlock preset="kpi" :count="4" />
       <SkeletonBlock preset="charts2" height="300px" />
       <SkeletonBlock preset="chart" height="280px" />
     </template>
-    <template v-else-if="data">
+    <div v-else-if="data" class="analytics-body" :class="{ 'is-refetching': loading }">
+      <div v-if="summary" class="kpi-grid">
+        <KpiCard label="TOP10 套餐订单" icon="box" badge="TOP10" :value="summary.packOrders" unit="笔" caption="套餐排行 TOP10 订单汇总" :stagger-index="0" />
+        <KpiCard label="TOP10 杂志册数" icon="book" badge="TOP10" :value="summary.magazineQty" unit="册" caption="杂志排行 TOP10 销量汇总" :stagger-index="1" />
+        <KpiCard label="上榜出版社" icon="layers" badge="TOP10" :value="summary.publisherCount" unit="家" caption="排行 TOP10 出版社数量（上限 10 家）" :stagger-index="2" />
+        <KpiCard label="TOP10 退款额" icon="receipt" badge="警示" badge-tone="warn" :value="summary.refundAmount" prefix="¥" caption="退款商品 TOP10 金额汇总" :stagger-index="3" />
+      </div>
       <div class="chart-grid-2">
         <div class="card chart-card">
           <div class="chart-head">
@@ -151,7 +151,8 @@ function openRankDrawer(dim) {
         <div class="chart-head"><div class="card-title"><Icon name="chart" :size="16" />年级分布（订单数）</div></div>
         <EChart :option="gradeOption" :empty="!(data.grades || []).length" height="280px" mobile-height="220px" name="商品分析-年级" />
       </div>
-    </template>
+    </div>
+    <EmptyState v-else tone="error" title="商品分析数据加载失败" :description="error || '请检查网络后重试'" retry @retry="refresh" />
 
     <DataDrawer
       :open="drawer.open"

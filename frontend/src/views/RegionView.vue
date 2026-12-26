@@ -146,8 +146,12 @@ function clearProvince() {
 }
 
 const isDesktopViewport = ref(typeof window !== 'undefined' ? window.innerWidth > 768 : true)
+let resizeTimer = null
 function onViewportResize() {
-  isDesktopViewport.value = window.innerWidth > 768
+  if (resizeTimer) clearTimeout(resizeTimer)
+  resizeTimer = setTimeout(() => {
+    isDesktopViewport.value = window.innerWidth > 768
+  }, 100)
 }
 onMounted(async () => {
   window.addEventListener('resize', onViewportResize)
@@ -159,6 +163,7 @@ onMounted(async () => {
   }
 })
 onUnmounted(() => {
+  if (resizeTimer) clearTimeout(resizeTimer)
   window.removeEventListener('resize', onViewportResize)
 })
 
@@ -243,7 +248,7 @@ const mapOption = computed(() => {
 })
 
 const provinceBarOption = computed(() => {
-  const list = [...(data.value?.provinces || [])].slice(0, 15)
+  const list = [...(data.value?.provinces || [])].sort((a, b) => Number(b.gmv || 0) - Number(a.gmv || 0)).slice(0, 15)
   const opt = hbarRankOption(
     list.map(p => ({ name: p.province_name, value: p.gmv })),
     { seriesName: 'GMV', valueFmt: fmtMoney, rightPad: 64, maxLabelLen: 40 }
@@ -295,7 +300,7 @@ function onProvinceBarClick(params) {
   <div class="analytics-page">
     <div v-if="error" class="error-banner">{{ error }}</div>
 
-    <AnalyticsRange :initial-days="90" initial-key="90d" @change="onRegionRangeChange" @refresh="refresh">
+    <AnalyticsRange :initial-days="90" initial-key="90d" :loading="loading" @change="onRegionRangeChange" @refresh="refresh">
       <template #actions>
         <button class="btn-outline" @click="exportExcel">导出明细 Excel</button>
       </template>
@@ -314,6 +319,7 @@ function onProvinceBarClick(params) {
     />
 
     <template v-else-if="data">
+      <div class="analytics-body" :class="{ 'is-refetching': loading }">
       <div class="kpi-grid region-kpis">
         <KpiCard
           v-for="(k, i) in kpis"
@@ -347,6 +353,8 @@ function onProvinceBarClick(params) {
           <EChart
             v-else-if="mapReady"
             :option="mapOption"
+            :empty="!data.provinces?.length"
+            :not-merge="true"
             height="420px"
             mobile-height="300px"
             name="区域分析-地图"
@@ -421,6 +429,7 @@ function onProvinceBarClick(params) {
             description="选择其他省份或切换时间范围后重试"
           />
         </Transition>
+      </div>
       </div>
     </template>
 

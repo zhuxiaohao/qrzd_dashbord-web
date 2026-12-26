@@ -16,6 +16,7 @@ const showcaseHovered = ref(false)
 const beamAngle = ref(-135)
 const canvasRef = ref(null)
 const dockRef = ref(null)
+const usernameInputRef = ref(null)
 
 let clockTimer = null
 let rotateTimer = null
@@ -340,6 +341,9 @@ onMounted(() => {
     }, 4800)
   }
   initStarfield()
+  if (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(min-width: 1024px)').matches) {
+    usernameInputRef.value?.focus()
+  }
 })
 
 onUnmounted(() => {
@@ -537,12 +541,12 @@ onUnmounted(() => {
               <div class="g-input-wrap">
                 <Icon name="user" :size="15" />
                 <input
+                  ref="usernameInputRef"
                   id="login-username"
                   v-model="username"
                   type="text"
                   placeholder="请输入征订系统账号"
                   autocomplete="username"
-                  autofocus
                 />
               </div>
             </div>

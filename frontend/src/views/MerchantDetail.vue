@@ -35,14 +35,15 @@ const mergeDisabledReason = computed(() => {
 })
 watch(isSingleChannel, (single) => {
   if (single) merge.value = false
-})
+}, { immediate: true })
 
 async function onRefreshMerchants() {
   if (refreshing.value) return
   refreshing.value = true
   try {
-    await refreshMerchants()
-    showToast('商户列表已刷新', 'success')
+    const ok = await refreshMerchants()
+    if (ok) showToast('商户列表已刷新', 'success')
+    else showToast('商户列表刷新失败，请稍后重试', 'error')
   } finally {
     refreshing.value = false
   }
@@ -63,7 +64,7 @@ async function run() {
 watch(() => state.running, (running, prev) => {
   if (prev && !running) {
     if (state.lastSuccess === true) showToast('商户对账单导出已完成', 'success')
-    else if (state.error) showToast('商户对账单导出失败：' + state.error, 'error', 4000)
+    else if (state.lastSuccess === false) showToast('商户对账单导出失败：' + (state.error || state.statusText || '请查看下方日志'), 'error', 4000)
   }
 })
 </script>

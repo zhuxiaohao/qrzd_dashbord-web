@@ -52,8 +52,12 @@ let pollTimer = null
 let pollInFlight = false
 let visibilityBound = false
 let toastSeq = 0
+const toastTimers = new Map()
+const TOAST_MAX = 4
 
 export function dismissToast(id) {
+  const timer = toastTimers.get(id)
+  if (timer) { clearTimeout(timer); toastTimers.delete(id) }
   const idx = state.toasts.findIndex(t => t.id === id)
   if (idx >= 0) state.toasts.splice(idx, 1)
 }
@@ -62,7 +66,14 @@ export function showToast(message, type = 'success', duration = 2600) {
   if (!message) return
   const id = ++toastSeq
   state.toasts.push({ id, message: String(message), type })
-  if (duration > 0) setTimeout(() => dismissToast(id), duration)
+  while (state.toasts.length > TOAST_MAX) {
+    const oldest = state.toasts[0]
+    dismissToast(oldest.id)
+  }
+  if (duration > 0) {
+    const timer = setTimeout(() => dismissToast(id), duration)
+    toastTimers.set(id, timer)
+  }
 }
 // 任务运行时 1 秒刷新进度/日志；空闲时 5 秒轻量探活，避免无意义的高频请求
 const POLL_FAST_MS = 1000
@@ -177,10 +188,17 @@ function onPeriodChange(label) {
 
 function setCustomDate(which, value) {
   // value: YYYY-MM-DD
+  if (!value) return
   if (which === 'start') {
     state.startDate = `${value} 00:00:00`
   } else {
     state.endDate = `${value} 23:59:59`
+  }
+  if (state.startDate && state.endDate && state.startDate > state.endDate) {
+    const s = state.startDate.slice(0, 10)
+    const e = state.endDate.slice(0, 10)
+    state.startDate = `${e} 00:00:00`
+    state.endDate = `${s} 23:59:59`
   }
   state.selectedPeriod = '自定义时间范围'
 }
@@ -194,11 +212,14 @@ async function refreshMerchants() {
       state.merchantMapping = res.mapping || {}
       state.merchantCounts = res.counts || { abc: 0, llpay: 0, both: 0, total: state.merchants.length }
       state.merchantStatus = `已载入 ${state.merchants.length} 个商户选项（农行 ${state.merchantCounts.abc} · 连连 ${state.merchantCounts.llpay} · 双渠道合并 ${state.merchantCounts.both}）`
+      return true
     } else {
       state.merchantStatus = '商户加载失败 (网络异常)'
+      return false
     }
   } catch (e) {
     state.merchantStatus = '商户加载失败 (网络异常)'
+    return false
   }
 }
 
@@ -230,7 +251,7 @@ async function pollOnce() {
     state.statusText = snap.status_text
     state.progress = snap.progress
     state.indeterminate = snap.indeterminate
-    if (!snap.running && snap.success !== null) {
+    if (!snap.running && typeof snap.success === 'boolean') {
       state.lastSuccess = snap.success
     }
   } catch (_) {
@@ -286,11 +307,11 @@ async function loadFiles(category) {
     const res = await api.getFiles(category)
     state.fileCache[category] = res.files || []
     state.packageCache[category] = res.packages || []
-    return res
+    return { ...res, error: '' }
   } catch (e) {
     state.fileCache[category] = []
     state.packageCache[category] = []
-    return { exists: false, files: [], packages: [] }
+    return { exists: false, files: [], packages: [], error: e.message || '文件列表加载失败' }
   }
 }
 

@@ -26,6 +26,7 @@ const presets = [
 ]
 
 const active = ref(props.initialKey)
+const prevActive = ref(props.initialKey)
 const days = ref(props.initialDays)
 const showCustom = ref(false)
 const customStart = ref('')
@@ -79,14 +80,20 @@ const rangeText = computed(() => {
 
 function choose(key) {
   if (key === 'custom') {
-    active.value = 'custom'
-    showCustom.value = !showCustom.value
+    if (!showCustom.value) {
+      prevActive.value = active.value
+      active.value = 'custom'
+      showCustom.value = true
+    } else {
+      cancelCustom()
+    }
     return
   }
   showCustom.value = false
   customRange.value = null
   customError.value = ''
   active.value = key
+  prevActive.value = key
   let d = 90
   if (key === 'today') d = 1
   else if (key === '7d') d = 7
@@ -100,6 +107,12 @@ function choose(key) {
   emit('change', { days: days.value, start: null, end: null })
 }
 
+function cancelCustom() {
+  showCustom.value = false
+  customError.value = ''
+  if (!customRange.value) active.value = prevActive.value
+}
+
 function applyCustom() {
   customError.value = ''
   if (!customStart.value || !customEnd.value) {
@@ -108,12 +121,14 @@ function applyCustom() {
   }
   let s = customStart.value
   let e = customEnd.value
-  if (s > e) { const tmp = s; s = e; e = tmp }
-  const d = diffDays(parseLocalDate(s), parseLocalDate(e))
-  if (d < 1) {
-    customError.value = '结束日期不能早于开始日期'
-    return
+  if (s > e) {
+    const tmp = s
+    s = e
+    e = tmp
+    customStart.value = s
+    customEnd.value = e
   }
+  const d = diffDays(parseLocalDate(s), parseLocalDate(e))
   if (d > 1095) {
     customError.value = '自定义范围最多支持 1095 天（3 年），请缩短区间'
     return
@@ -121,6 +136,7 @@ function applyCustom() {
   customRange.value = { start: s, end: e }
   days.value = d
   active.value = 'custom'
+  prevActive.value = 'custom'
   showCustom.value = false
   patchQuery({ range: 'custom', days: d, start: s, end: e }, { replace: true })
   emit('change', { days: d, start: s, end: e })
@@ -191,7 +207,7 @@ onMounted(() => {
       <span class="range-sep">至</span>
       <input type="date" v-model="customEnd" min="2020-01-01" max="2035-12-31" />
       <button class="btn-mini primary" type="button" @click="applyCustom">应用</button>
-      <button class="btn-mini" type="button" @click="showCustom = false">取消</button>
+      <button class="btn-mini" type="button" @click="cancelCustom">取消</button>
       <div v-if="customError" class="range-custom-error" role="alert">{{ customError }}</div>
     </div>
   </Transition>

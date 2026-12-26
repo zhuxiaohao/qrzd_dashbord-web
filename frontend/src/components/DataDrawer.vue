@@ -62,8 +62,13 @@ function onSearchInput() {
 }
 
 function clearSearch() {
+  if (timer) { clearTimeout(timer); timer = null }
   query.value = ''
   emit('search', '')
+}
+function submitSearch() {
+  if (timer) { clearTimeout(timer); timer = null }
+  emit('search', query.value.trim())
 }
 
 function totalPages() {
@@ -124,7 +129,7 @@ function cellText(col, row) {
               type="text"
               :placeholder="searchPlaceholder"
               @input="onSearchInput"
-              @keyup.enter="emit('search', query.trim())"
+              @keyup.enter="submitSearch"
             />
             <button v-if="query" class="drawer-clear" @click="clearSearch">清空</button>
           </div>
@@ -158,7 +163,7 @@ function cellText(col, row) {
             <tbody>
               <tr
                 v-for="(row, idx) in rows"
-                :key="row.id || row.order_no || row.uid || row.school_id || row.merchant_no || idx"
+                :key="row.id ?? row.order_no ?? row.uid ?? row.school_id ?? row.merchant_no ?? idx"
                 :class="{ 'row-click': rowClickable }"
                 @click="rowClickable && emit('rowClick', row)"
               >

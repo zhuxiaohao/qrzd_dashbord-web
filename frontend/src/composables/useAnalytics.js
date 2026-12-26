@@ -3,6 +3,7 @@
 import { ref, onMounted } from 'vue'
 import * as api from '../api'
 import { useRouteState } from './useRouteState'
+import { showToast } from '../store'
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const PRESET_KEYS = { today: 1, '7d': 7, '30d': 30, '90d': 90, '365d': 365 }
@@ -104,6 +105,7 @@ export function useAnalytics(topic, fetcher, options = {}) {
   const range = ref(resolveInitialRange(days, routeQuery.value))
   const data = ref(null)
   const loading = ref(false)
+  const exporting = ref(false)
   const error = ref('')
 
   let reqSeq = 0
@@ -124,7 +126,11 @@ export function useAnalytics(topic, fetcher, options = {}) {
     if (!force && inflightRequests.has(key)) {
       loading.value = true
       error.value = ''
-      await inflightRequests.get(key)
+      try {
+        await inflightRequests.get(key)
+      } catch (_) {
+        // 并发请求失败时回落重新拉取或呈现错误
+      }
       if (mySeq !== reqSeq) return
       const entry = analyticsCache.get(key)
       if (entry && Date.now() - entry.ts < CACHE_TTL_MS) {
@@ -175,14 +181,18 @@ export function useAnalytics(topic, fetcher, options = {}) {
   }
 
   async function exportExcel() {
+    if (exporting.value) return
+    exporting.value = true
     try {
       await api.downloadExport(topic, range.value.days, range.value.start, range.value.end)
     } catch (e) {
-      error.value = e.message || '导出失败'
+      showToast(e.message || '导出失败', 'error')
+    } finally {
+      exporting.value = false
     }
   }
 
   if (autoLoad) onMounted(() => load())
 
-  return { range, data, loading, error, load, refresh, onRangeChange, exportExcel }
+  return { range, data, loading, exporting, error, load, refresh, onRangeChange, exportExcel }
 }

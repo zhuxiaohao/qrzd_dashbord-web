@@ -134,7 +134,7 @@ async function runDq() {
     notice.value = `校验完成：${r.data.passed}/${r.data.checked} 项通过（${r.data.check_date}）`
     showToast(notice.value, 'success')
   } catch (e) {
-    dqError.value = e.message || '校验失败'
+    showToast(e.message || '校验失败', 'error')
   } finally {
     if (reportBusy.value === 'dq') reportBusy.value = ''
   }
@@ -150,7 +150,7 @@ async function genReport(kind) {
     showToast(notice.value, 'success')
     await loadReports()
   } catch (e) {
-    reportsError.value = e.message || '报表生成失败'
+    showToast(e.message || '报表生成失败', 'error')
   } finally {
     reportBusy.value = ''
   }
@@ -158,7 +158,7 @@ async function genReport(kind) {
 
 async function dlReport(file) {
   try { await api.downloadReport(file) }
-  catch (e) { reportsError.value = e.message || '下载失败' }
+  catch (e) { showToast(e.message || '下载失败', 'error') }
 }
 
 const healthKpis = computed(() => {
@@ -180,11 +180,11 @@ const healthKpis = computed(() => {
     },
     {
       label: 'Worker 心跳',
-      value: workerAlive ? '在线' : '离线',
+      value: isAdmin.value ? (workerAlive ? '在线' : '离线') : '—',
       icon: 'server',
-      pulse: !workerAlive,
-      badge: workerAlive ? '正常' : '需检查',
-      badgeTone: workerAlive ? 'ok' : 'err',
+      pulse: isAdmin.value && !workerAlive,
+      badge: isAdmin.value ? (workerAlive ? '正常' : '需检查') : '无权限',
+      badgeTone: isAdmin.value ? (workerAlive ? 'ok' : 'err') : 'neutral',
       caption: isAdmin.value ? (sched.value?.mode === 'web(no-scheduler)' ? '独立 Worker 托管' : (sched.value?.started_at || '调度器运行中')) : '仅管理员可见'
     },
     {
@@ -427,6 +427,7 @@ onMounted(loadAll)
           :aria-pressed="auditFilter === f.key"
           @click="auditFilter = f.key"
         >{{ f.label }}</button>
+        <span class="muted audit-scope-hint">近 100 条内筛选</span>
       </div>
       <SkeletonBlock v-if="auditLoading" preset="table" :count="5" />
       <EmptyState
@@ -502,7 +503,8 @@ onMounted(loadAll)
 .stat-label { color: var(--text-muted); font-size: 11px; }
 .ok-text { color: var(--status-ok); }
 .bad-text { color: var(--status-err); }
-.audit-filters { margin-bottom: 12px; }
+.audit-filters { margin-bottom: 12px; display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.audit-scope-hint { padding-left: 4px; }
 .method-pill, .status-pill {
   display: inline-block;
   padding: 2px 8px;

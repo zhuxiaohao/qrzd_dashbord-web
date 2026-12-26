@@ -122,7 +122,10 @@ async function request(path, options = {}) {
   // skipUnauthorized: 退出登录等特殊请求不再触发 401 事件，避免与 logout 相互递归
   // _authRetried: 401 后已用新 token 重试过一次，避免无限递归
   const { skipUnauthorized = false, _authRetried = false, ...fetchOptions } = options
-  const headers = { 'Content-Type': 'application/json', ...(fetchOptions.headers || {}) }
+  const hasBody = fetchOptions.body !== undefined && fetchOptions.body !== null
+  const headers = hasBody
+    ? { 'Content-Type': 'application/json', ...(fetchOptions.headers || {}) }
+    : { ...(fetchOptions.headers || {}) }
   const token = getToken()
   if (token) headers.Authorization = `Bearer ${token}`
   const resp = await fetch(BASE + path, { ...fetchOptions, headers })
@@ -249,7 +252,12 @@ async function _blobDownload(url, fallbackName, timeoutMs = 0) {
       opts.signal = ctrl.signal
       tid = setTimeout(() => ctrl.abort(), timeoutMs)
     }
-    return fetch(url, opts).finally(() => { if (tid) clearTimeout(tid) })
+    return fetch(url, opts)
+      .catch(err => {
+        if (err && err.name === 'AbortError') throw new Error('下载超时，请稍后重试')
+        throw err
+      })
+      .finally(() => { if (tid) clearTimeout(tid) })
   }
   let resp = await doFetch()
   absorbNewToken(resp)

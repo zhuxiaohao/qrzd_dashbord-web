@@ -9,7 +9,7 @@ const props = defineProps({
   module: { type: String, default: '' } // 当前页面模块（tax/detail/finance），用于只展示本模块的任务打包
 })
 
-const { state, loadFiles, downloadFile, togglePackages } = useStore()
+const { state, loadFiles, downloadFile, togglePackages, showToast } = useStore()
 const loading = ref(false)
 const err = ref('')
 const drawerOpen = ref(false)
@@ -93,7 +93,8 @@ async function refresh() {
   loading.value = true
   err.value = ''
   try {
-    await loadFiles(props.category)
+    const res = await loadFiles(props.category)
+    if (res && res.error) err.value = res.error
   } catch (e) {
     err.value = e.message || '文件列表加载失败'
   } finally {
@@ -105,8 +106,10 @@ async function onDownload(f) {
   err.value = ''
   try {
     await downloadFile(f.category || props.category, f.rel_path)
+    showToast('已开始下载文件', 'info')
   } catch (e) {
     err.value = e.message || '下载失败'
+    showToast(err.value, 'error')
   }
 }
 
@@ -116,8 +119,10 @@ async function onDownloadPackage(p) {
   pkgBusy.value = p.rel_path
   try {
     await downloadFile(p.category || props.category, p.rel_path)
+    showToast('已开始下载压缩包', 'info')
   } catch (e) {
     err.value = e.message || '打包下载失败'
+    showToast(err.value, 'error')
   } finally {
     pkgBusy.value = ''
   }
@@ -163,7 +168,7 @@ watch(() => state.running, (running, prev) => {
       </div>
     </div>
 
-    <div v-if="err" class="error-banner" style="margin-bottom:8px">{{ err }}</div>
+    <div v-if="err" class="error-banner files-err-banner">{{ err }}</div>
 
     <template v-if="isTax">
       <div class="tax-top-zone">
@@ -207,7 +212,7 @@ watch(() => state.running, (running, prev) => {
               :disabled="!!pkgBusy"
               @click="onDownloadPackage(latestPkg)"
             >
-              <Icon name="download" :size="12" />{{ pkgBusy === latestPkg.rel_path ? '下载中...' : '打包下载' }}
+              <Icon name="download" :size="12" />{{ pkgBusy === latestPkg.rel_path ? '打包中...' : '打包下载' }}
             </button>
             <button
               v-if="packages.length > 1"
@@ -306,7 +311,7 @@ watch(() => state.running, (running, prev) => {
             </span>
           </div>
           <button type="button" class="pkg-link" @click="onDownloadPackage(latestPkg)">
-            {{ pkgBusy === latestPkg.rel_path ? '下载中...' : '下载' }}
+            {{ pkgBusy === latestPkg.rel_path ? '打包中...' : '下载' }}
           </button>
           <button
             v-if="packages.length > 1"
@@ -765,6 +770,9 @@ watch(() => state.running, (running, prev) => {
 }
 .report-files-card .file-item {
   padding: 6px 8px;
+}
+.files-err-banner {
+  margin-bottom: 8px;
 }
 </style>
 

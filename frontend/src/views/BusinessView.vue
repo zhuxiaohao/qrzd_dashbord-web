@@ -4,9 +4,10 @@ import * as api from '../api'
 import Icon from '../components/Icon.vue'
 import KpiCard from '../components/KpiCard.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
+import EmptyState from '../components/EmptyState.vue'
 import EChart from '../components/EChart.vue'
 import AnalyticsRange from '../components/AnalyticsRange.vue'
-import { fmtNum, fmtMoney } from '../utils/format'
+import { fmtNum, fmtMoney, fmtCompactNum, formatTrendLabels } from '../utils/format'
 import {
   CHART_COLORS, BASE_TOOLTIP, categoryAxis, valueAxis, topLegend,
   cartesianGrid, lineSeries, barSeries, columnOption
@@ -39,7 +40,7 @@ const trendOption = computed(() => {
     tooltip: { trigger: 'axis', ...BASE_TOOLTIP },
     legend: topLegend(['订单量', 'GMV']),
     grid: cartesianGrid(36),
-    xAxis: categoryAxis(t.map(x => x.label.slice(5))),
+    xAxis: categoryAxis(formatTrendLabels(t.map(x => x.label))),
     yAxis: [
       valueAxis(),
       valueAxis({ formatter: v => v >= 10000 ? (v / 10000) + '万' : v, splitLine: false })
@@ -72,14 +73,17 @@ function heatStyle(y, m) {
 }
 function heatVal(y, m) {
   const r = heat.value.map[`${y}-${m}`]
-  return r ? fmtMoney(r.orders) : ''
+  return r ? fmtCompactNum(r.orders) : ''
 }
 const heatTip = ref(null)
 function showHeatTip(e, y, m) {
   const r = heat.value.map[`${y}-${m}`]
+  const rect = e.currentTarget?.getBoundingClientRect?.()
+  const x = e.clientX !== undefined ? e.clientX + 12 : (rect ? rect.left : 16)
+  const yPos = e.clientY !== undefined ? e.clientY - 56 : (rect ? rect.top - 48 : 16)
   heatTip.value = {
-    x: Math.min(e.clientX + 12, window.innerWidth - 230),
-    y: Math.max(8, e.clientY - 56),
+    x: Math.min(x, window.innerWidth - 230),
+    y: Math.max(8, yPos),
     text: r ? `${y}年${m}月：${fmtNum(r.orders)} 单 / ¥${fmtMoney(r.gmv)}` : `${y}年${m}月：无数据`
   }
 }
@@ -123,25 +127,25 @@ const hourlyOption = computed(() => {
       </template>
     </AnalyticsRange>
 
-    <SkeletonBlock v-if="loading && !data" preset="kpi" :count="6" />
-    <div v-else-if="data" class="kpi-grid six">
-      <KpiCard
-        v-for="(k, idx) in kpis" :key="k.label"
-        :label="k.label" :value="k.value" :prefix="k.prefix || ''" :unit="k.unit || ''"
-        :decimals="k.decimals || 0" :delta="k.growth" delta-label="较上期"
-        :invert-delta="k.label === '退款率'"
-        :badge="k.label === '退款率' ? '关注' : ''"
-        :badge-tone="k.label === '退款率' ? 'warn' : 'neutral'"
-        :stagger-index="idx"
-      />
-    </div>
-
     <template v-if="loading && !data">
+      <SkeletonBlock preset="kpi" :count="6" />
       <SkeletonBlock preset="chart" height="300px" />
       <SkeletonBlock preset="chart" height="280px" />
       <SkeletonBlock preset="charts2" height="250px" />
     </template>
-    <template v-else-if="data">
+    <div v-else-if="data" class="analytics-body" :class="{ 'is-refetching': loading }">
+      <div class="kpi-grid six">
+        <KpiCard
+          v-for="(k, idx) in kpis" :key="k.label"
+          :label="k.label" :value="k.value" :prefix="k.prefix || ''" :unit="k.unit || ''"
+          :decimals="k.decimals || 0" :delta="k.growth" delta-label="较上期"
+          :invert-delta="k.label === '退款率'"
+          :badge="k.label === '退款率' ? '关注' : ''"
+          :badge-tone="k.label === '退款率' ? 'warn' : 'neutral'"
+          :stagger-index="idx"
+        />
+      </div>
+
       <div class="card chart-card">
         <div class="chart-head"><div class="card-title"><Icon name="chart" :size="16" />订单与 GMV 趋势</div></div>
         <EChart :option="trendOption" height="300px" mobile-height="230px" name="经营分析-趋势" />
@@ -171,9 +175,14 @@ const hourlyOption = computed(() => {
             <span
               v-for="m in 12" :key="m" class="hm-cell"
               :style="heatStyle(y, m)"
+              tabindex="0"
+              role="gridcell"
+              :aria-label="heat.map[`${y}-${m}`] ? `${y}年${m}月 ${fmtNum(heat.map[`${y}-${m}`].orders)}单 GMV ¥${fmtMoney(heat.map[`${y}-${m}`].gmv)}` : `${y}年${m}月 无数据`"
               @mouseenter="showHeatTip($event, y, m)"
               @mousemove="showHeatTip($event, y, m)"
               @mouseleave="hideHeatTip"
+              @focus="showHeatTip($event, y, m)"
+              @blur="hideHeatTip"
             >{{ heatVal(y, m) }}</span>
           </div>
         </div>
@@ -197,7 +206,8 @@ const hourlyOption = computed(() => {
           <EChart :option="hourlyOption" height="250px" mobile-height="210px" name="经营分析-时段" />
         </div>
       </div>
-    </template>
+    </div>
+    <EmptyState v-else tone="error" title="经营分析数据加载失败" :description="error || '请检查网络后重试'" retry @retry="refresh" />
 
     <div v-if="heatTip" class="hm-tooltip" :style="{ left: heatTip.x + 'px', top: heatTip.y + 'px' }">{{ heatTip.text }}</div>
   </div>

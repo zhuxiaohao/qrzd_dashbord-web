@@ -8,6 +8,7 @@ const { state, launch } = useStore()
 const launching = ref(false)
 const pendingMode = ref('')
 const currentMode = ref('')
+const runStartLogId = ref(0)
 let releaseScroll = null
 
 const PIPELINE = [
@@ -26,8 +27,11 @@ function stepStatus(key) {
   const list = activeSteps.value
   if (!list.includes(key)) return 'idle'
   if (state.running) {
-    // 按日志中的阶段关键词点亮已完成的节点，其余按流水线顺序推进
-    const logs = (state.logs || []).map(l => String(l.message || l.text || '')).join('\n')
+    // 按本次任务新增日志的阶段关键词点亮已完成节点，隔离历史日志
+    const logs = (state.logs || [])
+      .filter(l => (l.id || 0) > runStartLogId.value)
+      .map(l => String(l.msg || l.message || l.text || ''))
+      .join('\n')
     if (key === 'abc' && /连连|去重合并|GBK/.test(logs) && !/农行.*拉取/.test(logs.slice(-120))) return 'done'
     if (key === 'll' && /去重合并|GBK/.test(logs)) return 'done'
     return 'active'
@@ -39,7 +43,7 @@ function requestRun(mode) {
   if (state.running || launching.value) return
   if (mode === 'all' || mode === 'merge') {
     pendingMode.value = mode
-    releaseScroll = lockBodyScroll()
+    if (!releaseScroll) releaseScroll = lockBodyScroll()
     return
   }
   run(mode)
@@ -66,6 +70,7 @@ async function run(mode) {
   if (state.running || launching.value) return
   launching.value = true
   currentMode.value = mode
+  runStartLogId.value = state.logs.length ? (state.logs[state.logs.length - 1].id || 0) : 0
   const ok = await launch('tax', { mode })
   launching.value = false
   if (ok) showToast('涉税报送任务已启动', 'info')
@@ -74,7 +79,7 @@ async function run(mode) {
 watch(() => state.running, (running, prev) => {
   if (prev && !running) {
     if (state.lastSuccess === true) showToast('涉税报送文件已生成', 'success')
-    else if (state.error) showToast('涉税报送执行失败：' + state.error, 'error', 4000)
+    else if (state.lastSuccess === false) showToast('涉税报送执行失败：' + (state.error || state.statusText || '请查看下方日志'), 'error', 4000)
   }
 })
 </script>
@@ -136,7 +141,7 @@ watch(() => state.running, (running, prev) => {
     <Teleport to="body">
       <Transition name="modal-scale">
         <div v-if="pendingMode" class="confirm-mask" @click.self="closeConfirm">
-          <div class="confirm-dialog card" role="dialog" aria-modal="true" aria-label="确认覆盖合并终稿">
+          <div class="confirm-dialog card modal-panel" role="dialog" aria-modal="true" aria-label="确认覆盖合并终稿">
             <div class="card-title"><Icon name="alert" :size="16" />确认覆盖现有终稿</div>
             <p class="confirm-text">
               {{ pendingMode === 'merge' ? '即将重新合并现有农行与连连税表。' : '即将重新拉取双渠道税表并去重合并。' }}
@@ -204,7 +209,7 @@ watch(() => state.running, (running, prev) => {
 .confirm-mask {
   position: fixed;
   inset: 0;
-  z-index: 90;
+  z-index: 1100;
   background: rgba(15, 23, 42, 0.42);
   backdrop-filter: blur(4px);
   display: flex;

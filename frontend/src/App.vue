@@ -4,6 +4,7 @@ import * as api from './api'
 import { useStore } from './store'
 import { useRouteState } from './composables/useRouteState'
 import { prefetchAnalytics } from './composables/useAnalytics'
+import { lockBodyScroll } from './composables/useScrollLock'
 import Icon from './components/Icon.vue'
 import TimeRangeCard from './components/TimeRangeCard.vue'
 import StatusPanel from './components/StatusPanel.vue'
@@ -68,6 +69,8 @@ const mobileMenuOpen = ref(false)
 const sidebarCollapsed = ref(false)
 const userToggledSidebar = ref(false)
 let tabletMq = null
+let desktopMq = null
+let releaseMenuScroll = null
 
 function isMobileViewport() {
   return typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches
@@ -75,6 +78,9 @@ function isMobileViewport() {
 function syncTabletSidebar(e) {
   if (isMobileViewport() || userToggledSidebar.value) return
   sidebarCollapsed.value = Boolean(e.matches)
+}
+function syncDesktopMenu(e) {
+  if (e.matches && mobileMenuOpen.value) mobileMenuOpen.value = false
 }
 function toggleSidebar() {
   if (isMobileViewport()) {
@@ -99,8 +105,11 @@ function onSidebarClick(e) {
 }
 
 watch(mobileMenuOpen, (open) => {
-  if (typeof document !== 'undefined') {
-    document.body.style.overflow = open ? 'hidden' : ''
+  if (open) {
+    if (!releaseMenuScroll) releaseMenuScroll = lockBodyScroll()
+  } else if (releaseMenuScroll) {
+    releaseMenuScroll()
+    releaseMenuScroll = null
   }
 })
 
@@ -216,7 +225,6 @@ function onNavPrefetch(key) {
   prefetchTimer = setTimeout(() => {
     if (viewLoaders[key]) viewLoaders[key]()
     if (key === 'product') {
-      loadProductView()
       prefetchAnalytics('product', 90, (d, s, e) => api.getProductAnalytics(d, 10, s, e))
     }
   }, 80)
@@ -261,6 +269,8 @@ onMounted(() => {
     tabletMq = window.matchMedia('(max-width: 1024px)')
     if (!isMobileViewport() && tabletMq.matches) sidebarCollapsed.value = true
     tabletMq.addEventListener?.('change', syncTabletSidebar)
+    desktopMq = window.matchMedia('(min-width: 769px)')
+    desktopMq.addEventListener?.('change', syncDesktopMenu)
   }
 })
 onUnmounted(() => {
@@ -268,7 +278,8 @@ onUnmounted(() => {
   window.removeEventListener('hashchange', onHashChange)
   window.removeEventListener('qrzd:unauthorized', onUnauthorized)
   tabletMq?.removeEventListener?.('change', syncTabletSidebar)
-  if (typeof document !== 'undefined') document.body.style.overflow = ''
+  desktopMq?.removeEventListener?.('change', syncDesktopMenu)
+  if (releaseMenuScroll) { releaseMenuScroll(); releaseMenuScroll = null }
 })
 
 function avatarText() {
@@ -333,6 +344,7 @@ function avatarText() {
             @mouseenter="onNavPrefetch(n.key)"
             @mouseleave="cancelNavPrefetch"
             @focus="onNavPrefetch(n.key)"
+            @blur="cancelNavPrefetch"
           >
             <Icon :name="n.icon" :size="16" />
             <span class="nav-label">{{ n.label }}</span>

@@ -16,7 +16,8 @@ const props = defineProps({
   emptyTitle: { type: String, default: '暂无数据' },
   emptyDescription: { type: String, default: '' },
   dark: { type: Boolean, default: false },
-  notMerge: { type: Boolean, default: false }
+  notMerge: { type: Boolean, default: false },
+  retryable: { type: Boolean, default: false }
 })
 const emit = defineEmits(['chartClick', 'retry'])
 
@@ -147,7 +148,7 @@ function render() {
       right: 0,
       top: 0,
       itemSize: isNarrow ? 14 : 12,
-      iconStyle: { borderColor: CHART_COLORS.slateMid },
+      iconStyle: { borderColor: props.dark ? '#94A3B8' : CHART_COLORS.slateMid },
       emphasis: { iconStyle: { borderColor: CHART_COLORS.primary } },
       feature: {
         saveAsImage: {
@@ -176,7 +177,7 @@ function render() {
   }
   chart.setOption(opt, props.notMerge
     ? true
-    : { notMerge: false, replaceMerge: ['series', 'xAxis', 'yAxis'] })
+    : { notMerge: false, replaceMerge: ['series', 'xAxis', 'yAxis', 'title', 'visualMap', 'legend'] })
 }
 
 function handleResize() {
@@ -200,7 +201,7 @@ onMounted(async () => {
   render()
   resizeObserver = new ResizeObserver(() => {
     clearTimeout(resizeTimer)
-    resizeTimer = setTimeout(handleResize, 100)
+    resizeTimer = setTimeout(handleResize, 60)
   })
   resizeObserver.observe(el.value)
 })
@@ -221,7 +222,7 @@ onUnmounted(() => {
 <template>
   <div
     class="echart-wrap"
-    :class="{ 'echart-tall-landscape': preserveLandscapeHeight }"
+    :class="{ 'echart-tall-landscape': preserveLandscapeHeight, 'is-dark': dark }"
     :style="{ '--chart-h': height, '--chart-h-sm': mobileHeight || height }"
   >
     <div ref="el" class="echart-box"></div>
@@ -234,6 +235,7 @@ onUnmounted(() => {
         compact
         :title="emptyTitle"
         :description="emptyDescription"
+        :retry="retryable"
         @retry="$emit('retry')"
       />
     </div>
@@ -262,6 +264,9 @@ onUnmounted(() => {
   gap: 12px;
   padding: 16px;
   z-index: 2;
+}
+.echart-wrap.is-dark .echart-overlay {
+  background: rgba(11, 18, 32, 0.88);
 }
 .echart-skeleton-head { width: 32%; height: 14px; flex-shrink: 0; }
 .echart-skeleton-body { flex: 1; min-height: 0; }

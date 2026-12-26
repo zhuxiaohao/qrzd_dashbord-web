@@ -36,11 +36,11 @@ const iconName = computed(() => {
       <div
         class="progress-fill"
         :class="{ indeterminate: state.indeterminate && state.running }"
-        :style="{ width: (state.progress * 100) + '%' }"
+        :style="{ width: Math.min(100, Math.max(0, state.progress * 100)) + '%' }"
       ></div>
     </div>
     <span v-if="open || state.running" class="status-pct">
-      {{ state.running && state.indeterminate ? '处理中' : Math.round(state.progress * 100) + '%' }}
+      {{ state.running && state.indeterminate ? '处理中' : Math.round(Math.min(100, Math.max(0, state.progress * 100))) + '%' }}
     </span>
     <span v-if="!open && logCount > 0" class="status-log-badge mono">{{ logCount }} 条日志</span>
     <span class="status-toggle-cue">
@@ -55,11 +55,11 @@ const iconName = computed(() => {
       <div
         class="progress-fill"
         :class="{ indeterminate: state.indeterminate && state.running }"
-        :style="{ width: (state.progress * 100) + '%' }"
+        :style="{ width: Math.min(100, Math.max(0, state.progress * 100)) + '%' }"
       ></div>
     </div>
     <span class="status-pct">
-      {{ state.running && state.indeterminate ? '处理中' : Math.round(state.progress * 100) + '%' }}
+      {{ state.running && state.indeterminate ? '处理中' : Math.round(Math.min(100, Math.max(0, state.progress * 100))) + '%' }}
     </span>
   </div>
 </template>

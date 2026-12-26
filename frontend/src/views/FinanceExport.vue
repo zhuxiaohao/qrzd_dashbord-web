@@ -32,6 +32,10 @@ const merchantLabels = computed(() => merchantItems.value.map(m => {
 }))
 const financeOptions = computed(() => [ALL_LABEL, ...merchantLabels.value])
 
+watch(financeOptions, (opts) => {
+  if (!opts.includes(selection.value)) selection.value = ALL_LABEL
+})
+
 function selectMerchant(label) {
   selection.value = label
 }
@@ -53,7 +57,7 @@ async function run() {
 watch(() => state.running, (running, prev) => {
   if (prev && !running) {
     if (state.lastSuccess === true) showToast('财务账单导出已完成', 'success')
-    else if (state.error) showToast('财务账单导出失败：' + state.error, 'error', 4000)
+    else if (state.lastSuccess === false) showToast('财务账单导出失败：' + (state.error || state.statusText || '请查看下方日志'), 'error', 4000)
   }
 })
 </script>

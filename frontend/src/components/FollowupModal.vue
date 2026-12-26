@@ -32,23 +32,27 @@ const history = ref([])
 const historyLoading = ref(false)
 const historyError = ref('')
 let unlockScroll = null
+let historyReqSeq = 0
 
 function onKeydown(e) {
   if (e.key === 'Escape' && props.open) emit('close')
 }
 
 async function loadHistory() {
-  if (!props.entityKey) { history.value = []; historyError.value = ''; return }
+  const mySeq = ++historyReqSeq
+  if (!props.entityKey) { history.value = []; historyError.value = ''; historyLoading.value = false; return }
   historyLoading.value = true
   historyError.value = ''
   try {
     const res = await api.getFollowupHistory(props.entityType, props.entityKey, 30)
+    if (mySeq !== historyReqSeq) return
     history.value = res.data || []
   } catch (e) {
+    if (mySeq !== historyReqSeq) return
     history.value = []
     historyError.value = e.message || '历史记录加载失败'
   } finally {
-    historyLoading.value = false
+    if (mySeq === historyReqSeq) historyLoading.value = false
   }
 }
 
@@ -68,7 +72,7 @@ watch(() => props.open, (isOpen) => {
     unlockScroll()
     unlockScroll = null
   }
-})
+}, { immediate: true })
 
 onUnmounted(() => {
   if (typeof window !== 'undefined') window.removeEventListener('keydown', onKeydown)

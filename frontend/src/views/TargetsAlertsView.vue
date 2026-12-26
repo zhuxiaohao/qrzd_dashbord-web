@@ -60,6 +60,7 @@ const editOpen = ref(false)
 const editMonth = ref('')
 const editOrders = ref('')
 const editGmv = ref('')
+const modalError = ref('')
 const saving = ref(false)
 let releaseScroll = null
 
@@ -67,9 +68,9 @@ function openEditModal() {
   editMonth.value = target.value?.month || ''
   editOrders.value = target.value?.orders?.target ?? ''
   editGmv.value = target.value?.gmv?.target ?? ''
-  error.value = ''
+  modalError.value = ''
   editOpen.value = true
-  releaseScroll = lockBodyScroll()
+  if (!releaseScroll) releaseScroll = lockBodyScroll()
 }
 function closeEditModal() {
   editOpen.value = false
@@ -86,20 +87,20 @@ onUnmounted(() => {
 
 async function saveTarget() {
   const month = editMonth.value || (target.value?.month || '')
-  if (!month) { error.value = '请选择目标月份'; return }
+  if (!month) { modalError.value = '请选择目标月份'; return }
   const ordersRaw = editOrders.value === '' ? null : Number(editOrders.value)
   const gmvRaw = editGmv.value === '' ? null : Number(editGmv.value)
   if ((ordersRaw !== null && (!Number.isFinite(ordersRaw) || ordersRaw <= 0)) ||
       (gmvRaw !== null && (!Number.isFinite(gmvRaw) || gmvRaw <= 0))) {
-    error.value = '目标数值必须为大于 0 的数字'
+    modalError.value = '目标数值必须为大于 0 的数字'
     return
   }
   if (ordersRaw === null && gmvRaw === null) {
-    error.value = '请至少填写订单数或 GMV 目标'
+    modalError.value = '请至少填写订单数或 GMV 目标'
     return
   }
   saving.value = true
-  error.value = ''
+  modalError.value = ''
   notice.value = ''
   try {
     const r = await api.saveTarget({ month, orders: ordersRaw, gmv: gmvRaw })
@@ -109,7 +110,9 @@ async function saveTarget() {
     closeEditModal()
     loadAlerts()
   } catch (e) {
-    error.value = e.message || '目标保存失败'
+    const msg = e.message || '目标保存失败'
+    modalError.value = msg
+    showToast(msg, 'error')
   } finally {
     saving.value = false
   }
@@ -177,24 +180,26 @@ const forecastOption = computed(() => {
       valueAxis({ name: 'GMV', nameGap: 10, nameTextStyle: { color: CHART_COLORS.slate, fontSize: 10 }, formatter: v => v >= 10000 ? (v / 10000) + '万' : v, splitLine: false })
     ],
     series: [
-      barSeries('订单数(实际)', orders, { color: CHART_COLORS.primary, barMaxWidth: 20, borderRadius: [6, 6, 0, 0] }),
+      barSeries('订单数(实际)', orders, { color: CHART_COLORS.primary, barMaxWidth: 20, itemStyle: { borderRadius: [6, 6, 0, 0] } }),
       lineSeries('GMV(实际)', gmv, { yAxisIndex: 1, smooth: false, showSymbol: true, symbolSize: 5, color: CHART_COLORS.slateDark }),
-      barSeries('订单数(预测)', fcOrders, { color: CHART_COLORS.primaryMuted, barMaxWidth: 20, borderRadius: [6, 6, 0, 0] }),
+      barSeries('订单数(预测)', fcOrders, { color: CHART_COLORS.primaryMuted, barMaxWidth: 20, itemStyle: { borderRadius: [6, 6, 0, 0] } }),
       lineSeries('GMV(预测)', fcGmv, {
         yAxisIndex: 1, smooth: false, showSymbol: true, symbolSize: 5, dashed: true, color: CHART_COLORS.slateMid,
-        markArea: {
-          silent: true,
-          itemStyle: { color: 'rgba(37, 99, 235, 0.05)' },
-          label: { show: true, position: 'insideTop', color: CHART_COLORS.slate, fontSize: 10, formatter: '预测区间' },
-          data: [[{ xAxis: months[splitIndex] }, { xAxis: months[months.length - 1] }]]
-        },
-        markLine: {
-          silent: true,
-          symbol: 'none',
-          lineStyle: { color: CHART_COLORS.slateMid, type: 'dashed', width: 1 },
-          label: { show: false },
-          data: [{ xAxis: months[splitIndex] }]
-        }
+        ...(fc.length ? {
+          markArea: {
+            silent: true,
+            itemStyle: { color: 'rgba(37, 99, 235, 0.05)' },
+            label: { show: true, position: 'insideTop', color: CHART_COLORS.slate, fontSize: 10, formatter: '预测区间' },
+            data: [[{ xAxis: months[splitIndex] }, { xAxis: months[months.length - 1] }]]
+          },
+          markLine: {
+            silent: true,
+            symbol: 'none',
+            lineStyle: { color: CHART_COLORS.slateMid, type: 'dashed', width: 1 },
+            label: { show: false },
+            data: [{ xAxis: months[splitIndex] }]
+          }
+        } : {})
       })
     ]
   }
@@ -274,8 +279,8 @@ function jumpToAlert(alert) {
             <div class="target-scale"><span>0%</span><span>时间进度 {{ pct(target.time_progress) }}</span><span>100%</span></div>
           </div>
         </div>
-        <div v-if="target.gmv?.updated_by" class="target-meta mono">
-          当前目标由 {{ target.gmv.updated_by }} 于 {{ target.gmv.updated_at || '' }} 设置
+        <div v-if="target.gmv?.updated_by || target.orders?.updated_by" class="target-meta mono">
+          当前目标由 {{ target.gmv?.updated_by || target.orders?.updated_by }} 于 {{ target.gmv?.updated_at || target.orders?.updated_at || '' }} 设置
         </div>
       </div>
 
@@ -323,11 +328,12 @@ function jumpToAlert(alert) {
     <Teleport to="body">
       <Transition name="modal-scale">
         <div v-if="editOpen" class="tm-mask" @click.self="closeEditModal">
-          <div class="tm-dialog card" role="dialog" aria-modal="true" aria-label="调整月度目标">
+          <div class="tm-dialog card modal-panel" role="dialog" aria-modal="true" aria-label="调整月度目标">
             <div class="chart-head">
               <div class="card-title"><Icon name="target" :size="16" />调整月度目标</div>
               <button class="btn-mini" type="button" aria-label="关闭" @click="closeEditModal">关闭</button>
             </div>
+            <div v-if="modalError" class="error-banner">{{ modalError }}</div>
             <div class="tm-form">
               <label class="tm-field">
                 <span>目标月份</span>
@@ -414,7 +420,7 @@ function jumpToAlert(alert) {
 .tm-mask {
   position: fixed;
   inset: 0;
-  z-index: 90;
+  z-index: 1100;
   background: rgba(15, 23, 42, 0.42);
   backdrop-filter: blur(4px);
   display: flex;

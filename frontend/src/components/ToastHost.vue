@@ -15,7 +15,7 @@ const { state, dismissToast } = useStore()
         :class="'toast-' + t.type"
         role="status"
       >
-        <Icon :name="t.type === 'error' ? 'alert' : t.type === 'warn' ? 'alert' : 'check'" :size="15" />
+        <Icon :name="t.type === 'error' || t.type === 'warn' ? 'alert' : (t.type === 'info' ? 'info' : 'check')" :size="15" />
         <span>{{ t.message }}</span>
         <button type="button" class="toast-close" aria-label="关闭通知" @click="dismissToast(t.id)">
           <Icon name="close" :size="12" />
@@ -30,7 +30,7 @@ const { state, dismissToast } = useStore()
   position: fixed;
   bottom: 20px;
   right: 20px;
-  z-index: 90;
+  z-index: 1300;
   display: flex;
   flex-direction: column;
   gap: 8px;

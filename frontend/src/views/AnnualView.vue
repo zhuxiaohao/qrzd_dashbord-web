@@ -4,6 +4,7 @@ import * as api from '../api'
 import Icon from '../components/Icon.vue'
 import KpiCard from '../components/KpiCard.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
+import EmptyState from '../components/EmptyState.vue'
 import EChart from '../components/EChart.vue'
 import { fmtNum, fmtMoney, fmtGrowth, growthClass, fmtPct } from '../utils/format'
 import {
@@ -51,7 +52,7 @@ const kpis = computed(() => {
   return [
     {
       label: `${y.year || ''}年累计 GMV`,
-      numericValue: Number((y.gmv || 0) / 10000).toFixed(1),
+      numericValue: Number(((y.gmv || 0) / 10000).toFixed(1)),
       prefix: '¥', unit: '万', decimals: 1,
       caption: [['同比', yoy.gmv]],
     },
@@ -69,7 +70,7 @@ const kpis = computed(() => {
     },
     {
       label: `${lm.year || ''}年${lm.month || ''}月 GMV`,
-      numericValue: Number((lm.gmv || 0) / 10000).toFixed(1),
+      numericValue: Number(((lm.gmv || 0) / 10000).toFixed(1)),
       prefix: '¥', unit: '万', decimals: 1,
       caption: [['环比', lm.gmv_mom], ['同比', lm.gmv_yoy]],
     },
@@ -188,10 +189,10 @@ const growthOption = computed(() => {
 const yearProgress = computed(() => {
   const y = data.value?.ytd?.year
   if (!y || !data.value?.as_of) return ''
-  const now = new Date()
-  const start = new Date(now.getFullYear(), 0, 1)
-  const end = new Date(now.getFullYear(), 11, 31)
-  const pct = Math.round(((now - start) / (end - start)) * 100)
+  const asOf = new Date(String(data.value.as_of).slice(0, 10) + 'T12:00:00')
+  const start = new Date(y, 0, 1, 0, 0, 0)
+  const end = new Date(y, 11, 31, 23, 59, 59)
+  const pct = Math.max(0, Math.min(100, Math.round(((asOf - start) / (end - start)) * 100)))
   return `年度时间进度 ${pct}% · 截至 ${data.value.as_of}`
 })
 
@@ -241,8 +242,9 @@ const monthlyRows = computed(() => {
       <SkeletonBlock preset="chart" height="300px" />
       <SkeletonBlock preset="charts2" height="280px" />
     </template>
+    <EmptyState v-else-if="!loading && !data" tone="error" title="年度对比数据加载失败" :description="error || '请检查网络后重试'" retry @retry="load" />
 
-    <template v-if="data">
+    <div v-if="data" class="analytics-body" :class="{ 'is-refetching': loading }">
       <div class="kpi-grid">
         <KpiCard
           v-for="(k, idx) in kpis" :key="k.label"
@@ -262,17 +264,17 @@ const monthlyRows = computed(() => {
 
       <div class="card chart-card">
         <div class="card-title"><Icon name="chart" :size="16" />年度订单与 GMV 对比</div>
-        <EChart :option="annualOption" height="300px" mobile-height="230px" name="年度对比-年度趋势" />
+        <EChart :option="annualOption" :empty="!yearRows.length" height="300px" mobile-height="230px" name="年度对比-年度趋势" />
       </div>
 
       <div class="chart-grid-2">
         <div class="card chart-card">
           <div class="card-title"><Icon name="calendar" :size="16" />各年逐月 GMV 对比</div>
-          <EChart :option="monthOption" height="280px" mobile-height="220px" name="年度对比-逐月GMV" />
+          <EChart :option="monthOption" :empty="!monthlyRows.length" :not-merge="true" height="280px" mobile-height="220px" name="年度对比-逐月GMV" />
         </div>
         <div class="card chart-card">
           <div class="card-title"><Icon name="chart" :size="16" />{{ data.ytd.year }}年各月 GMV / 订单同比</div>
-          <EChart :option="growthOption" height="280px" mobile-height="220px" name="年度对比-同比环比" />
+          <EChart :option="growthOption" :empty="!monthlyRows.length" height="280px" mobile-height="220px" name="年度对比-同比环比" />
         </div>
       </div>
 
@@ -360,7 +362,7 @@ const monthlyRows = computed(() => {
           </table>
         </div>
       </div>
-    </template>
+    </div>
   </div>
 </template>
 

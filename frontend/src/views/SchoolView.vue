@@ -21,6 +21,7 @@ const { routeQuery, patchQuery } = useRouteState()
 const activeSchoolId = ref(null)
 const detail = ref(null)
 const detailLoading = ref(false)
+const detailError = ref('')
 let detailReqSeq = 0
 const detailPanel = ref(null)
 
@@ -79,6 +80,8 @@ async function openDetail(s, syncUrl = true) {
   const mySeq = ++detailReqSeq
   activeSchoolId.value = s.school_id
   if (syncUrl) patchQuery({ school_id: s.school_id })
+  detail.value = null
+  detailError.value = ''
   detailLoading.value = true
   error.value = ''
   try {
@@ -86,13 +89,13 @@ async function openDetail(s, syncUrl = true) {
     if (mySeq !== detailReqSeq) return
     detail.value = res.data
     await nextTick()
-    if (syncUrl && detailPanel.value) {
-      detailPanel.value.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    if (detailPanel.value) {
+      detailPanel.value.scrollIntoView({ behavior: 'smooth', block: syncUrl ? 'nearest' : 'start' })
     }
   } catch (e) {
     if (mySeq !== detailReqSeq) return
-    error.value = e.message || '单校档案加载失败'
-    activeSchoolId.value = null
+    detail.value = null
+    detailError.value = e.message || '单校档案加载失败'
   } finally {
     if (mySeq === detailReqSeq) detailLoading.value = false
   }
@@ -101,6 +104,7 @@ async function openDetail(s, syncUrl = true) {
 function closeDetail() {
   ++detailReqSeq
   detail.value = null
+  detailError.value = ''
   detailLoading.value = false
   activeSchoolId.value = null
   patchQuery({ school_id: '' })
@@ -123,7 +127,7 @@ const kpis = computed(() => {
     { label: '区间订单数', value: s.orders || 0, unit: '笔', icon: 'receipt', caption: '有效交易', decimals: 0 },
     { label: '区间 GMV', value: s.gmv || 0, prefix: '¥', icon: 'wallet', caption: '有效交易金额', decimals: 0 },
     { label: '校均 GMV', value: s.avg_gmv_per_school || 0, prefix: '¥', icon: 'chart', caption: '按有单学校数平均', decimals: 0 },
-    { label: '退款率', value: Number(s.refund_rate || 0), unit: '%', icon: 'alert', invertDelta: true, caption: `${fmtNum(s.refund_orders)} 笔退款`, decimals: 2 }
+    { label: '退款率', value: Number(s.refund_rate || 0), unit: '%', icon: 'alert', caption: `${fmtNum(s.refund_orders)} 笔退款`, decimals: 2 }
   ]
 })
 
@@ -135,7 +139,7 @@ const detailKpis = computed(() => {
     { label: '下单用户数', value: s.accounts || 0, unit: '人', icon: 'users', decimals: 0 },
     { label: '单均金额', value: s.aov || 0, prefix: '¥', icon: 'chart', decimals: 2 },
     { label: '退款订单', value: s.refund_orders || 0, unit: '笔', icon: 'close', decimals: 0 },
-    { label: '退款率', value: Number(s.refund_rate || 0), unit: '%', icon: 'alert', invertDelta: true, decimals: 2 }
+    { label: '退款率', value: Number(s.refund_rate || 0), unit: '%', icon: 'alert', decimals: 2 }
   ]
 })
 
@@ -238,6 +242,12 @@ const detailGradeOption = computed(() => {
   }
 })
 
+function onRankBarClick(params) {
+  if (params.componentType !== 'series') return
+  const s = (data.value?.schools || []).find(x => x.school_name === params.name)
+  if (s) openDetail(s)
+}
+
 function rankClass(n) {
   return n <= 3 ? 'top-rank rank-' + n : ''
 }
@@ -247,7 +257,7 @@ function rankClass(n) {
   <div class="analytics-page">
     <div v-if="error" class="error-banner">{{ error }}</div>
 
-    <AnalyticsRange :initial-days="90" initial-key="90d" @change="onSchoolRangeChange" @refresh="refresh">
+    <AnalyticsRange :initial-days="90" initial-key="90d" :loading="loading" @change="onSchoolRangeChange" @refresh="refresh">
       <template #actions>
         <button class="btn-outline" @click="exportExcel">导出学校分析 Excel</button>
       </template>
@@ -283,6 +293,7 @@ function rankClass(n) {
             height="340px"
             mobile-height="280px"
             name="学校分析-GMV排行"
+            @chart-click="onRankBarClick"
           />
           <EmptyState v-else compact title="暂无学校排行数据" />
         </div>
@@ -326,6 +337,14 @@ function rankClass(n) {
 
       <div ref="detailPanel">
         <SkeletonBlock v-if="detailLoading" preset="kpi" :count="6" />
+        <EmptyState
+          v-else-if="detailError && activeSchoolId"
+          tone="error"
+          title="单校档案加载失败"
+          :description="detailError"
+          retry
+          @retry="openDetail({ school_id: activeSchoolId }, false)"
+        />
         <Transition v-else name="panel-reveal">
           <div v-if="detail" class="card page-stack">
             <div class="card-title detail-head">

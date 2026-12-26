@@ -7,7 +7,7 @@ import SkeletonBlock from '../components/SkeletonBlock.vue'
 import EmptyState from '../components/EmptyState.vue'
 import EChart from '../components/EChart.vue'
 import AnalyticsRange from '../components/AnalyticsRange.vue'
-import { fmtNum, fmtMoney, escapeHtml } from '../utils/format'
+import { fmtNum, fmtMoney, escapeHtml, formatTrendLabels } from '../utils/format'
 import {
   CHART_COLORS, BASE_TOOLTIP, SERIES_PALETTE, categoryAxis, valueAxis, topLegend,
   cartesianGrid, lineSeries, barSeries, donutOption
@@ -116,7 +116,7 @@ const trendOption = computed(() => {
   return {
     tooltip: { trigger: 'axis', ...BASE_TOOLTIP },
     grid: cartesianGrid(20),
-    xAxis: categoryAxis(t.map(x => x.date.slice(5))),
+    xAxis: categoryAxis(formatTrendLabels(t.map(x => x.date))),
     yAxis: valueAxis(),
     series: [lineSeries('新订用户', t.map(x => x.new_users), { area: true })]
   }
@@ -197,30 +197,30 @@ const semesterRetentionOption = computed(() => {
       </template>
     </AnalyticsRange>
 
-    <SkeletonBlock v-if="loading && !data" preset="kpi" :count="6" />
-    <div v-else-if="data" class="kpi-grid six">
-      <KpiCard
-        v-for="(k, idx) in kpis" :key="k.label"
-        :label="k.label" :value="k.value" :prefix="k.prefix || ''" :unit="k.unit || ''"
-        :decimals="k.decimals || 0" :delta="k.growth" delta-label="较上期"
-        :caption="k.growth === null ? '本周期指标' : (k.hint || '')"
-        :stagger-index="idx"
-      />
-    </div>
-
     <template v-if="loading && !data">
+      <SkeletonBlock preset="kpi" :count="6" />
       <SkeletonBlock preset="charts8_4" height="280px" />
       <SkeletonBlock preset="chart" height="300px" />
     </template>
-    <template v-else-if="data">
+    <div v-else-if="data" class="analytics-body" :class="{ 'is-refetching': loading }">
+      <div class="kpi-grid six">
+        <KpiCard
+          v-for="(k, idx) in kpis" :key="k.label"
+          :label="k.label" :value="k.value" :prefix="k.prefix || ''" :unit="k.unit || ''"
+          :decimals="k.decimals || 0" :delta="k.growth" delta-label="较上期"
+          :caption="k.growth === null ? '本周期指标' : (k.hint || '')"
+          :stagger-index="idx"
+        />
+      </div>
+
       <div class="bento-grid">
         <div class="card chart-card span-8">
           <div class="chart-head"><div class="card-title"><Icon name="chart" :size="16" />新订用户趋势</div></div>
-          <EChart :option="trendOption" height="280px" mobile-height="220px" name="用户分析-新订趋势" />
+          <EChart :option="trendOption" :empty="!(data.new_user_trend || []).length" height="280px" mobile-height="220px" name="用户分析-新订趋势" />
         </div>
         <div class="card chart-card span-4">
           <div class="chart-head"><div class="card-title"><Icon name="database" :size="16" />新老用户占比</div></div>
-          <EChart :option="newOldOption" height="280px" mobile-height="220px" name="用户分析-新老用户" />
+          <EChart :option="newOldOption" :empty="!((data.summary?.new_users || 0) + (data.summary?.old_users || 0))" height="280px" mobile-height="220px" name="用户分析-新老用户" />
         </div>
       </div>
 
@@ -265,8 +265,10 @@ const semesterRetentionOption = computed(() => {
             </table>
           </div>
         </template>
+        <EmptyState v-else compact title="暂无 RFM 分层数据" />
       </div>
-    </template>
+    </div>
+    <EmptyState v-else tone="error" title="用户分析数据加载失败" :description="error || '请检查网络后重试'" retry @retry="refresh" />
   </div>
 </template>
 

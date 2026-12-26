@@ -447,6 +447,7 @@ button, input, select { font-family: inherit; }
   gap: var(--gap-md);
 }
 
+/* 全局 z-index 层级表：topbar 20 -> sidebar 30 -> screen 100 -> popover 120 -> drawer 1000 -> modal 1100 -> toast 1300 */
 /* 报表与导出双栏工作台 */
 .report-layout {
   display: grid;

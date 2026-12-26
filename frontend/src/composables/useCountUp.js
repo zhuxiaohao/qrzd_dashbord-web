@@ -1,4 +1,4 @@
-import { ref, watch, onUnmounted } from 'vue'
+import { ref, watch, onUnmounted, toValue } from 'vue'
 
 export function useCountUp(sourceGetter, options = {}) {
   const { duration = 520, decimals = 0 } = options
@@ -14,12 +14,10 @@ export function useCountUp(sourceGetter, options = {}) {
   function animateTo(targetVal) {
     if (rafId) cancelAnimationFrame(rafId)
     const target = Number(targetVal)
-    if (!Number.isFinite(target)) {
-      display.value = 0
-      return
-    }
+    const dec = Math.max(0, Number(toValue(decimals)) || 0)
+    if (!Number.isFinite(target)) return
     if (prefersReduced() || duration <= 0) {
-      display.value = Number(target.toFixed(decimals))
+      display.value = Number(target.toFixed(dec))
       return
     }
     const startVal = Number(display.value) || 0
@@ -27,7 +25,7 @@ export function useCountUp(sourceGetter, options = {}) {
     function tick(now) {
       const t = Math.min(1, (now - startTime) / duration)
       const eased = 1 - Math.pow(1 - t, 3)
-      display.value = Number((startVal + (target - startVal) * eased).toFixed(decimals))
+      display.value = Number((startVal + (target - startVal) * eased).toFixed(dec))
       if (t < 1) rafId = requestAnimationFrame(tick)
     }
     rafId = requestAnimationFrame(tick)

@@ -86,6 +86,17 @@
   color: var(--text-sub);
   font-weight: 500;
 }
+.analytics-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-md);
+  transition: opacity 0.2s ease;
+}
+.analytics-body.is-refetching {
+  opacity: 0.58;
+  pointer-events: none;
+}
+
 .hm-cell {
   height: 24px;
   border-radius: var(--radius-badge);
@@ -99,6 +110,8 @@
   overflow: hidden;
   text-overflow: clip;
   padding: 0 2px;
+  transition: transform 180ms var(--ease-out-expo), box-shadow 180ms ease;
+  cursor: default;
 }
 
 /* 顶部数据条 */
@@ -454,15 +467,14 @@ select.btn-mini {
   border-radius: 2px;
   display: inline-block;
 }
-.hm-cell {
-  transition: transform 180ms var(--ease-out-expo), box-shadow 180ms ease;
-  cursor: default;
-}
-.hm-cell:hover {
+.hm-cell:hover,
+.hm-cell:focus-visible {
   transform: scale(1.08);
   box-shadow: var(--shadow-card-hover);
   z-index: 1;
   position: relative;
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
 }
 .hm-tooltip {
   position: fixed;

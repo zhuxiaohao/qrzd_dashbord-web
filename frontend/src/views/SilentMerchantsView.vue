@@ -20,15 +20,19 @@ const followupModal = ref({ open: false, key: '', name: '', record: null })
 const FOLLOWUP_LABELS = { pending: '待跟进', following: '跟进中', recovered: '已恢复', churned: '确认流失' }
 const seasonTipOpen = ref(false)
 
+let followupReqSeq = 0
 async function loadFollowups(rows) {
+  const mySeq = ++followupReqSeq
   followupError.value = ''
   if (!canFollowup.value || !rows || !rows.length) { followupMap.value = {}; return }
   const keys = rows.map(r => r.merchant_no).filter(Boolean).slice(0, 200)
   if (!keys.length) return
   try {
     const res = await api.getFollowups('silent_merchant', keys)
+    if (mySeq !== followupReqSeq) return
     followupMap.value = res.data || {}
   } catch (e) {
+    if (mySeq !== followupReqSeq) return
     followupError.value = '跟进状态加载失败：' + (e.message || '未知错误')
   }
 }
@@ -48,6 +52,7 @@ const loading = ref(false)
 const error = ref('')
 const data = ref(null)
 const baselineSummary = ref(null)
+const baselineMinDays = ref(30)
 const q = ref('')
 const channel = ref('')
 const level = ref('')
@@ -77,7 +82,10 @@ async function load() {
     const r = await api.getSilentMerchants(page.value, pageSize.value, q.value, channel.value, level.value, minDays.value)
     if (mySeq !== reqSeq) return
     data.value = r.data
-    if (!level.value && !q.value && !channel.value) baselineSummary.value = r.data?.summary || null
+    if (!level.value && !q.value && !channel.value) {
+      baselineSummary.value = r.data?.summary || null
+      baselineMinDays.value = minDays.value
+    }
     loadFollowups(r.data?.rows || [])
   } catch (e) {
     if (mySeq !== reqSeq) return
@@ -106,7 +114,8 @@ function selectTriage(nextLevel) {
     minDays.value = 30
   } else {
     level.value = nextLevel
-    minDays.value = nextLevel === 'danger' ? 90 : 30
+    if (nextLevel === 'danger' && minDays.value < 90) minDays.value = 90
+    else if (nextLevel !== 'danger') minDays.value = 30
   }
   onFilter()
 }
@@ -124,7 +133,7 @@ const triageSummary = computed(() => baselineSummary.value || data.value?.summar
 const triageCards = computed(() => {
   const s = triageSummary.value
   return [
-    { key: '', label: '沉默商户总数', value: s.total || 0, icon: 'users', caption: `≥ ${minDays.value} 天无订单`, tone: 'neutral' },
+    { key: '', label: '沉默商户总数', value: s.total || 0, icon: 'users', caption: `≥ ${baselineMinDays.value} 天无订单`, tone: 'neutral' },
     { key: 'warn', label: '提醒 30-59天', value: s.warn || 0, icon: 'clock', caption: '需关注', tone: 'warn' },
     { key: 'high', label: '重点关注 60-89天', value: s.high || 0, icon: 'alert', caption: '建议跟进', tone: 'warn' },
     { key: 'danger', label: '高风险 ≥90天', value: s.danger || 0, icon: 'alert', caption: `最长 ${s.max_days || 0} 天 · 点击分诊`, tone: 'err', pulse: true }
@@ -168,7 +177,7 @@ onMounted(() => {
     <div class="card">
       <div class="chart-head">
         <div class="card-title"><Icon name="alert" />沉默商户监控</div>
-        <button class="btn-outline export-btn" @click="exportExcel">导出 Excel</button>
+        <button class="btn-outline export-btn" @click="exportExcel">导出全部 Excel</button>
       </div>
       <div class="season-tip-wrap">
         <button class="season-pill" type="button" :aria-expanded="seasonTipOpen" @click="seasonTipOpen = !seasonTipOpen">
@@ -213,7 +222,7 @@ onMounted(() => {
           :danger="c.tone === 'err'"
           :pulse="c.pulse"
           interactive
-          :active="level === c.key"
+          :active="Boolean(level) && level === c.key"
           :stagger-index="i"
           @click="selectTriage(c.key)"
         />

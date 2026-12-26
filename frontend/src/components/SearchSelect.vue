@@ -12,6 +12,7 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue'])
 
 const rootRef = ref(null)
+const triggerRef = ref(null)
 const inputRef = ref(null)
 const listRef = ref(null)
 const open = ref(false)
@@ -60,12 +61,14 @@ function select(val) {
   emit('update:modelValue', val)
   open.value = false
   keyword.value = ''
+  nextTick(() => triggerRef.value && triggerRef.value.focus())
 }
 
 function onKeydown(e) {
   if (!open.value) return
   if (e.key === 'Escape') {
     open.value = false
+    nextTick(() => triggerRef.value && triggerRef.value.focus())
   } else if (e.key === 'ArrowDown') {
     e.preventDefault()
     activeIdx.value = Math.min(filtered.value.length - 1, activeIdx.value + 1)
@@ -92,15 +95,16 @@ onUnmounted(() => document.removeEventListener('pointerdown', onDocClick))
 <template>
   <div ref="rootRef" class="ss-wrap">
     <button
+      ref="triggerRef"
       type="button"
       class="ss-trigger"
-      :class="{ open }"
+      :class="{ open, 'has-clear': Boolean(modelValue) }"
       @click="toggle"
     >
       <span class="ss-text" :title="displayText">{{ displayText }}</span>
-      <button v-if="modelValue" type="button" class="ss-clear" title="恢复全部商户" aria-label="恢复全部商户" @click.stop="select('')">×</button>
       <Icon name="chevron" :size="14" class="ss-arrow" :class="{ open }" />
     </button>
+    <button v-if="modelValue" type="button" class="ss-clear" title="恢复全部商户" aria-label="恢复全部商户" @click="select('')">×</button>
 
     <Transition name="ss-pop">
       <div v-if="open" class="ss-panel" :class="{ 'open-up': openUp }">
@@ -168,6 +172,9 @@ onUnmounted(() => document.removeEventListener('pointerdown', onDocClick))
 .ss-trigger.open {
   border-color: var(--primary);
 }
+.ss-trigger.has-clear {
+  padding-right: 48px;
+}
 .ss-text {
   flex: 1;
   min-width: 0;
@@ -176,6 +183,10 @@ onUnmounted(() => document.removeEventListener('pointerdown', onDocClick))
   white-space: nowrap;
 }
 .ss-clear {
+  position: absolute;
+  top: 50%;
+  right: 26px;
+  transform: translateY(-50%);
   width: 18px;
   height: 18px;
   border: none;
@@ -190,6 +201,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', onDocClick))
   flex-shrink: 0;
   cursor: pointer;
   padding: 0;
+  z-index: 2;
 }
 .ss-clear:hover {
   background: var(--border-subtle);
@@ -226,6 +238,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', onDocClick))
   transform-origin: top center;
 }
 .ss-pop-enter-from, .ss-pop-leave-to { opacity: 0; transform: scale(0.97) translateY(-4px); }
+.ss-panel.open-up.ss-pop-enter-from, .ss-panel.open-up.ss-pop-leave-to { transform: scale(0.97) translateY(4px); }
 .ss-search-box {
   display: flex;
   align-items: center;

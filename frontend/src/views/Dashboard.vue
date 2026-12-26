@@ -120,7 +120,7 @@ const trendOption = computed(() => ({
   grid: { left: 8, right: 16, bottom: 8, top: 40, containLabel: true },
   xAxis: {
     type: 'category',
-    data: trend.value.map(d => d.label.slice(5)),
+    data: trend.value.map(d => trendUnit.value === 'month' ? d.label : d.label.slice(5)),
     axisLine: { lineStyle: { color: CHART_COLORS.axisLine } },
     axisLabel: { color: CHART_COLORS.slate, fontSize: 11, fontFamily: MONO_FONT, hideOverlap: true }
   },
@@ -147,16 +147,17 @@ const channelOption = computed(() => donutOption(
 
 const TOP3_COLORS = ['#F59E0B', '#94A3B8', '#FB923C']
 const merchantOption = computed(() => {
-  const data = [...topMerchants.value].reverse()
+  const rawList = topMerchants.value || []
+  const ordered = [...rawList].reverse()
   const axisLabel = m => {
     const raw = m.name || ''
     return raw.length > 14 ? raw.slice(0, 14) + '…' : raw
   }
   return hbarRankOption(
-    data.map((m, idx) => ({
+    rawList.map((m, idx) => ({
       name: axisLabel(m),
       value: m.gmv,
-      rank: data.length - idx,
+      rank: idx + 1,
       raw: m
     })),
     {
@@ -166,7 +167,7 @@ const merchantOption = computed(() => {
         trigger: 'axis', axisPointer: { type: 'shadow' },
         formatter: p => {
           if (!p || !p.length) return ''
-          const item = data[p[0].dataIndex] || {}
+          const item = ordered[p[0].dataIndex] || {}
           const ch = item.channel_label ? `（${escapeHtml(item.channel_label)}）` : ''
           return `${escapeHtml(item.name || p[0].name)}${ch}<br/>GMV: ¥${fmtMoney(p[0].value)}`
         },
@@ -174,8 +175,8 @@ const merchantOption = computed(() => {
       },
       series: [{
         name: 'GMV', type: 'bar', barWidth: '54%',
-        data: data.map((m, idx) => {
-          const rank = data.length - idx
+        data: ordered.map((m, idx) => {
+          const rank = ordered.length - idx
           return {
             value: m.gmv,
             itemStyle: {
@@ -194,7 +195,8 @@ const merchantOption = computed(() => {
 
 const peakHour = computed(() => {
   if (!hourly.value.length) return null
-  return hourly.value.reduce((best, h) => (h.orders > (best?.orders || -1) ? h : best), null)
+  const best = hourly.value.reduce((b, h) => (h.orders > (b?.orders || -1) ? h : b), null)
+  return best && best.orders > 0 ? best : null
 })
 const hourlyOption = computed(() => ({
   tooltip: { trigger: 'axis', ...BASE_TOOLTIP },
@@ -256,7 +258,7 @@ const hourlyOption = computed(() => ({
       </KpiCard>
     </div>
 
-    <template v-if="loading">
+    <template v-if="loading && !overview">
       <SkeletonBlock preset="charts8_4" height="300px" />
       <SkeletonBlock preset="charts2" height="320px" />
     </template>
@@ -279,9 +281,8 @@ const hourlyOption = computed(() => ({
                 @click="trendUnit = 'month'; onTrendChange()">按月</button>
             </div>
           </div>
-          <EChart v-if="trend.length" :option="trendOption" :loading="trendLoading"
-            height="300px" mobile-height="230px" name="概览-订单趋势" />
-          <div v-else class="chart-empty">暂无趋势数据</div>
+          <EChart :option="trendOption" :loading="trendLoading" :empty="!trend.length"
+            empty-title="暂无趋势数据" height="300px" mobile-height="230px" name="概览-订单趋势" />
         </div>
 
         <div class="card chart-card span-4">

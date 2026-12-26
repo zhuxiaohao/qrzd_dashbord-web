@@ -6,7 +6,8 @@ import EChart from '../components/EChart.vue'
 import AnalyticsRange from '../components/AnalyticsRange.vue'
 import KpiCard from '../components/KpiCard.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
-import { fmtNum, fmtMoney } from '../utils/format'
+import EmptyState from '../components/EmptyState.vue'
+import { fmtNum, fmtMoney, formatTrendLabels } from '../utils/format'
 import {
   CHART_COLORS, SERIES_PALETTE, MONO_FONT, BASE_TOOLTIP, categoryAxis, valueAxis, topLegend,
   cartesianGrid, lineSeries, barSeries, donutOption, verticalGradient
@@ -75,7 +76,7 @@ const refundTrendOption = computed(() => {
     tooltip: { trigger: 'axis', ...BASE_TOOLTIP },
     legend: topLegend(['退款金额', '退款率']),
     grid: cartesianGrid(36),
-    xAxis: categoryAxis(t.map(x => x.date.slice(5))),
+    xAxis: categoryAxis(formatTrendLabels(t.map(x => x.date))),
     yAxis: [
       valueAxis({ formatter: v => v >= 10000 ? (v / 10000) + '万' : v }),
       valueAxis({ percent: true, splitLine: false })
@@ -122,7 +123,7 @@ const channelBarOption = computed(() => {
   <div class="analytics-page">
     <div v-if="error" class="error-banner">{{ error }}</div>
 
-    <AnalyticsRange :initial-days="90" initial-key="90d" @change="onRangeChange" @refresh="refresh">
+    <AnalyticsRange :initial-days="90" initial-key="90d" :loading="loading" @change="onRangeChange" @refresh="refresh">
       <template #actions>
         <button class="btn-outline" @click="exportExcel">导出明细 Excel</button>
       </template>
@@ -130,6 +131,7 @@ const channelBarOption = computed(() => {
 
     <SkeletonBlock v-if="!data && loading" preset="kpi" :count="6" />
     <template v-else-if="data">
+      <div class="analytics-body" :class="{ 'is-refetching': loading }">
       <div class="kpi-grid six">
         <KpiCard
           v-for="(k, i) in kpis"
@@ -226,8 +228,9 @@ const channelBarOption = computed(() => {
           </div>
         </div>
       </div>
+      </div>
     </template>
-    <SkeletonBlock v-else preset="charts8_4" height="300px" />
+    <EmptyState v-else tone="error" title="渠道数据加载失败" :description="error || '请检查网络后重试'" retry @retry="refresh" />
   </div>
 </template>
 
