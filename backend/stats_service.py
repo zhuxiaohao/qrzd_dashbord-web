@@ -2174,7 +2174,11 @@ def _sub_mature(m_str):
 
 def _term_of_month(m_str):
     y, m = int(m_str[:4]), int(m_str[5:7])
-    return f"{y}年春季学期" if m <= 6 else f"{y}年秋季学期"
+    if 2 <= m <= 7:
+        return f"{y}年春季学期"
+    if m == 1:
+        return f"{y - 1}年秋季学期"
+    return f"{y}年秋季学期"
 
 
 def _rate(a, b):
@@ -2273,7 +2277,7 @@ def get_subscription_analytics(days=365, start=None, end=None):
             WHERE expire_month >= %s AND expire_month <= %s
             GROUP BY bucket
         """, (s_m, e_m))
-        tmap = {0: "到期前（提前续订）", 1: "到期后1-30天", 2: "到期后31-60天", 3: "到期后61-90天"}
+        tmap = {0: "期满前（提前续订）", 1: "期满后1-30天", 2: "期满后31-60天", 3: "期满后61-90天"}
         tm_total = sum(_num(r["users"]) for r in tm_rows)
         timing = sorted([{
             "bucket": r["bucket"],
@@ -2948,8 +2952,8 @@ def get_alerts():
             if rate < 25:
                 alerts.append({
                     "level": "warn", "category": "续订",
-                    "title": f"{lm['expire_month']} 到期批次续订率 {rate:.2f}% 偏低",
-                    "detail": f"到期 {int(_num(lm['ex'])):,} 户，续订 {int(_num(lm['rn'])):,} 户（历史水平约 30%）",
+                    "title": f"{lm['expire_month']} 期满月份续订率 {rate:.2f}% 偏低",
+                    "detail": f"期满 {int(_num(lm['ex'])):,} 人，续订 {int(_num(lm['rn'])):,} 人（历史水平约 30%）",
                     "link": "/subscription",
                 })
 

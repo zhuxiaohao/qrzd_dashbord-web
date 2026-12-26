@@ -105,10 +105,10 @@ function openRankDrawer(dim) {
 
     <SkeletonBlock v-if="loading && !data" preset="kpi" :count="4" />
     <div v-else-if="summary" class="kpi-grid">
-      <KpiCard label="核心套餐销量" icon="box" badge="TOP10" :value="summary.packOrders" unit="笔" caption="套餐排行 TOP10 订单汇总" :stagger-index="0" />
-      <KpiCard label="杂志总册数" icon="book" badge="TOP10" :value="summary.magazineQty" unit="册" caption="杂志排行 TOP10 销量汇总" :stagger-index="1" />
-      <KpiCard label="活跃出版社" icon="layers" badge="TOP10" :value="summary.publisherCount" unit="家" caption="区间内有销量的出版社" :stagger-index="2" />
-      <KpiCard label="区间商品退款额" icon="receipt" badge="警示" badge-tone="warn" :value="summary.refundAmount" prefix="¥" caption="退款商品 TOP10 金额汇总" :stagger-index="3" />
+      <KpiCard label="TOP10 套餐订单" icon="box" badge="TOP10" :value="summary.packOrders" unit="笔" caption="套餐排行 TOP10 订单汇总" :stagger-index="0" />
+      <KpiCard label="TOP10 杂志册数" icon="book" badge="TOP10" :value="summary.magazineQty" unit="册" caption="杂志排行 TOP10 销量汇总" :stagger-index="1" />
+      <KpiCard label="上榜出版社" icon="layers" badge="TOP10" :value="summary.publisherCount" unit="家" caption="排行 TOP10 出版社数量（上限 10 家）" :stagger-index="2" />
+      <KpiCard label="TOP10 退款额" icon="receipt" badge="警示" badge-tone="warn" :value="summary.refundAmount" prefix="¥" caption="退款商品 TOP10 金额汇总" :stagger-index="3" />
     </div>
 
     <template v-if="loading && !data">

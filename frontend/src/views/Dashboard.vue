@@ -227,14 +227,14 @@ const hourlyOption = computed(() => ({
     <SkeletonBlock v-if="loading && !overview" preset="kpi" :count="4" />
     <div v-else-if="overview" class="kpi-grid">
       <KpiCard
-        label="今日日活" icon="users" badge="DAU" badge-tone="info"
+        label="今日下单用户" icon="users" badge="今日" badge-tone="info"
         :value="overview.today.active_users" unit="人" :stagger-index="0"
         caption="今日去重下单用户"
       >
         <div class="kpi-split"><span>订单 {{ fmtNum(overview.today.orders) }}</span><span>GMV ¥{{ fmtMoney(overview.today.gmv) }}</span></div>
       </KpiCard>
       <KpiCard
-        label="本月月活" icon="chart" badge="MAU" badge-tone="info"
+        label="本月下单用户" icon="chart" badge="本月" badge-tone="info"
         :value="overview.month.active_users" unit="人" :stagger-index="1"
         caption="本月去重下单用户"
       >

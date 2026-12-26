@@ -73,8 +73,8 @@ const schoolDrawerCols = [
   { key: 'school_name', label: '学校' },
   { key: 'province_name', label: '省份' },
   { key: 'city_name', label: '城市' },
-  { key: 'expired_users', label: '到期账号', align: 'right', mono: true, format: v => fmtNum(v) },
-  { key: 'renewed_users', label: '续订账号', align: 'right', mono: true, format: v => fmtNum(v) },
+  { key: 'expired_users', label: '期满用户', align: 'right', mono: true, format: v => fmtNum(v) },
+  { key: 'renewed_users', label: '续订用户', align: 'right', mono: true, format: v => fmtNum(v) },
   { key: 'renewal_rate', label: '续订率', align: 'right', mono: true, format: v => v + '%' }
 ]
 async function loadSubSchoolDrawer() {
@@ -103,9 +103,9 @@ const unrenewedDrawerCols = [
   { key: 'province_name', label: '省份' },
   { key: 'city_name', label: '城市' },
   { key: 'grade_name', label: '年级' },
-  { key: 'expire_end', label: '到期日', mono: true },
+  { key: 'expire_end', label: '期满日', mono: true },
   { key: 'mobile', label: '手机号（脱敏）', mono: true },
-  { key: 'uid', label: '账号 UID', align: 'right', mono: true }
+  { key: 'uid', label: '用户 UID', align: 'right', mono: true }
 ]
 async function loadUnrenewedDrawer() {
   if (!selectedMonth.value) return
@@ -177,12 +177,12 @@ const immatureCount = computed(() => (data.value?.monthly || []).filter(m => !m.
 const kpis = computed(() => {
   const s = summary.value
   return [
-    { label: '到期账号数', value: s.expired_users || 0, unit: '户', icon: 'clock', caption: `共 ${(data.value?.monthly || []).length} 个到期批次`, decimals: 0 },
-    { label: '续订账号数', value: s.renewed_users || 0, unit: '户', icon: 'users', caption: '到期后 90 天内再下单', decimals: 0 },
-    { label: '续订率（全部批次）', value: Number(s.renewal_rate || 0), unit: '%', icon: 'chart', caption: '含窗口未走完的批次', decimals: 2 },
-    { label: '已成熟批次续订率', value: Number(s.mature_renewal_rate || 0), unit: '%', icon: 'target', caption: `${s.mature_month_count || 0} 个批次已走完窗口`, decimals: 2 },
-    { label: '到期未续订账号', value: (s.expired_users || 0) - (s.renewed_users || 0), unit: '户', icon: 'alert', caption: `${s.immature_month_count || 0} 个批次窗口尚未走完`, decimals: 0 },
-    { label: '续订判定窗口', value: data.value?.window_days || 90, unit: '天', icon: 'calendar', caption: '到期日后 90 天内再次下单', decimals: 0 }
+    { label: '期满订阅用户', value: s.expired_users || 0, unit: '人', icon: 'clock', caption: `共 ${(data.value?.monthly || []).length} 个期满月份`, decimals: 0 },
+    { label: '已续订用户', value: s.renewed_users || 0, unit: '人', icon: 'users', caption: '期满后 90 天内再下单', decimals: 0 },
+    { label: '续订率（全部月份）', value: Number(s.renewal_rate || 0), unit: '%', icon: 'chart', caption: '含观察期未满的月份', decimals: 2 },
+    { label: '观察期已满续订率', value: Number(s.mature_renewal_rate || 0), unit: '%', icon: 'target', caption: `${s.mature_month_count || 0} 个月份已满 90 天`, decimals: 2 },
+    { label: '期满未续订用户', value: (s.expired_users || 0) - (s.renewed_users || 0), unit: '人', icon: 'alert', caption: `${s.immature_month_count || 0} 个月份观察期未满`, decimals: 0 },
+    { label: '续订观察期', value: data.value?.window_days || 90, unit: '天', icon: 'calendar', caption: '期满日后 90 天内再下单', decimals: 0 }
   ]
 })
 
@@ -197,8 +197,8 @@ const monthlyOption = computed(() => {
         if (!ps || !ps.length) return ''
         const m = ms[ps[0].dataIndex]
         if (!m) return ''
-        return `${escapeHtml(m.month)}（${escapeHtml(m.term)}）${m.mature ? '' : ' · 窗口未走完'}<br/>`
-          + `到期 ${fmtNum(m.expired_users)} 户<br/>续订 ${fmtNum(m.renewed_users)} 户<br/>续订率 ${m.renewal_rate}%`
+        return `${escapeHtml(m.month)}（${escapeHtml(m.term)}）${m.mature ? '' : ' · 观察期未满'}<br/>`
+          + `期满 ${fmtNum(m.expired_users)} 人<br/>续订 ${fmtNum(m.renewed_users)} 人<br/>续订率 ${m.renewal_rate}%`
       }
     },
     legend: topLegend(['已续订', '未续订', '续订率']),
@@ -244,7 +244,7 @@ const timingOption = computed(() => {
         if (!ps || !ps.length) return ''
         const t = ts[ps[0].dataIndex]
         if (!t) return ''
-        return `${escapeHtml(t.label)}<br/>续订 ${fmtNum(t.users)} 户 · 占比 ${t.share}%`
+        return `${escapeHtml(t.label)}<br/>续订 ${fmtNum(t.users)} 人 · 占比 ${t.share}%`
       }
     },
     grid: { left: 8, right: 108, bottom: 16, top: 28, containLabel: true },
@@ -275,7 +275,7 @@ const gradeOption = computed(() => {
         if (!ps || !ps.length) return ''
         const g = gs[ps[0].dataIndex]
         if (!g) return ''
-        return `${escapeHtml(g.grade_name)}<br/>到期 ${fmtNum(g.expired_users)} 户<br/>续订 ${fmtNum(g.renewed_users)} 户<br/>续订率 ${g.renewal_rate}%`
+        return `${escapeHtml(g.grade_name)}<br/>期满 ${fmtNum(g.expired_users)} 人<br/>续订 ${fmtNum(g.renewed_users)} 人<br/>续订率 ${g.renewal_rate}%`
       }
     },
     grid: { left: 8, right: 56, bottom: 12, top: 28, containLabel: true },
@@ -330,23 +330,23 @@ const filteredUnrenewed = computed(() => {
 
       <div class="card chart-card">
         <div class="chart-head">
-          <div class="card-title"><Icon name="chart" />月度续订率（到期账号 / 续订账号 / 续订率）</div>
+          <div class="card-title"><Icon name="chart" />月度续订率（期满用户 / 续订用户 / 续订率）</div>
           <span v-if="immatureCount" class="immature-hint">
-            <Icon name="info" :size="13" />近 {{ immatureCount }} 个月窗口未走完
+            <Icon name="info" :size="13" />近 {{ immatureCount }} 个月观察期未满
           </span>
         </div>
         <div class="kpi-caption sub-note">
-          口径：账号（uid）维度；到期 = 订阅服务期在当月结束；续订 = 到期前下单之后、且不晚于到期日 + 90 天内再次下单。浅色柱表示窗口尚未走完的批次，续订率仍会继续上升。
+          口径：按家长下单账号（uid）去重；期满 = 刊物服务期在当月结束；续订 = 当月最后下单之后、且不晚于期满日 + 90 天内再下单（含多孩/补订，跨学期可能错峰）。浅色柱表示观察期未满的月份，续订率仍会继续上升。
         </div>
-        <EChart :option="monthlyOption" :empty="!(data.monthly || []).length" height="320px" mobile-height="240px" name="订阅续订-月度续订率" />
+        <EChart :option="monthlyOption" :empty="!(data.monthly || []).length" height="320px" mobile-height="240px" name="期满续订-月度续订率" />
       </div>
 
       <div v-if="timingOption" class="card chart-card">
         <div class="chart-head">
-          <div class="card-title"><Icon name="refresh" />续订时效分布（续订发生时间距到期日）</div>
+          <div class="card-title"><Icon name="refresh" />续订时效分布（续订下单时间距期满日）</div>
         </div>
-        <div class="kpi-caption sub-note">口径：区间内全部续订账号按「下单时间相对服务期到期日」分桶。</div>
-        <EChart :option="timingOption" height="230px" mobile-height="210px" name="订阅续订-时效分布" />
+        <div class="kpi-caption sub-note">口径：区间内全部续订用户按「下单时间相对服务期满日」分桶。</div>
+        <EChart :option="timingOption" height="230px" mobile-height="210px" name="期满续订-时效分布" />
       </div>
 
       <div class="chart-grid-2">
@@ -360,19 +360,19 @@ const filteredUnrenewed = computed(() => {
             :height="`${Math.max(420, (data.by_grade || []).length * 32 + 60)}px`"
             :mobile-height="`${Math.max(360, (data.by_grade || []).length * 28 + 60)}px`"
             preserve-landscape-height
-            name="订阅续订-年级续订率"
+            name="期满续订-年级续订率"
           />
           <EmptyState v-else compact title="暂无年级续订数据" />
         </div>
         <div class="card chart-card">
           <div class="chart-head">
-            <div class="card-title"><Icon name="database" />到期账号 TOP15 学校</div>
+            <div class="card-title"><Icon name="database" />期满用户 TOP15 学校</div>
             <button class="btn-more" @click="schoolDrawer.open = true; schoolDrawer.page = 1; loadSubSchoolDrawer()">查看更多 <Icon name="chevron" :size="13" /></button>
           </div>
           <div class="table-scroll table-scroll-y table-sticky-first sub-table">
             <table class="data-table">
               <thead>
-                <tr><th>学校</th><th>省 / 市</th><th class="num">到期账号</th><th class="num">续订账号</th><th class="num">续订率</th></tr>
+                <tr><th>学校</th><th>省 / 市</th><th class="num">期满用户</th><th class="num">续订用户</th><th class="num">续订率</th></tr>
               </thead>
               <tbody>
                 <tr v-for="s in data.by_school" :key="s.school_id">
@@ -391,18 +391,18 @@ const filteredUnrenewed = computed(() => {
 
       <div class="card">
         <div class="chart-head">
-          <div class="card-title"><Icon name="receipt" />到期未续订名单</div>
+          <div class="card-title"><Icon name="receipt" />期满未续订名单</div>
           <div class="sub-head-actions">
             <select class="btn-mini sub-month-select" v-model="selectedMonth" @change="loadUnrenewed">
               <option v-for="m in monthOptions" :key="m.month" :value="m.month">
-                {{ m.month }}（{{ m.term }}{{ m.mature ? '' : ' · 窗口未走完' }}）
+                {{ m.month }}（{{ m.term }}{{ m.mature ? '' : ' · 观察期未满' }}）
               </option>
             </select>
             <button class="btn-more" :disabled="!selectedMonth" @click="unrenewedDrawer.open = true; unrenewedDrawer.page = 1; loadUnrenewedDrawer()">查看更多 <Icon name="chevron" :size="13" /></button>
             <button class="btn-outline" @click="exportUnrenewed">导出名单 Excel</button>
           </div>
         </div>
-        <div class="kpi-caption sub-note">展示按到期日排序的前 200 条（导出前 2000 条），手机号已脱敏。</div>
+        <div class="kpi-caption sub-note">展示按期满日排序的前 200 条（导出前 2000 条），手机号已脱敏。</div>
         <div v-if="canFollowup" class="seg-track followup-filters" role="group" aria-label="跟进状态筛选">
           <button
             v-for="f in FOLLOWUP_FILTERS"
@@ -427,7 +427,7 @@ const filteredUnrenewed = computed(() => {
         <EmptyState
           v-else-if="!unrenewed || unrenewed.count === 0"
           compact
-          title="该批次暂无未续订账号"
+          title="该月份暂无未续订用户"
         />
         <EmptyState
           v-else-if="!filteredUnrenewed.length"
@@ -438,7 +438,7 @@ const filteredUnrenewed = computed(() => {
         <div v-else class="table-scroll table-scroll-y table-sticky-first sub-table">
           <table class="data-table">
             <thead>
-              <tr><th>学校</th><th>省 / 市</th><th>年级</th><th>到期日</th><th>手机号（脱敏）</th><th class="num">账号 UID</th><th v-if="canFollowup">跟进状态</th></tr>
+              <tr><th>学校</th><th>省 / 市</th><th>年级</th><th>期满日</th><th>手机号（脱敏）</th><th class="num">用户 UID</th><th v-if="canFollowup">跟进状态</th></tr>
             </thead>
             <tbody>
               <tr v-for="r in filteredUnrenewed" :key="r.uid">
@@ -462,8 +462,8 @@ const filteredUnrenewed = computed(() => {
 
     <DataDrawer
       :open="schoolDrawer.open"
-      title="到期账号学校排行（全量）"
-      subtitle="按到期账号数降序"
+      title="期满用户学校排行（全量）"
+      subtitle="按期满用户数降序"
       :columns="schoolDrawerCols"
       :rows="schoolDrawer.rows"
       :total="schoolDrawer.total"
@@ -480,7 +480,7 @@ const filteredUnrenewed = computed(() => {
 
     <DataDrawer
       :open="unrenewedDrawer.open"
-      :title="`到期未续订名单 · ${selectedMonth}`"
+      :title="`期满未续订名单 · ${selectedMonth}`"
       subtitle="最多检索前 5000 条，手机号已脱敏"
       width="920px"
       :columns="unrenewedDrawerCols"

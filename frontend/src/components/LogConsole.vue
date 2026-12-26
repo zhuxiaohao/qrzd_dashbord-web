@@ -66,11 +66,18 @@ watch(() => state.logs.length, async () => {
   color: #CBD5E1;
   border-color: #1E293B;
 }
-.console-head :deep(h3) { color: #E2E8F0; }
-.console-head :deep(h3 svg) { color: #60A5FA; }
+.console-head {
+  background: #0F172A;
+  border-bottom-color: #1E293B;
+}
+.console-head h3 { color: #E2E8F0; }
+.console-head h3 svg { color: #60A5FA; }
+.console-count { background: #1E293B; color: #94A3B8; }
 .console-actions { display: flex; align-items: center; gap: 6px; }
-.console-body :deep(.console-empty) { color: #64748B; }
-.console-body :deep(.log-line) {
+.console-body { background: #0B1220; }
+.console-body::-webkit-scrollbar-thumb { background: #334155; }
+.console-body .console-empty { color: #64748B; }
+.console-body .log-line {
   display: flex;
   gap: 8px;
   align-items: baseline;

@@ -584,8 +584,8 @@ button, input, select { font-family: inherit; }
 }
 .console-embedded .console-body {
   height: auto;
-  min-height: 168px;
-  max-height: 300px;
+  min-height: 120px;
+  max-height: 220px;
   flex: 1;
   padding: 10px 12px;
 }

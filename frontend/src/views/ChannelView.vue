@@ -41,7 +41,7 @@ const kpis = computed(() => {
   return [
     { label: '订单数', value: s.orders, unit: '笔', icon: 'receipt', caption: '区间内全部渠道订单', decimals: 0 },
     { label: 'GMV', value: s.gmv, prefix: '¥', icon: 'wallet', caption: '区间成交总额', decimals: 0 },
-    { label: '客单价', value: s.aov, prefix: '¥', icon: 'chart', caption: 'GMV / 订单数', decimals: 2 },
+    { label: '单均金额', value: s.aov, prefix: '¥', icon: 'chart', caption: 'GMV / 订单数', decimals: 2 },
     { label: '退款订单', value: s.refund_orders, unit: '笔', icon: 'close', caption: '发生退款的订单', decimals: 0 },
     { label: '退款金额', value: s.refund_amount, prefix: '¥', icon: 'alert', caption: '区间累计退款额', decimals: 0 },
     {
@@ -199,7 +199,7 @@ const channelBarOption = computed(() => {
             <table class="data-table">
               <thead>
                 <tr>
-                  <th>渠道</th><th class="num">订单数</th><th class="num">订单占比</th><th class="num">GMV</th><th class="num">GMV占比</th><th class="num">客单价</th>
+                  <th>渠道</th><th class="num">订单数</th><th class="num">订单占比</th><th class="num">GMV</th><th class="num">GMV占比</th><th class="num">单均金额</th>
                 </tr>
               </thead>
               <tbody>

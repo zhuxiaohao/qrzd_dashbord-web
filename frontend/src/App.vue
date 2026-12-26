@@ -119,7 +119,7 @@ const navGroups = computed(() => {
         { key: 'user', label: '用户分析', icon: 'users' },
         { key: 'region', label: '区域分析', icon: 'mapPin' },
         { key: 'channel', label: '渠道与质量', icon: 'layers' },
-        { key: 'subscription', label: '订阅续订', icon: 'refresh' },
+        { key: 'subscription', label: '期满续订', icon: 'refresh' },
         { key: 'pay', label: '支付转化', icon: 'wallet' },
         { key: 'school', label: '学校分析', icon: 'building' },
         { key: 'targets', label: '目标与预警', icon: 'target' },

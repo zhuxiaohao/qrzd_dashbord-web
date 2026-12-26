@@ -27,7 +27,7 @@ const kpis = computed(() => {
     { label: '订单数', value: s.orders, unit: '笔', growth: c.orders },
     { label: '区间 GMV', value: s.gmv, prefix: '¥', growth: c.gmv },
     { label: '下单用户', value: s.users, unit: '人', growth: c.users },
-    { label: '客单价', value: Number(s.avg_order_value || 0), prefix: '¥', decimals: 2, growth: c.avg_order_value },
+    { label: '单均金额', value: Number(s.avg_order_value || 0), prefix: '¥', decimals: 2, growth: c.avg_order_value },
     { label: '人均订单', value: Number(s.orders_per_user || 0), unit: '单', decimals: 2, growth: c.orders_per_user },
     { label: '退款率', value: Number(s.refund_rate || 0), unit: '%', decimals: 2, growth: c.refund_rate }
   ]

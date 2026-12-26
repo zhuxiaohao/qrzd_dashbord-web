@@ -68,15 +68,15 @@ def generate(kind="weekly"):
         ["订单数", bs["orders"], bc.get("orders")],
         ["GMV(元)", bs["gmv"], bc.get("gmv")],
         ["下单用户数", bs["users"], bc.get("users")],
-        ["客单价(元)", bs["avg_order_value"], bc.get("avg_order_value")],
+        ["单均金额(元)", bs["avg_order_value"], bc.get("avg_order_value")],
         ["人均订单数", bs["orders_per_user"], bc.get("orders_per_user")],
         ["退款率(%)", bs["refund_rate"], bc.get("refund_rate")],
         ["支付转化率(%)", pay["summary"]["conv_rate"], ""],
         ["未支付订单数", pay["summary"]["orders_unpaid"], ""],
         ["已支付GMV(元)", pay["summary"]["gmv_paid"], ""],
         ["平均支付耗时(分钟)", pay["summary"]["avg_pay_minutes"] if pay["summary"]["avg_pay_minutes"] is not None else "—", ""],
-        ["近1年续订率(%, 全部批次)", sub["summary"]["renewal_rate"], ""],
-        ["近1年续订率(%, 已成熟批次)", sub["summary"]["mature_renewal_rate"], ""],
+        ["近1年续订率(%, 全部月份)", sub["summary"]["renewal_rate"], ""],
+        ["近1年续订率(%, 观察期已满)", sub["summary"]["mature_renewal_rate"], ""],
     ])
 
     ws2 = wb.create_sheet("经营趋势")
@@ -101,10 +101,10 @@ def generate(kind="weekly"):
         for c in pay["channels"]
     ])
 
-    ws6 = wb.create_sheet("订阅续订")
-    _sheet(ws6, ["到期月", "学期", "到期账号数", "续订账号数", "续订率(%)", "批次状态"], [
+    ws6 = wb.create_sheet("期满续订")
+    _sheet(ws6, ["期满月", "学期", "期满用户数", "续订用户数", "续订率(%)", "观察期状态"], [
         [m["month"], m["term"], m["expired_users"], m["renewed_users"], m["renewal_rate"],
-         "已成熟" if m["mature"] else "窗口未走完"] for m in sub["monthly"]
+         "观察期已满" if m["mature"] else "观察期未满"] for m in sub["monthly"]
     ])
     ws6.append([])
     ws6.append(["续订时效分布（近1年）"])

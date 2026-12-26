@@ -62,7 +62,7 @@ const kpis = computed(() => {
       caption: [['同比', yoy.orders]],
     },
     {
-      label: `${y.year || ''}年客单价`,
+      label: `${y.year || ''}年单均金额`,
       numericValue: Number(y.avg_order_value || 0),
       prefix: '¥', decimals: 2,
       caption: [['同比', yoy.avg_order_value]],
@@ -286,7 +286,7 @@ const monthlyRows = computed(() => {
                 <th>统计区间</th>
                 <th class="num">订单数</th>
                 <th class="num">GMV</th>
-                <th class="num">客单价</th>
+                <th class="num">单均金额</th>
                 <th class="num">退款率</th>
                 <th class="num">订单同比</th>
                 <th class="num num-pad">GMV同比</th>

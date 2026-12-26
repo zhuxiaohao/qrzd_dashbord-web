@@ -217,40 +217,40 @@ def _build_subscription(days, start=None, end=None):
     ws.title = "续订汇总"
     rows = [
         ["统计区间", f'{d["period"]["start"]} ~ {d["period"]["end"]}'],
-        ["续订窗口(到期后天数)", d["window_days"]],
-        ["到期账号数(全部批次)", s["expired_users"]],
-        ["续订账号数(全部批次)", s["renewed_users"]],
-        ["续订率(%)(全部批次)", s["renewal_rate"]],
-        ["已成熟批次到期账号数", s["mature_expired_users"]],
-        ["已成熟批次续订账号数", s["mature_renewed_users"]],
-        ["已成熟批次续订率(%)", s["mature_renewal_rate"]],
+        ["续订观察期(期满后天数)", d["window_days"]],
+        ["期满用户数(全部月份)", s["expired_users"]],
+        ["续订用户数(全部月份)", s["renewed_users"]],
+        ["续订率(%)(全部月份)", s["renewal_rate"]],
+        ["观察期已满期满用户数", s["mature_expired_users"]],
+        ["观察期已满续订用户数", s["mature_renewed_users"]],
+        ["观察期已满续订率(%)", s["mature_renewal_rate"]],
     ]
     _style_sheet(ws, ["指标", "数值"], rows)
 
     ws2 = wb.create_sheet("月度续订")
     _style_sheet(
         ws2,
-        ["到期月", "学期", "到期账号数", "续订账号数", "续订率(%)", "批次状态"],
+        ["期满月", "学期", "期满用户数", "续订用户数", "续订率(%)", "观察期状态"],
         [[m["month"], m["term"], m["expired_users"], m["renewed_users"], m["renewal_rate"],
-          "已成熟" if m["mature"] else "窗口未走完(会继续上升)"] for m in d["monthly"]],
+          "观察期已满" if m["mature"] else "观察期未满(会继续上升)"] for m in d["monthly"]],
     )
 
     ws3 = wb.create_sheet("年级续订")
     _style_sheet(
         ws3,
-        ["年级", "到期账号数", "续订账号数", "续订率(%)"],
+        ["年级", "期满用户数", "续订用户数", "续订率(%)"],
         [[g["grade_name"], g["expired_users"], g["renewed_users"], g["renewal_rate"]] for g in d["by_grade"]],
     )
 
     ws4 = wb.create_sheet("学校续订TOP")
     _style_sheet(
         ws4,
-        ["排名", "学校", "省", "市", "到期账号数", "续订账号数", "续订率(%)"],
+        ["排名", "学校", "省", "市", "期满用户数", "续订用户数", "续订率(%)"],
         [[i + 1, r["school_name"], r["province_name"], r["city_name"],
           r["expired_users"], r["renewed_users"], r["renewal_rate"]]
          for i, r in enumerate(d["by_school"])],
     )
-    return _save(wb), f"订阅续订_{_today_str()}.xlsx"
+    return _save(wb), f"期满续订_{_today_str()}.xlsx"
 
 
 def _build_pay(days, start=None, end=None):
@@ -308,16 +308,16 @@ def _build_unrenewed(days, start=None, end=None, month=None):
     d = stats_service.get_unrenewed_accounts(month, limit=2000)
     wb = Workbook()
     ws = wb.active
-    ws.title = "未续订账号名单"
+    ws.title = "未续订用户名单"
     _style_sheet(
         ws,
-        ["账号UID", "学校", "省", "市", "年级", "到期日", "手机号(脱敏)"],
+        ["用户UID", "学校", "省", "市", "年级", "期满日", "手机号(脱敏)"],
         [[r["uid"], r["school_name"], r["province_name"], r["city_name"],
           r["grade_name"], r["expire_end"], r["mobile"]] for r in d["rows"]],
     )
     ws.append([])
-    ws.append([f'到期批次 {d["month"]}（续订窗口 {d["window_days"]} 天，'
-               + ("已成熟" if d["mature"] else "窗口未走完，续订率还会上升")
+    ws.append([f'期满月份 {d["month"]}（续订观察期 {d["window_days"]} 天，'
+               + ("观察期已满" if d["mature"] else "观察期未满，续订率还会上升")
                + "，手机号已脱敏，仅展示前 2000 条）"])
     return _save(wb), f"未续订名单_{d['month']}.xlsx"
 

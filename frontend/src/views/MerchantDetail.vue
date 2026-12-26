@@ -69,62 +69,51 @@ watch(() => state.running, (running, prev) => {
 </script>
 
 <template>
-  <div class="report-form-wrap">
+  <div class="report-form-wrap detail-compact">
     <div v-if="state.error" class="error-banner">{{ state.error }}</div>
-    <div class="card-title"><Icon name="receipt" :size="16" />商户订单与提款明细对账</div>
+    <div class="detail-head">
+      <div class="card-title"><Icon name="receipt" :size="16" />商户订单与提款明细对账</div>
+      <div class="detail-channels">
+        <span class="tag active">农行订单流水明细</span>
+        <span class="tag active">连连提款单明细</span>
+      </div>
+    </div>
 
     <div class="audit-formula" role="note" aria-label="核对公式">
-      <span class="formula-tag mono">AUDIT FORMULA</span>
+      <span class="formula-tag">核对公式</span>
       <code>商户金额 + 1% 服务费 = 净额</code>
       <span class="formula-desc">逐笔核对交易、退款与提款</span>
     </div>
 
     <section class="form-zone">
-      <div class="zone-head"><Icon name="users" :size="14" />导出范围与商户</div>
       <div class="info-grid">
-        <div class="k">导出渠道</div>
-        <div class="v">
-          <span class="tag active">农行订单流水明细</span>
-          <span class="tag active">连连提款单明细</span>
-        </div>
-
         <div class="k">商户筛选</div>
-        <div class="v field-inline">
-          <SearchSelect
-            v-model="state.merchantSelection"
-            :options="state.merchants"
-            all-label="【全部商户】 (导出两渠道所有商户)"
-            placeholder="输入商户名或渠道（农行/连连）筛选..."
-          />
-          <button class="icon-btn" type="button" title="刷新商户列表" :disabled="refreshing" @click="onRefreshMerchants">
-            <Icon name="refresh" :size="15" :class="{ 'spin-icon': refreshing }" />
-          </button>
-          <span class="form-note">{{ state.merchantStatus }}</span>
+        <div class="v detail-merchant-v">
+          <div class="field-inline">
+            <SearchSelect
+              v-model="state.merchantSelection"
+              :options="state.merchants"
+              all-label="【全部商户】 (导出两渠道所有商户)"
+              placeholder="输入商户名或渠道（农行/连连）筛选..."
+            />
+            <button class="icon-btn" type="button" title="刷新商户列表" :disabled="refreshing" @click="onRefreshMerchants">
+              <Icon name="refresh" :size="15" :class="{ 'spin-icon': refreshing }" />
+            </button>
+          </div>
+          <span class="form-note detail-status-note">{{ state.merchantStatus }}</span>
         </div>
 
-        <div class="k">命名规则</div>
+        <div class="k">导出规则</div>
         <div class="v">
-          <span class="tag">商户名（农行）</span>
-          <span class="tag">商户名（连连）</span>
-          <span class="tag">商户名（农行+连连）</span>
-          <span class="form-note">同名商户按渠道分别列出；选「农行+连连」可一次导出并合并。</span>
+          <span class="form-note detail-rule-line">命名：<b>商户名（农行）</b> / <b>（连连）</b> / <b>（农行+连连）</b>，同名按渠道区分，选「农行+连连」可一次导出并合并。</span>
         </div>
-      </div>
-    </section>
 
-    <section class="form-zone">
-      <div class="zone-head"><Icon name="file" :size="14" />Excel 结构与合并策略</div>
-      <div class="info-grid">
-        <div class="k">工作表选项</div>
-        <div class="v">
+        <div class="k">表格选项</div>
+        <div class="v detail-checks">
           <label class="check-row">
             <input type="checkbox" v-model="splitByMonth" />
             按月份拆分工作表（Sheet），附带全期月度汇总表
           </label>
-        </div>
-
-        <div class="k">合并选项</div>
-        <div class="v">
           <label class="check-row" :class="{ 'is-disabled': isSingleChannel }">
             <input type="checkbox" v-model="merge" :disabled="isSingleChannel" />
             合并同一商户的农行与连连明细至单个 Excel（保留原拆分文件）
@@ -134,7 +123,7 @@ watch(() => state.running, (running, prev) => {
       </div>
     </section>
 
-    <div class="btn-group">
+    <div class="btn-group detail-btn-group">
       <button
         class="btn-primary"
         :disabled="state.running || launching"
@@ -150,22 +139,40 @@ watch(() => state.running, (running, prev) => {
 </template>
 
 <style scoped>
+.detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.detail-head .card-title { margin-bottom: 0; }
+.detail-channels { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.detail-channels .tag { font-size: 11px; padding: 2px 8px; }
+.field-inline { display: flex; align-items: center; gap: 8px; width: 100%; }
 .field-inline :deep(.ss-wrap) {
   flex: 1 1 200px;
   min-width: 0;
 }
+.detail-merchant-v { flex-direction: column; align-items: stretch; gap: 4px; }
+.detail-status-note { font-size: 11.5px; line-height: 1.4; }
+.detail-rule-line { font-size: 11.5px; line-height: 1.5; }
+.detail-rule-line b { color: var(--text-sub); font-weight: 500; }
+.detail-checks { flex-direction: column; align-items: flex-start; gap: 6px; }
 .audit-formula {
   display: flex;
   align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin: 14px 0 16px;
-  padding: 11px 14px;
+  gap: 6px 8px;
+  flex-wrap: nowrap;
+  margin: 0 0 10px;
+  padding: 7px 10px;
   border-radius: var(--radius-control);
   background: #0F172A;
   border: 1px solid #1E293B;
   color: #E2E8F0;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  overflow: hidden;
 }
 .formula-tag {
   font-size: 10px;
@@ -175,47 +182,44 @@ watch(() => state.running, (running, prev) => {
   background: rgba(34, 211, 238, 0.14);
   color: #67E8F9;
   font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .audit-formula code {
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
   color: #67E8F9;
   letter-spacing: 0.01em;
+  white-space: nowrap;
 }
-.formula-desc { font-size: 11px; color: #94A3B8; margin-left: auto; }
+.formula-desc { font-size: 11px; color: #94A3B8; margin-left: auto; white-space: nowrap; }
 .form-zone {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-control);
-  padding: 12px 16px 4px;
-  margin-bottom: 14px;
+  padding: 2px 14px;
+  margin-bottom: 10px;
   background: var(--surface-subtle);
 }
-.zone-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-main);
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--border);
-}
-.form-zone .info-grid { margin-top: 2px; }
+.detail-compact .info-grid :deep(.k),
+.detail-compact .info-grid :deep(.v) { padding: 8px 0; }
+.detail-compact .info-grid :deep(.k) { font-size: 12.5px; }
+.detail-btn-group { margin-top: 2px; }
 .check-row.is-disabled { opacity: 0.58; cursor: not-allowed; }
 .merge-reason {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   flex-basis: 100%;
-  margin-top: 4px;
-  padding: 6px 10px;
+  margin-top: 2px;
+  padding: 5px 9px;
   border-radius: var(--radius-control);
   background: var(--status-warn-bg);
   color: var(--status-warn);
   font-size: 11px;
 }
 @media (max-width: 768px) {
+  .audit-formula { flex-wrap: wrap; }
   .formula-desc { margin-left: 0; flex-basis: 100%; }
 }
 </style>

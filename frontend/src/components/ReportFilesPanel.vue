@@ -756,14 +756,15 @@ watch(() => state.running, (running, prev) => {
 }
 .detail-file-list {
   flex: 1;
-  min-height: 200px;
-  max-height: calc(100dvh - 300px);
+  min-height: 180px;
+  max-height: calc(100dvh - 330px);
+  overflow-y: auto;
 }
 .report-files-card {
   padding: 16px 18px;
 }
 .report-files-card .file-item {
-  padding: 8px 8px;
+  padding: 6px 8px;
 }
 </style>
 

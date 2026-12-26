@@ -132,8 +132,8 @@ const detailKpis = computed(() => {
   return [
     { label: '订单数', value: s.orders || 0, unit: '笔', icon: 'receipt', decimals: 0 },
     { label: 'GMV', value: s.gmv || 0, prefix: '¥', icon: 'wallet', decimals: 0 },
-    { label: '下单账号数', value: s.accounts || 0, unit: '个', icon: 'users', decimals: 0 },
-    { label: '客单价', value: s.aov || 0, prefix: '¥', icon: 'chart', decimals: 2 },
+    { label: '下单用户数', value: s.accounts || 0, unit: '人', icon: 'users', decimals: 0 },
+    { label: '单均金额', value: s.aov || 0, prefix: '¥', icon: 'chart', decimals: 2 },
     { label: '退款订单', value: s.refund_orders || 0, unit: '笔', icon: 'close', decimals: 0 },
     { label: '退款率', value: Number(s.refund_rate || 0), unit: '%', icon: 'alert', invertDelta: true, decimals: 2 }
   ]
@@ -218,7 +218,7 @@ const detailGradeOption = computed(() => {
         if (!ps || !ps.length) return ''
         const g = gs[ps[0].dataIndex]
         if (!g) return ''
-        return `${escapeHtml(g.grade_name)}<br/>订单 ${fmtNum(g.orders)} 笔<br/>GMV ¥${fmtMoney(g.gmv)}<br/>账号 ${fmtNum(g.accounts)}`
+        return `${escapeHtml(g.grade_name)}<br/>订单 ${fmtNum(g.orders)} 笔<br/>GMV ¥${fmtMoney(g.gmv)}<br/>用户 ${fmtNum(g.accounts)} 人`
       }
     },
     grid: { left: 8, right: 56, bottom: 12, top: 24, containLabel: true },

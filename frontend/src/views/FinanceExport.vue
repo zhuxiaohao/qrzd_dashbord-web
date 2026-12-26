@@ -59,21 +59,21 @@ watch(() => state.running, (running, prev) => {
 </script>
 
 <template>
-  <div class="report-form-wrap">
+  <div class="report-form-wrap finance-compact">
     <div v-if="state.error" class="error-banner">{{ state.error }}</div>
-    <div class="card-title"><Icon name="file" :size="16" />财务账单对账导出（固定商户）</div>
-    <div class="section-banner">
-      按财务固定商户清单导出农行订单流水与连连提款单明细；若某渠道在选定周期内无数据，自动建立空目录留痕。
+    <div class="finance-head">
+      <div class="card-title"><Icon name="file" :size="16" />财务账单对账导出（固定商户）</div>
+      <div class="finance-channels">
+        <span class="tag active">农行订单流水</span>
+        <span class="tag active">连连提款单明细</span>
+        <span class="tag locked"><Icon name="lock" :size="11" />无数据留空目录</span>
+      </div>
+    </div>
+    <div class="section-banner finance-banner">
+      按固定商户清单导出双渠道明细；若某渠道在选定周期内无数据，自动建立空目录留痕。
     </div>
 
     <div class="info-grid">
-      <div class="k">覆盖渠道</div>
-      <div class="v">
-        <span class="tag active">农行订单流水</span>
-        <span class="tag active">连连提款单明细</span>
-        <span class="tag locked"><Icon name="lock" :size="12" />无数据保留空目录</span>
-      </div>
-
       <div class="k">导出范围</div>
       <div class="v">
         <select v-model="selection" class="control-select" aria-label="导出范围">
@@ -99,8 +99,10 @@ watch(() => state.running, (running, prev) => {
             :aria-pressed="isSelected(ALL_LABEL)"
             @click="selectMerchant(ALL_LABEL)"
           >
-            <span class="chip-dots"><i class="dot-abc"></i><i class="dot-llpay"></i></span>
-            <span class="chip-name">全部商户</span>
+            <span class="chip-top">
+              <span class="chip-dots"><i class="dot-abc"></i><i class="dot-llpay"></i></span>
+              <span class="chip-name">全部商户</span>
+            </span>
             <span class="chip-sub">双渠道汇总</span>
           </button>
           <button
@@ -112,18 +114,20 @@ watch(() => state.running, (running, prev) => {
             :aria-pressed="isSelected(merchantLabels[i])"
             @click="selectMerchant(merchantLabels[i])"
           >
-            <span class="chip-dots">
-              <i v-if="m.abc" class="dot-abc" title="农行"></i>
-              <i v-if="m.llpay" class="dot-llpay" title="连连"></i>
+            <span class="chip-top">
+              <span class="chip-dots">
+                <i v-if="m.abc" class="dot-abc" title="农行"></i>
+                <i v-if="m.llpay" class="dot-llpay" title="连连"></i>
+              </span>
+              <span class="chip-name" :title="m.merchant_name">{{ m.merchant_name }}</span>
             </span>
-            <span class="chip-name" :title="m.merchant_name">{{ m.merchant_name }}</span>
             <span class="chip-sub">{{ m.abc && m.llpay ? '农行 + 连连' : (m.abc ? '仅农行' : '仅连连') }}</span>
           </button>
         </div>
       </div>
     </div>
 
-    <div class="btn-group">
+    <div class="btn-group finance-btn-group">
       <button
         class="btn-primary"
         :disabled="state.running || launching"
@@ -139,18 +143,36 @@ watch(() => state.running, (running, prev) => {
 </template>
 
 <style scoped>
+.finance-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.finance-head .card-title { margin-bottom: 0; }
+.finance-channels { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.finance-channels .tag { font-size: 11px; padding: 2px 7px; }
+.finance-banner { font-size: 12px; padding: 0 0 8px; margin-bottom: 2px; }
+.finance-compact .info-grid :deep(.k),
+.finance-compact .info-grid :deep(.v) { padding: 8px 0; }
+.finance-compact .info-grid :deep(.k) { font-size: 12.5px; }
+.finance-compact .control-select { height: 34px; font-size: 12.5px; }
+.finance-btn-group { margin-top: 6px; }
 .merchant-chips {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
   width: 100%;
 }
 .merchant-chip {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
-  padding: 11px 13px;
+  gap: 2px;
+  padding: 7px 10px;
+  min-width: 0;
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
   background: var(--card-bg);
@@ -170,20 +192,22 @@ watch(() => state.running, (running, prev) => {
   box-shadow: 0 0 0 2px var(--primary-soft);
 }
 .merchant-chip:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
-.chip-dots { display: inline-flex; align-items: center; gap: 5px; margin-bottom: 2px; }
-.chip-dots i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.chip-top { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; }
+.chip-dots { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.chip-dots i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
 .dot-abc { background: #2563EB; box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.15); }
 .dot-llpay { background: #06B6D4; box-shadow: 0 0 0 2px rgba(6, 182, 212, 0.15); }
 .chip-name {
   font-size: 12px;
   font-weight: 600;
-  line-height: 1.4;
-  max-width: 100%;
+  line-height: 1.35;
+  min-width: 0;
+  flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.chip-sub { font-size: 11px; color: var(--text-muted); }
+.chip-sub { font-size: 11px; color: var(--text-muted); padding-left: 11px; }
 .chip-all .chip-name { color: var(--primary); }
 @media (max-width: 768px) {
   .info-grid .v { min-width: 0; }
