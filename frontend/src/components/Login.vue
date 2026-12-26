@@ -1,5 +1,5 @@
 <script setup>
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useStore } from '../store'
 import Icon from './Icon.vue'
 
@@ -9,21 +9,309 @@ const password = ref('')
 const showPwd = ref(false)
 const submitting = ref(false)
 const localError = ref('')
-const clockText = ref('')
-let clockTimer = null
+const dateText = ref('')
+const timeText = ref('')
+const activeIdx = ref(0)
+const showcaseHovered = ref(false)
+const beamAngle = ref(-135)
+const canvasRef = ref(null)
+const dockRef = ref(null)
 
-const capabilities = [
-  { icon: 'chart', value: '19', unit: '页', title: '全链路经营分析', desc: '趋势、区域、订阅与转化全景洞察' },
-  { icon: 'layers', value: '2', unit: '渠道', title: '农行 · 连连对账', desc: '商户金额 + 1% 服务费自动核算' },
-  { icon: 'shield', value: 'T-1', unit: '宽表', title: '秒开与权限隔离', desc: '角色严格隔离，统计口径一致' }
+let clockTimer = null
+let rotateTimer = null
+let rafId = 0
+let cleanupCanvas = null
+
+const ORBIT_MODULES = [
+  {
+    key: 'business',
+    label: '经营分析',
+    short: '营',
+    icon: 'chart',
+    tone: 'cyan',
+    accentHex: '#38BDF8',
+    angleDeg: -135,
+    slotClass: 'orbit-node--tl',
+    tag: '趋势与对比',
+    capability: 'GMV · 订单 · 学期 · 年度同比',
+    detail: '汇聚征订日、月、年全链路销售趋势与同环比波动，辅助精准把握征订季节奏。'
+  },
+  {
+    key: 'product',
+    label: '商品与自研',
+    short: '品',
+    icon: 'book',
+    tone: 'green',
+    accentHex: '#34D399',
+    angleDeg: -45,
+    slotClass: 'orbit-node--tr',
+    tag: '刊物与退款',
+    capability: '套餐排行 · 出版社 · 自研杂志',
+    detail: '直击畅销套餐、杂志销量、年级分布与退款排行，秒级快照支撑选品复盘。'
+  },
+  {
+    key: 'retention',
+    label: '续订与转化',
+    short: '转',
+    icon: 'refresh',
+    tone: 'purple',
+    accentHex: '#A78BFA',
+    angleDeg: 135,
+    slotClass: 'orbit-node--bl',
+    tag: '留存与漏斗',
+    capability: '到期续订 · 支付漏斗 · RFM 分层',
+    detail: '追踪订阅到期续订时效、未支付订单挽回与用户分层留存，沉淀运营跟进闭环。'
+  },
+  {
+    key: 'finance',
+    label: '财务对账',
+    short: '账',
+    icon: 'receipt',
+    tone: 'orange',
+    accentHex: '#FB923C',
+    angleDeg: 45,
+    slotClass: 'orbit-node--br',
+    tag: '双渠道导出',
+    capability: '农行 · 连连 · 税局报送模板',
+    detail: '按商户自动核算交易金额与 1% 平台服务费，一键生成报税与财务对账文件。'
+  }
 ]
 
+const SUMMARY_BULLETS = ['19 页实时分析视图', '农行 · 连连双渠道对账', 'T-1 宽表 + 毫秒级快照']
+const activeModule = computed(() => ORBIT_MODULES[activeIdx.value] || ORBIT_MODULES[0])
+
+/** 选择星环聚焦模块，并按最短圆弧路径旋转雷达扇束 */
+function selectModule(idx) {
+  activeIdx.value = idx
+  const target = ORBIT_MODULES[idx]?.angleDeg ?? -135
+  let delta = ((((target - beamAngle.value) % 360) + 540) % 360) - 180
+  if (delta === -180) delta = 180
+  beamAngle.value += delta
+}
+
+/** 更新左侧实时日期与时钟 */
 function updateClock() {
   const d = new Date()
   const p = n => String(n).padStart(2, '0')
-  clockText.value = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
+  dateText.value = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+  timeText.value = `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
 }
 
+/** 直接更新 CSS 变量驱动认证舱鼠标聚光 */
+function onDockMouseMove(e) {
+  const el = dockRef.value
+  if (!el) return
+  const rect = el.getBoundingClientRect()
+  el.style.setProperty('--spot-x', `${e.clientX - rect.left}px`)
+  el.style.setProperty('--spot-y', `${e.clientY - rect.top}px`)
+}
+
+/** 启动星轨粒子背景画布 */
+function initStarfield() {
+  const canvas = canvasRef.value
+  if (!canvas || typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent)) return
+  let ctx = null
+  try {
+    ctx = canvas.getContext('2d')
+  } catch {
+    return
+  }
+  if (!ctx) return
+
+  const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const palette = ['#60A5FA', '#38BDF8', '#34D399', '#A78BFA', '#FB923C']
+  const hexToRgba = (hex, alpha) => {
+    const clean = hex.replace('#', '')
+    const r = parseInt(clean.slice(0, 2), 16)
+    const g = parseInt(clean.slice(2, 4), 16)
+    const b = parseInt(clean.slice(4, 6), 16)
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`
+  }
+  const createRand = (seed) => {
+    let s = seed
+    return () => {
+      s = (s * 1664525 + 1013904223) % 4294967296
+      return s / 4294967296
+    }
+  }
+
+  let width = window.innerWidth || 1440
+  let height = window.innerHeight || 900
+  let running = true
+  let nodes = []
+  let pulses = []
+  const pointer = { x: -9999, y: -9999, active: false }
+
+  const seedScene = () => {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2)
+    width = window.innerWidth || 1440
+    height = window.innerHeight || 900
+    canvas.width = Math.floor(width * dpr)
+    canvas.height = Math.floor(height * dpr)
+    canvas.style.width = `${width}px`
+    canvas.style.height = `${height}px`
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    const count = width < 768 ? 24 : width < 1200 ? 40 : 56
+    const rand = createRand(20261226)
+    nodes = Array.from({ length: count }, (_, idx) => {
+      const angle = rand() * Math.PI * 2
+      const vel = 0.14 + rand() * 0.26
+      return {
+        x: rand() * width,
+        y: rand() * height,
+        vx: Math.cos(angle) * vel,
+        vy: Math.sin(angle) * vel,
+        r: 1.3 + rand() * 1.8,
+        color: palette[idx % palette.length],
+        phase: rand() * Math.PI * 2,
+        speed: 0.012 + rand() * 0.016
+      }
+    })
+    pulses = []
+  }
+
+  const drawFrame = (time) => {
+    ctx.clearRect(0, 0, width, height)
+    const linkDist = width < 768 ? 118 : 162
+    const pointerDist = 210
+    const accent = activeModule.value.accentHex || '#60A5FA'
+
+    if (!reduced) {
+      for (const n of nodes) {
+        n.x += n.vx
+        n.y += n.vy
+        n.phase += n.speed
+        if (n.x < -24) n.x = width + 24
+        else if (n.x > width + 24) n.x = -24
+        if (n.y < -24) n.y = height + 24
+        else if (n.y > height + 24) n.y = -24
+        if (pointer.active) {
+          const dx = pointer.x - n.x
+          const dy = pointer.y - n.y
+          const d2 = dx * dx + dy * dy
+          if (d2 > 400 && d2 < pointerDist * pointerDist) {
+            const d = Math.sqrt(d2)
+            const pull = (1 - d / pointerDist) * 0.016
+            n.x += (dx / d) * pull * 8
+            n.y += (dy / d) * pull * 8
+          }
+        }
+      }
+    }
+
+    const pairs = []
+    ctx.lineWidth = 1
+    for (let i = 0; i < nodes.length; i += 1) {
+      const a = nodes[i]
+      for (let j = i + 1; j < nodes.length; j += 1) {
+        const b = nodes[j]
+        const dx = a.x - b.x
+        const dy = a.y - b.y
+        const d2 = dx * dx + dy * dy
+        if (d2 < linkDist * linkDist) {
+          const ratio = 1 - Math.sqrt(d2) / linkDist
+          ctx.strokeStyle = hexToRgba('#60A5FA', ratio * 0.16)
+          ctx.beginPath()
+          ctx.moveTo(a.x, a.y)
+          ctx.lineTo(b.x, b.y)
+          ctx.stroke()
+          if (ratio > 0.32 && pairs.length < 28) pairs.push([i, j])
+        }
+      }
+    }
+
+    if (pointer.active) {
+      for (const n of nodes) {
+        const dx = pointer.x - n.x
+        const dy = pointer.y - n.y
+        const d2 = dx * dx + dy * dy
+        if (d2 < pointerDist * pointerDist) {
+          const ratio = 1 - Math.sqrt(d2) / pointerDist
+          ctx.strokeStyle = hexToRgba(accent, ratio * 0.34)
+          ctx.lineWidth = 1.15
+          ctx.beginPath()
+          ctx.moveTo(n.x, n.y)
+          ctx.lineTo(pointer.x, pointer.y)
+          ctx.stroke()
+        }
+      }
+    }
+
+    if (!reduced && pairs.length > 0) {
+      const maxPulses = width < 768 ? 4 : 9
+      if (pulses.length < maxPulses && Math.floor(time / 120) % 2 === 0) {
+        const pair = pairs[Math.floor((time * 0.07 + pulses.length * 7) % pairs.length)]
+        if (pair) pulses.push({ a: pair[0], b: pair[1], t: 0, s: 0.011 + (pulses.length % 3) * 0.004 })
+      }
+      for (let i = pulses.length - 1; i >= 0; i -= 1) {
+        const p = pulses[i]
+        p.t += p.s
+        const a = nodes[p.a]
+        const b = nodes[p.b]
+        if (!a || !b || p.t >= 1) {
+          pulses.splice(i, 1)
+          continue
+        }
+        const px = a.x + (b.x - a.x) * p.t
+        const py = a.y + (b.y - a.y) * p.t
+        const g = ctx.createRadialGradient(px, py, 0, px, py, 10)
+        g.addColorStop(0, hexToRgba(accent, 0.9))
+        g.addColorStop(1, hexToRgba(accent, 0))
+        ctx.fillStyle = g
+        ctx.beginPath()
+        ctx.arc(px, py, 10, 0, Math.PI * 2)
+        ctx.fill()
+      }
+    }
+
+    for (const n of nodes) {
+      const pulse = reduced ? 0.72 : 0.48 + 0.42 * Math.sin(n.phase)
+      const halo = ctx.createRadialGradient(n.x, n.y, 0, n.x, n.y, n.r * 4.2)
+      halo.addColorStop(0, hexToRgba(n.color, 0.34 * pulse))
+      halo.addColorStop(1, hexToRgba(n.color, 0))
+      ctx.fillStyle = halo
+      ctx.beginPath()
+      ctx.arc(n.x, n.y, n.r * 4.2, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.fillStyle = hexToRgba(n.color, 0.88)
+      ctx.beginPath()
+      ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2)
+      ctx.fill()
+    }
+  }
+
+  const tick = (time) => {
+    if (!running) return
+    if (document.visibilityState !== 'hidden') drawFrame(time)
+    rafId = window.requestAnimationFrame(tick)
+  }
+  const onMove = (e) => { pointer.x = e.clientX; pointer.y = e.clientY; pointer.active = true }
+  const onLeave = () => { pointer.active = false }
+  const onResize = () => { seedScene(); if (reduced) drawFrame(0) }
+
+  seedScene()
+  if (reduced) drawFrame(0)
+  else rafId = window.requestAnimationFrame(tick)
+
+  window.addEventListener('resize', onResize)
+  window.addEventListener('mousemove', onMove, { passive: true })
+  window.addEventListener('mouseleave', onLeave)
+  cleanupCanvas = () => {
+    running = false
+    if (rafId) window.cancelAnimationFrame(rafId)
+    window.removeEventListener('resize', onResize)
+    window.removeEventListener('mousemove', onMove)
+    window.removeEventListener('mouseleave', onLeave)
+  }
+}
+
+/** 计算星环四象限锚点坐标 */
+function anchorPos(angleDeg) {
+  const rad = (angleDeg * Math.PI) / 180
+  return { cx: 210 + Math.cos(rad) * 142, cy: 210 + Math.sin(rad) * 142 }
+}
+
+/** 提交账号密码登录 */
 async function onSubmit() {
   if (submitting.value) return
   localError.value = ''
@@ -44,55 +332,203 @@ async function onSubmit() {
 onMounted(() => {
   updateClock()
   clockTimer = window.setInterval(updateClock, 1000)
+  const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  if (!reduced) {
+    rotateTimer = window.setInterval(() => {
+      if (document.visibilityState === 'hidden' || showcaseHovered.value) return
+      selectModule((activeIdx.value + 1) % ORBIT_MODULES.length)
+    }, 4800)
+  }
+  initStarfield()
 })
+
 onUnmounted(() => {
   if (clockTimer) clearInterval(clockTimer)
+  if (rotateTimer) clearInterval(rotateTimer)
+  if (cleanupCanvas) cleanupCanvas()
 })
 </script>
 
 <template>
-  <div class="login-stage">
-    <div class="stage-bg" aria-hidden="true">
-      <div class="stage-grid"></div>
-      <div class="stage-aura aura-one"></div>
-      <div class="stage-aura aura-two"></div>
-    </div>
+  <main class="login-gateway" :data-tone="activeModule.tone">
+    <div class="login-gateway__aurora" aria-hidden="true"></div>
+    <div class="login-gateway__grid" aria-hidden="true"></div>
+    <canvas ref="canvasRef" class="login-starfield" aria-hidden="true"></canvas>
 
-    <div class="stage-container">
-      <section class="showcase-col">
-        <div class="top-meta">
-          <div class="top-brand">
-            <div class="brand-badge"><Icon name="chart" :size="18" /></div>
-            <span class="status-pill"><i class="status-dot"></i>数据中枢 · 实时监测</span>
+    <div class="login-stage">
+      <section
+        class="login-showcase"
+        aria-label="征订运营数据中心核心能力预览"
+        @mouseenter="showcaseHovered = true"
+        @mouseleave="showcaseHovered = false"
+      >
+        <div class="login-showcase__top">
+          <div class="login-brand-mark">
+            <span class="login-brand-mark__emblem" aria-hidden="true">
+              <Icon name="chart" :size="19" />
+            </span>
+            <span class="login-brand-mark__badge">
+              <span class="login-live-pulse" aria-hidden="true"></span>
+              <span>全盘数据中枢 · 实时监测</span>
+            </span>
           </div>
-          <div class="clock-pill mono">{{ clockText }}</div>
+
+          <div class="login-telemetry-clock" aria-hidden="true">
+            <span class="login-telemetry-clock__date">{{ dateText }}</span>
+            <span class="login-telemetry-clock__time mono">{{ timeText }}</span>
+          </div>
         </div>
 
-        <div class="hero-block">
-          <h1>征订运营数据中心</h1>
-          <p>汇聚征订经营趋势、订阅续订、支付转化与双渠道财务对账，辅助全链路精细化运营</p>
+        <div class="login-hero-copy">
+          <h1 class="login-hero-copy__title">征订运营数据中心</h1>
+          <p class="login-hero-copy__desc">
+            汇聚经营分析、商品刊物、续订转化及双渠道财务对账，辅助全链路精细化运营
+          </p>
         </div>
 
-        <div class="cap-grid">
-          <div v-for="(c, idx) in capabilities" :key="c.title" class="cap-card stagger-in" :style="{ '--i': idx }">
-            <div class="cap-icon"><Icon :name="c.icon" :size="16" /></div>
-            <div class="cap-body">
-              <div class="cap-metric"><b>{{ c.value }}</b><span>{{ c.unit }}</span></div>
-              <div class="cap-title">{{ c.title }}</div>
-              <div class="cap-desc">{{ c.desc }}</div>
+        <div class="login-orbital-stage">
+          <div class="login-orbital-ring" :style="{ '--beam-angle': `${beamAngle}deg` }">
+            <svg class="login-orbital-svg" viewBox="0 0 420 420" fill="none" aria-hidden="true" focusable="false">
+              <defs>
+                <radialGradient id="qrzdCoreGlow" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" :stop-color="activeModule.accentHex" stop-opacity="0.28" />
+                  <stop offset="55%" :stop-color="activeModule.accentHex" stop-opacity="0.06" />
+                  <stop offset="100%" :stop-color="activeModule.accentHex" stop-opacity="0" />
+                </radialGradient>
+                <linearGradient id="qrzdBeamGrad" x1="50%" y1="50%" x2="100%" y2="50%">
+                  <stop offset="0%" :stop-color="activeModule.accentHex" stop-opacity="0.34" />
+                  <stop offset="100%" :stop-color="activeModule.accentHex" stop-opacity="0" />
+                </linearGradient>
+              </defs>
+
+              <circle cx="210" cy="210" r="176" fill="url(#qrzdCoreGlow)" />
+              <circle cx="210" cy="210" r="184" class="login-svg-ring login-svg-ring--outer" />
+              <circle cx="210" cy="210" r="142" class="login-svg-ring login-svg-ring--mid" />
+              <circle cx="210" cy="210" r="96" class="login-svg-ring login-svg-ring--inner" />
+              <line x1="210" y1="20" x2="210" y2="400" class="login-svg-axis" />
+              <line x1="20" y1="210" x2="400" y2="210" class="login-svg-axis" />
+              <line x1="76" y1="76" x2="344" y2="344" class="login-svg-axis login-svg-axis--diag" />
+              <line x1="344" y1="76" x2="76" y2="344" class="login-svg-axis login-svg-axis--diag" />
+
+              <g class="login-svg-spin-cw">
+                <circle cx="210" cy="210" r="168" class="login-svg-dash-arc" stroke-dasharray="24 14 6 14" />
+                <circle cx="210" cy="42" r="3" fill="#38BDF8" opacity="0.85" />
+                <circle cx="378" cy="210" r="2.5" fill="#34D399" opacity="0.85" />
+                <circle cx="210" cy="378" r="3" fill="#A78BFA" opacity="0.85" />
+                <circle cx="42" cy="210" r="2.5" fill="#FB923C" opacity="0.85" />
+              </g>
+
+              <g class="login-svg-spin-ccw">
+                <circle cx="210" cy="210" r="118" class="login-svg-inner-arc" stroke-dasharray="46 32 12 32" />
+              </g>
+
+              <g class="login-svg-beam">
+                <path d="M210 210 L358 148 A160 160 0 0 1 358 272 Z" fill="url(#qrzdBeamGrad)" />
+                <line x1="210" y1="210" x2="364" y2="210" :stroke="activeModule.accentHex" stroke-width="1.6" stroke-opacity="0.85" />
+                <circle cx="352" cy="210" r="4" :fill="activeModule.accentHex" />
+              </g>
+
+              <g v-for="(item, idx) in ORBIT_MODULES" :key="item.key">
+                <circle
+                  v-if="idx === activeIdx"
+                  :cx="anchorPos(item.angleDeg).cx"
+                  :cy="anchorPos(item.angleDeg).cy"
+                  r="11"
+                  fill="none"
+                  :stroke="item.accentHex"
+                  stroke-width="1.4"
+                  stroke-opacity="0.55"
+                />
+                <circle
+                  :cx="anchorPos(item.angleDeg).cx"
+                  :cy="anchorPos(item.angleDeg).cy"
+                  :r="idx === activeIdx ? 5.2 : 3.6"
+                  :fill="item.accentHex"
+                  :opacity="idx === activeIdx ? 1 : 0.62"
+                />
+              </g>
+
+              <circle cx="210" cy="210" r="64" class="login-svg-pulse-ring" :stroke="activeModule.accentHex" />
+              <circle cx="210" cy="210" r="52" class="login-svg-core-bezel" :stroke="activeModule.accentHex" />
+            </svg>
+
+            <div class="login-orbital-core" aria-live="polite">
+              <span class="login-orbital-core__glyph">{{ activeModule.short }}</span>
+              <span class="login-orbital-core__caption">征订数据核</span>
             </div>
+
+            <button
+              v-for="(item, idx) in ORBIT_MODULES"
+              :key="item.key"
+              type="button"
+              :data-tone="item.tone"
+              class="login-orbit-node"
+              :class="[item.slotClass, { 'login-orbit-node--active': idx === activeIdx }]"
+              :aria-pressed="idx === activeIdx"
+              @click="selectModule(idx)"
+              @mouseenter="selectModule(idx)"
+            >
+              <span class="login-orbit-node__icon" aria-hidden="true">
+                <Icon :name="item.icon" :size="15" />
+              </span>
+              <span class="login-orbit-node__meta">
+                <span class="login-orbit-node__label">{{ item.label }}</span>
+                <span class="login-orbit-node__tag">{{ item.tag }}</span>
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <div class="login-telemetry-deck">
+          <div class="login-module-pills" role="tablist" aria-label="核心业务模块预览">
+            <button
+              v-for="(item, idx) in ORBIT_MODULES"
+              :key="item.key"
+              type="button"
+              role="tab"
+              :aria-selected="idx === activeIdx"
+              :data-tone="item.tone"
+              class="login-module-pill"
+              :class="{ 'login-module-pill--active': idx === activeIdx }"
+              @click="selectModule(idx)"
+            >
+              <span class="login-module-pill__dot" aria-hidden="true"></span>
+              <span>{{ item.label }}</span>
+            </button>
+          </div>
+
+          <div class="login-telemetry-readout">
+            <div class="login-telemetry-readout__head">
+              <span class="login-telemetry-readout__name">{{ activeModule.label }}</span>
+              <span class="login-telemetry-readout__cap">{{ activeModule.capability }}</span>
+            </div>
+            <p class="login-telemetry-readout__desc">{{ activeModule.detail }}</p>
+          </div>
+
+          <div class="login-arch-strip" aria-label="平台核心能力摘要">
+            <span v-for="text in SUMMARY_BULLETS" :key="text" class="login-arch-strip__item">
+              <span class="login-arch-strip__dot" aria-hidden="true"></span>
+              {{ text }}
+            </span>
           </div>
         </div>
       </section>
 
-      <main class="auth-col">
-        <div class="auth-card">
-          <div class="card-head">
-            <div class="card-shield"><Icon name="shield" :size="18" /></div>
-            <div>
-              <h2>身份认证</h2>
-              <p>请使用征订系统账号登录</p>
+      <div class="login-dock-wrap">
+        <div ref="dockRef" class="login-dock glass-card" @mousemove="onDockMouseMove">
+          <div class="login-dock__spotlight" aria-hidden="true"></div>
+
+          <div class="login-dock__header card-head">
+            <div class="login-dock__heading">
+              <span class="login-dock__shield" aria-hidden="true">
+                <Icon name="shield" :size="19" />
+              </span>
+              <div>
+                <h2 class="login-dock__title">身份认证</h2>
+                <p class="login-dock__sub">请使用征订系统内部管理员账号登录</p>
+              </div>
             </div>
+            <span class="login-dock__portal-pill">内部管理</span>
           </div>
 
           <form class="glass-form" @submit.prevent="onSubmit">
@@ -126,6 +562,7 @@ onUnmounted(() => {
                   type="button"
                   class="g-eye"
                   :title="showPwd ? '隐藏密码' : '显示密码'"
+                  :aria-label="showPwd ? '隐藏密码' : '显示密码'"
                   @click="showPwd = !showPwd"
                 >
                   <svg v-if="!showPwd" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
@@ -149,229 +586,433 @@ onUnmounted(() => {
 
             <button type="submit" class="g-submit" :disabled="submitting" :aria-busy="submitting">
               <Icon v-if="submitting" name="spin" :size="15" class="spin-icon" />
-              {{ submitting ? '正在验证身份...' : '登 录' }}
+              <span>{{ submitting ? '正在验证身份...' : '登 录' }}</span>
             </button>
           </form>
 
-          <div class="card-foot">
-            <span class="foot-item"><Icon name="shield" :size="13" />令牌签发校验</span>
-            <span class="foot-item">角色权限严格隔离</span>
+          <div class="login-dock__footer card-foot">
+            <span class="login-dock__security">
+              <Icon name="shield" :size="13" />
+              <span>令牌临期自动续签</span>
+            </span>
+            <span>角色权限严格隔离</span>
           </div>
-          <p class="card-note">支持征订系统管理员账号登录（由管理员开通并启用）</p>
+          <p class="card-note">仅限已开通并启用的内部账号访问</p>
         </div>
-      </main>
+      </div>
     </div>
-  </div>
+  </main>
 </template>
 
 <style scoped>
-.login-stage {
+.login-gateway {
+  --screen-canvas: #050B18;
+  --screen-text: #F8FAFC;
+  --screen-text-muted: #94A3B8;
+  --screen-text-faint: #64748B;
+  --screen-brand: #60A5FA;
+  --screen-brand-rgb: 96, 165, 250;
+  --screen-line-rgb: 148, 163, 184;
+  --brand-rgb: 37, 99, 235;
+  --accent: #38BDF8;
+  --accent-rgb: 56, 189, 248;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+
   position: relative;
   min-height: 100vh;
   min-height: 100dvh;
   width: 100%;
   overflow-x: hidden;
-  background: #060B16;
-  color: #F8FAFC;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px;
+  padding: clamp(20px, 3vw, 44px) clamp(16px, 3.2vw, 48px) calc(clamp(20px, 3vw, 44px) + env(safe-area-inset-bottom));
+  background: var(--screen-canvas);
+  color: var(--screen-text);
+  isolation: isolate;
 }
-.stage-bg {
+.login-gateway[data-tone='cyan'] { --accent: #38BDF8; --accent-rgb: 56, 189, 248; }
+.login-gateway[data-tone='green'] { --accent: #34D399; --accent-rgb: 52, 211, 153; }
+.login-gateway[data-tone='purple'] { --accent: #A78BFA; --accent-rgb: 167, 139, 250; }
+.login-gateway[data-tone='orange'] { --accent: #FB923C; --accent-rgb: 251, 146, 60; }
+
+.login-gateway__aurora {
   position: fixed;
   inset: 0;
-  pointer-events: none;
   z-index: 0;
-  overflow: hidden;
-  background: radial-gradient(ellipse 80% 70% at 22% 42%, #0E1C3A 0%, #060B16 68%);
+  pointer-events: none;
+  background:
+    radial-gradient(62% 54% at 22% 38%, rgba(var(--accent-rgb), 0.14) 0%, rgba(5, 11, 24, 0) 70%),
+    radial-gradient(48% 52% at 84% 18%, rgba(var(--brand-rgb), 0.18) 0%, rgba(5, 11, 24, 0) 68%),
+    radial-gradient(46% 42% at 78% 88%, rgba(var(--screen-brand-rgb), 0.09) 0%, rgba(5, 11, 24, 0) 72%);
+  transition: background 500ms var(--ease);
 }
-.stage-grid {
-  position: absolute;
+.login-gateway__grid {
+  position: fixed;
   inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.45;
   background-image:
-    linear-gradient(rgba(96, 165, 250, 0.06) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(96, 165, 250, 0.06) 1px, transparent 1px);
-  background-size: 44px 44px;
-  mask-image: radial-gradient(ellipse 75% 75% at 35% 45%, #000 20%, transparent 100%);
-  -webkit-mask-image: radial-gradient(ellipse 75% 75% at 35% 45%, #000 20%, transparent 100%);
+    linear-gradient(to right, rgba(var(--screen-line-rgb), 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(var(--screen-line-rgb), 0.06) 1px, transparent 1px);
+  background-size: 64px 64px;
+  -webkit-mask-image: radial-gradient(78% 72% at 46% 48%, rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0) 100%);
+  mask-image: radial-gradient(78% 72% at 46% 48%, rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0) 100%);
 }
-.stage-aura { position: absolute; border-radius: 50%; filter: blur(80px); }
-.aura-one { width: 460px; height: 460px; top: -120px; left: 8%; background: rgba(37, 99, 235, 0.24); }
-.aura-two { width: 380px; height: 380px; bottom: -140px; right: 12%; background: rgba(79, 70, 229, 0.22); }
+.login-starfield { position: fixed; inset: 0; z-index: 1; pointer-events: none; }
 
-.stage-container {
+.login-stage {
   position: relative;
-  z-index: 1;
+  z-index: 2;
   width: 100%;
-  max-width: 1080px;
+  max-width: 1240px;
   display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
-  gap: clamp(24px, 4vw, 56px);
+  grid-template-columns: minmax(0, 1.22fr) minmax(380px, 444px);
   align-items: center;
+  gap: clamp(28px, 4.4vw, 68px);
+  animation: loginStageEnter 520ms var(--ease) both;
 }
-.top-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 32px;
+@keyframes loginStageEnter {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
 }
-.top-brand { display: flex; align-items: center; gap: 12px; }
-.brand-badge {
-  width: 36px;
-  height: 36px;
-  border-radius: var(--radius-control);
-  background: var(--brand-gradient);
-  display: flex;
+
+.login-showcase { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.login-showcase__top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; }
+.login-brand-mark { display: inline-flex; align-items: center; gap: 12px; min-width: 0; }
+.login-brand-mark__emblem {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 8px 20px rgba(37, 99, 235, 0.35);
+  color: #FFFFFF;
+  background: linear-gradient(145deg, #2563EB 0%, #4F46E5 100%);
+  box-shadow: 0 6px 20px rgba(37, 99, 235, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.28);
 }
-.status-pill {
+.login-brand-mark__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  border-radius: 9999px;
+  border: 1px solid rgba(var(--screen-line-rgb), 0.24);
+  background: rgba(17, 34, 68, 0.62);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--screen-text-muted);
+  white-space: nowrap;
+}
+.login-live-pulse {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: #34D399;
+  box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.65);
+  animation: loginPulseDot 2.4s ease-out infinite;
+}
+@keyframes loginPulseDot {
+  0% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.65); }
+  70% { box-shadow: 0 0 0 7px rgba(52, 211, 153, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0); }
+}
+.login-telemetry-clock {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 5px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(var(--screen-line-rgb), 0.16);
+  background: rgba(17, 34, 68, 0.42);
+  white-space: nowrap;
+}
+.login-telemetry-clock__date { font-size: 12px; color: var(--screen-text-faint); letter-spacing: 0.04em; }
+.login-telemetry-clock__time { font-size: 14px; font-weight: 600; color: var(--screen-brand); letter-spacing: 0.04em; }
+
+.login-hero-copy { display: flex; flex-direction: column; gap: 8px; }
+.login-hero-copy__title {
+  margin: 0;
+  font-size: clamp(26px, 2.8vw, 38px);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+  color: var(--screen-text);
+}
+.login-hero-copy__desc { margin: 0; max-width: 560px; font-size: 14px; line-height: 1.65; color: var(--screen-text-muted); }
+
+.login-orbital-stage { position: relative; display: flex; align-items: center; justify-content: center; padding: 2px 0; }
+.login-orbital-ring { position: relative; width: min(516px, 100%); height: 316px; display: flex; align-items: center; justify-content: center; }
+.login-orbital-svg { width: 312px; height: 312px; overflow: visible; pointer-events: none; }
+.login-svg-ring { stroke: rgba(var(--screen-line-rgb), 0.16); stroke-width: 1; }
+.login-svg-ring--mid { stroke: rgba(var(--screen-line-rgb), 0.22); }
+.login-svg-ring--inner { stroke: rgba(var(--accent-rgb), 0.28); transition: stroke 320ms var(--ease); }
+.login-svg-axis { stroke: rgba(var(--screen-line-rgb), 0.1); stroke-width: 1; }
+.login-svg-axis--diag { stroke-dasharray: 4 6; stroke: rgba(var(--screen-line-rgb), 0.14); }
+.login-svg-dash-arc { stroke: rgba(var(--screen-brand-rgb), 0.36); stroke-width: 1.4; }
+.login-svg-inner-arc { stroke: rgba(var(--accent-rgb), 0.55); stroke-width: 1.8; transition: stroke 320ms var(--ease); }
+.login-svg-spin-cw { transform-origin: 210px 210px; animation: loginOrbitSpin 46s linear infinite; }
+.login-svg-spin-ccw { transform-origin: 210px 210px; animation: loginOrbitSpinReverse 32s linear infinite; }
+@keyframes loginOrbitSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+@keyframes loginOrbitSpinReverse { from { transform: rotate(360deg); } to { transform: rotate(0deg); } }
+.login-svg-beam { transform-origin: 210px 210px; transform: rotate(var(--beam-angle, -135deg)); transition: transform 520ms var(--ease); }
+.login-svg-pulse-ring { stroke-width: 1.2; stroke-opacity: 0.45; transform-origin: 210px 210px; animation: loginCorePulse 3.2s var(--ease) infinite; }
+@keyframes loginCorePulse {
+  0% { transform: scale(0.92); stroke-opacity: 0.62; }
+  70% { transform: scale(1.22); stroke-opacity: 0; }
+  100% { transform: scale(1.22); stroke-opacity: 0; }
+}
+.login-svg-core-bezel { stroke-width: 1.6; stroke-opacity: 0.72; fill: rgba(5, 11, 24, 0.88); transition: stroke 320ms var(--ease); }
+
+.login-orbital-core {
+  position: absolute;
+  width: 96px;
+  height: 96px;
+  border-radius: 9999px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  pointer-events: none;
+  background: radial-gradient(circle at 35% 30%, rgba(var(--accent-rgb), 0.22) 0%, rgba(17, 34, 68, 0.92) 72%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 12px 30px rgba(5, 11, 24, 0.65);
+}
+.login-orbital-core__glyph { font-size: 28px; font-weight: 700; line-height: 1.1; color: var(--accent); transition: color 260ms var(--ease); }
+.login-orbital-core__caption { font-size: 11px; font-weight: 500; color: var(--screen-text-muted); letter-spacing: 0.06em; }
+
+.login-orbit-node {
+  --node-accent: #38BDF8;
+  --node-rgb: 56, 189, 248;
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 13px;
+  border-radius: 12px;
+  border: 1px solid rgba(var(--screen-line-rgb), 0.22);
+  background: rgba(17, 34, 68, 0.76);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: var(--screen-text);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 10px 24px rgba(5, 11, 24, 0.45);
+  transition: transform 220ms var(--ease), border-color 220ms var(--ease), background-color 220ms var(--ease), box-shadow 220ms var(--ease);
+}
+.login-orbit-node[data-tone='cyan'] { --node-accent: #38BDF8; --node-rgb: 56, 189, 248; }
+.login-orbit-node[data-tone='green'] { --node-accent: #34D399; --node-rgb: 52, 211, 153; }
+.login-orbit-node[data-tone='purple'] { --node-accent: #A78BFA; --node-rgb: 167, 139, 250; }
+.login-orbit-node[data-tone='orange'] { --node-accent: #FB923C; --node-rgb: 251, 146, 60; }
+.orbit-node--tl { top: 22px; left: 0; }
+.orbit-node--tr { top: 22px; right: 0; }
+.orbit-node--bl { bottom: 22px; left: 0; }
+.orbit-node--br { bottom: 22px; right: 0; }
+.login-orbit-node:hover { transform: translateY(-2px); border-color: rgba(var(--node-rgb), 0.62); background: rgba(22, 41, 79, 0.9); }
+.login-orbit-node--active {
+  border-color: var(--node-accent);
+  background: rgba(22, 41, 79, 0.94);
+  box-shadow: 0 12px 28px rgba(5, 11, 24, 0.62), 0 0 0 1px rgba(var(--node-rgb), 0.36);
+}
+.login-orbit-node:focus-visible { outline: 2px solid var(--node-accent); outline-offset: 2px; }
+.login-orbit-node__icon {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--node-accent);
+  background: rgba(var(--node-rgb), 0.14);
+  border: 1px solid rgba(var(--node-rgb), 0.28);
+}
+.login-orbit-node__meta { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.login-orbit-node__label { font-size: 13px; font-weight: 600; color: var(--screen-text); white-space: nowrap; }
+.login-orbit-node__tag { font-size: 11px; color: var(--screen-text-faint); white-space: nowrap; }
+.login-orbit-node--active .login-orbit-node__tag { color: var(--node-accent); }
+
+.login-telemetry-deck { display: flex; flex-direction: column; gap: 12px; }
+.login-module-pills { display: flex; flex-wrap: wrap; gap: 8px; }
+.login-module-pill {
+  --pill-accent: #38BDF8;
+  --pill-rgb: 56, 189, 248;
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 11px;
-  color: #93C5FD;
-  background: rgba(37, 99, 235, 0.12);
-  border: 1px solid rgba(96, 165, 250, 0.24);
-  border-radius: var(--radius-pill);
+  padding: 6px 12px;
+  border-radius: 9999px;
+  border: 1px solid rgba(var(--screen-line-rgb), 0.18);
+  background: rgba(17, 34, 68, 0.48);
+  color: var(--screen-text-muted);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 180ms var(--ease), background-color 180ms var(--ease), color 180ms var(--ease);
+}
+.login-module-pill[data-tone='cyan'] { --pill-accent: #38BDF8; --pill-rgb: 56, 189, 248; }
+.login-module-pill[data-tone='green'] { --pill-accent: #34D399; --pill-rgb: 52, 211, 153; }
+.login-module-pill[data-tone='purple'] { --pill-accent: #A78BFA; --pill-rgb: 167, 139, 250; }
+.login-module-pill[data-tone='orange'] { --pill-accent: #FB923C; --pill-rgb: 251, 146, 60; }
+.login-module-pill:hover { border-color: rgba(var(--pill-rgb), 0.5); color: var(--screen-text); }
+.login-module-pill--active { border-color: rgba(var(--pill-rgb), 0.72); background: rgba(var(--pill-rgb), 0.16); color: var(--screen-text); font-weight: 600; }
+.login-module-pill__dot { width: 7px; height: 7px; border-radius: 9999px; background: var(--pill-accent); }
+
+.login-telemetry-readout {
+  padding: 13px 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(var(--accent-rgb), 0.26);
+  background: linear-gradient(135deg, rgba(17, 34, 68, 0.78) 0%, rgba(17, 34, 68, 0.48) 100%);
+  transition: border-color 260ms var(--ease);
+}
+.login-telemetry-readout__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; }
+.login-telemetry-readout__name { font-size: 14px; font-weight: 600; color: var(--accent); transition: color 240ms var(--ease); }
+.login-telemetry-readout__cap { font-size: 12px; color: var(--screen-text-muted); }
+.login-telemetry-readout__desc { margin: 6px 0 0; font-size: 12.5px; line-height: 1.6; color: var(--screen-text-faint); }
+
+.login-arch-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding-top: 2px; }
+.login-arch-strip__item { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--screen-text-faint); }
+.login-arch-strip__dot { width: 5px; height: 5px; border-radius: 9999px; background: rgba(var(--screen-brand-rgb), 0.72); }
+
+.login-dock-wrap { width: 100%; display: flex; justify-content: center; }
+.login-dock {
+  --spot-x: 50%;
+  --spot-y: 0%;
+  position: relative;
+  width: 100%;
+  max-width: 444px;
+  padding: 28px 28px 22px;
+  border-radius: 18px;
+  background: linear-gradient(162deg, rgba(22, 41, 79, 0.86) 0%, rgba(17, 34, 68, 0.92) 55%, rgba(5, 11, 24, 0.94) 100%);
+  border: 1px solid rgba(var(--screen-line-rgb), 0.26);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  box-shadow: 0 24px 64px rgba(5, 11, 24, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  overflow: hidden;
+}
+.login-dock::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 10%;
+  right: 10%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent 0%, rgba(var(--screen-brand-rgb), 0.78) 35%, rgba(var(--accent-rgb), 0.92) 65%, transparent 100%);
+  pointer-events: none;
+}
+.login-dock__spotlight {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(360px circle at var(--spot-x) var(--spot-y), rgba(var(--accent-rgb), 0.14) 0%, rgba(var(--screen-brand-rgb), 0.04) 40%, transparent 72%);
+  transition: opacity 280ms var(--ease);
+}
+.login-dock:hover .login-dock__spotlight { opacity: 1; }
+.login-dock > *:not(.login-dock__spotlight) { position: relative; z-index: 1; }
+
+.login-dock__header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.login-dock__heading { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.login-dock__shield {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--screen-brand);
+  background: rgba(var(--screen-brand-rgb), 0.14);
+  border: 1px solid rgba(var(--screen-brand-rgb), 0.34);
+}
+.login-dock__title { margin: 0; font-size: 18px; font-weight: 700; line-height: 1.3; color: var(--screen-text); letter-spacing: -0.01em; }
+.login-dock__sub { margin: 3px 0 0; font-size: 12px; color: var(--screen-text-muted); line-height: 1.45; }
+.login-dock__portal-pill {
+  flex-shrink: 0;
   padding: 4px 10px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--screen-brand);
+  background: rgba(var(--screen-brand-rgb), 0.14);
+  border: 1px solid rgba(var(--screen-brand-rgb), 0.32);
   white-space: nowrap;
 }
-.status-dot { width: 6px; height: 6px; border-radius: 50%; background: #10B981; animation: livePulse 2s infinite; }
-.clock-pill { font-size: 11px; color: #64748B; white-space: nowrap; }
 
-.hero-block h1 {
-  margin: 0 0 12px;
-  font-size: clamp(24px, 2.6vw, 34px);
-  font-weight: 650;
-  letter-spacing: -0.02em;
-  color: #F8FAFC;
-}
-.hero-block p {
-  margin: 0 0 28px;
-  font-size: 13.5px;
-  line-height: 1.75;
-  color: #94A3B8;
-  max-width: 460px;
-}
-.cap-grid { display: flex; flex-direction: column; gap: 10px; }
-.cap-card {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 14px 16px;
-  background: rgba(15, 23, 42, 0.62);
-  border: 1px solid rgba(96, 165, 250, 0.14);
-  border-radius: var(--radius-card);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  transition: transform 220ms var(--ease-out-expo), border-color 180ms ease;
-}
-.cap-card:hover { transform: translateY(-2px); border-color: rgba(96, 165, 250, 0.38); }
-.cap-icon {
-  width: 34px;
-  height: 34px;
-  border-radius: var(--radius-control);
-  background: rgba(37, 99, 235, 0.18);
-  color: #60A5FA;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-.cap-body { min-width: 0; }
-.cap-metric { display: flex; align-items: baseline; gap: 4px; font-family: var(--font-mono); }
-.cap-metric b { font-size: 18px; color: #F8FAFC; }
-.cap-metric span { font-size: 11px; color: #60A5FA; }
-.cap-title { font-size: 12.5px; font-weight: 600; color: #E2E8F0; margin-top: 1px; }
-.cap-desc { font-size: 11.5px; color: #64748B; margin-top: 2px; }
-
-.auth-card {
-  background: #FFFFFF;
-  color: var(--text-main);
-  border: 1px solid rgba(226, 232, 240, 0.9);
-  border-radius: var(--radius-card);
-  box-shadow: 0 24px 60px -12px rgba(2, 6, 23, 0.5);
-  padding: 28px;
-}
-.card-head { display: flex; align-items: center; gap: 12px; margin-bottom: 24px; }
-.card-shield {
-  width: 38px;
-  height: 38px;
-  border-radius: var(--radius-control);
-  background: var(--primary-soft);
-  color: var(--primary);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-.card-head h2 { margin: 0; font-size: 17px; font-weight: 650; color: var(--text-main); }
-.card-head p { margin: 2px 0 0; font-size: 12px; color: var(--text-muted); }
-.glass-form { display: flex; flex-direction: column; gap: 15px; }
+.glass-form { display: flex; flex-direction: column; gap: 16px; }
 .g-field { display: flex; flex-direction: column; gap: 6px; }
-.g-field label { font-size: 12px; font-weight: 500; color: var(--text-sub); }
-.req { color: var(--status-err); margin-right: 2px; }
+.g-field label { font-size: 12.5px; font-weight: 500; color: var(--screen-text-muted); }
+.req { color: #F87171; margin-right: 2px; }
 .g-input-wrap {
   display: flex;
   align-items: center;
   gap: 9px;
-  height: 40px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
+  height: 42px;
+  border: 1px solid rgba(var(--screen-line-rgb), 0.24);
+  border-radius: 10px;
   padding: 0 12px;
-  background: var(--surface-subtle);
-  transition: border-color 160ms ease, box-shadow 160ms ease;
+  background: rgba(5, 11, 24, 0.72);
+  transition: border-color 180ms var(--ease), box-shadow 180ms var(--ease), background-color 180ms var(--ease);
 }
+.g-input-wrap:hover { border-color: rgba(var(--screen-brand-rgb), 0.56); background: rgba(5, 11, 24, 0.84); }
 .g-input-wrap:focus-within {
-  border-color: var(--primary);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+  border-color: var(--screen-brand);
+  background: rgba(5, 11, 24, 0.9);
+  box-shadow: 0 0 0 3px rgba(var(--screen-brand-rgb), 0.22);
 }
-.g-input-wrap > svg { color: var(--text-muted); flex-shrink: 0; }
+.g-input-wrap > svg { color: var(--screen-text-faint); flex-shrink: 0; }
 .g-input-wrap input {
   flex: 1;
   min-width: 0;
   border: none;
   outline: none;
   background: transparent;
-  font-size: 13px;
-  color: var(--text-main);
+  font-size: 13.5px;
+  color: var(--screen-text);
   height: 100%;
 }
-.g-input-wrap input::placeholder { color: var(--text-faint); font-size: 12px; }
-.g-eye {
-  border: none;
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  padding: 2px;
+.g-input-wrap input::placeholder { color: var(--screen-text-faint); font-size: 12.5px; }
+.g-input-wrap input:-webkit-autofill,
+.g-input-wrap input:-webkit-autofill:hover,
+.g-input-wrap input:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 1000px #050B18 inset;
+  box-shadow: 0 0 0 1000px #050B18 inset;
+  -webkit-text-fill-color: #F8FAFC;
+  caret-color: #F8FAFC;
+  transition: background-color 9999s ease-out 0s;
 }
-.g-eye:hover { color: var(--primary); }
+.g-eye { border: none; background: transparent; color: var(--screen-text-faint); cursor: pointer; display: inline-flex; align-items: center; padding: 2px; }
+.g-eye:hover { color: var(--screen-text); }
 .g-error {
   display: flex;
   align-items: center;
   gap: 7px;
-  color: var(--status-err);
-  background: var(--status-err-bg);
-  border: 1px solid var(--status-err-border);
-  border-radius: var(--radius-control);
-  padding: 8px 10px;
+  color: #FCA5A5;
+  background: rgba(220, 38, 38, 0.14);
+  border: 1px solid rgba(248, 113, 113, 0.36);
+  border-radius: 10px;
+  padding: 9px 11px;
   font-size: 12px;
 }
 .g-submit {
+  position: relative;
+  overflow: hidden;
   width: 100%;
-  height: 40px;
-  margin-top: 2px;
+  height: 44px;
+  margin-top: 4px;
   border: none;
-  border-radius: var(--radius-control);
-  background: var(--brand-gradient);
+  border-radius: 11px;
+  background: linear-gradient(135deg, #2563EB 0%, #4F46E5 100%);
   color: #FFFFFF;
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 600;
   letter-spacing: 0.08em;
   cursor: pointer;
@@ -379,57 +1020,82 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  box-shadow: 0 8px 20px -6px rgba(37, 99, 235, 0.45);
-  transition: transform 180ms var(--ease-out-expo), box-shadow 180ms ease;
+  box-shadow: 0 10px 26px rgba(37, 99, 235, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  transition: transform 160ms var(--ease), box-shadow 200ms var(--ease);
 }
-.g-submit:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 12px 24px -6px rgba(37, 99, 235, 0.55); }
+.g-submit::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -120%;
+  width: 70%;
+  height: 100%;
+  background: linear-gradient(115deg, transparent 0%, rgba(255, 255, 255, 0.24) 50%, transparent 100%);
+  transition: left 560ms var(--ease);
+  pointer-events: none;
+}
+@media (hover: hover) {
+  .g-submit:not(:disabled):hover {
+    transform: translateY(-1px);
+    box-shadow: 0 14px 32px rgba(37, 99, 235, 0.54), inset 0 1px 0 rgba(255, 255, 255, 0.34);
+  }
+  .g-submit:not(:disabled):hover::after { left: 145%; }
+}
+.g-submit:not(:disabled):active { transform: scale(0.985); }
 .g-submit:disabled { opacity: 0.72; cursor: not-allowed; }
-.card-foot {
+
+.login-dock__footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-top: 20px;
   padding-top: 14px;
-  border-top: 1px solid var(--border-subtle);
-  font-size: 11px;
-  color: var(--text-muted);
+  border-top: 1px solid rgba(var(--screen-line-rgb), 0.16);
+  font-size: 11.5px;
+  color: var(--screen-text-faint);
 }
-.foot-item { display: inline-flex; align-items: center; gap: 5px; }
-.card-note { margin: 10px 0 0; font-size: 11px; color: var(--text-faint); text-align: center; }
+.login-dock__security { display: inline-flex; align-items: center; gap: 5px; }
+.card-note { margin: -8px 0 0; font-size: 11px; color: var(--screen-text-faint); text-align: center; }
 
-@media (max-width: 900px) {
-  .stage-container { grid-template-columns: minmax(0, 1fr); max-width: 460px; gap: 20px; }
-  .top-meta { margin-bottom: 16px; }
-  .hero-block h1 { font-size: 22px; }
-  .hero-block p { margin-bottom: 16px; }
-  .cap-grid { flex-direction: row; gap: 8px; }
-  .cap-card { flex: 1; flex-direction: column; padding: 10px; }
-  .cap-desc { display: none; }
+@media (max-height: 740px) and (min-width: 1024px) {
+  .login-gateway { padding: 16px 24px; }
+  .login-orbital-ring { height: 248px; }
+  .login-orbital-svg { width: 240px; height: 240px; }
+}
+@media (max-width: 1023px) {
+  .login-stage { grid-template-columns: minmax(0, 1fr); max-width: 520px; gap: 20px; }
+  .login-showcase { gap: 14px; }
+  .login-orbital-stage, .login-telemetry-readout { display: none; }
+  .login-dock { max-width: 100%; }
+}
+@media (max-width: 767px) {
+  .login-gateway { align-items: flex-start; padding: 18px 14px calc(24px + env(safe-area-inset-bottom)); }
+  .login-telemetry-clock, .login-orbital-stage, .login-telemetry-readout, .login-arch-strip { display: none; }
+  .login-hero-copy__title { font-size: 22px; }
+  .login-hero-copy__desc { font-size: 12.5px; }
+  .login-dock { padding: 20px 16px 18px; border-radius: 16px; }
+  .login-dock__header { align-items: center; flex-wrap: wrap; gap: 8px 10px; }
 }
 @media (max-width: 480px) {
-  .login-stage { padding: 16px; align-items: flex-start; }
-  .stage-container { padding-top: 12px; }
-  .clock-pill { display: none; }
-  .auth-card { padding: 20px; }
-  .card-foot { flex-wrap: wrap; justify-content: center; }
+  .login-gateway { padding: 14px 10px calc(20px + env(safe-area-inset-bottom)); }
+  .glass-card { padding: 18px 14px 16px; }
+  .login-dock__footer { flex-wrap: wrap; justify-content: center; }
 }
 @media (max-height: 500px) and (orientation: landscape) {
-  .login-stage { padding: 10px 16px; }
-  .stage-container { max-width: 620px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
-  .top-meta { margin-bottom: 8px; }
-  .hero-block p { display: none; margin-bottom: 10px; }
-  .cap-grid { flex-direction: column; gap: 6px; }
-  .cap-card { flex-direction: row; padding: 8px 10px; }
-  .cap-desc { display: none; }
-  .auth-card { padding: 14px 16px; }
-  .card-head { margin-bottom: 12px; }
-  .card-foot, .card-note { display: none; }
-  .glass-form { gap: 8px; }
-  .g-input-wrap { height: 34px; }
-  .g-submit { height: 34px; }
+  .login-gateway { padding: 10px 16px; }
+  .login-stage { max-width: 680px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+  .login-telemetry-clock, .login-orbital-stage, .login-telemetry-readout, .login-arch-strip, .card-note { display: none; }
+  .login-hero-copy__title { font-size: 20px; }
+  .login-hero-copy__desc { display: none; }
+  .glass-card { padding: 14px 16px; gap: 10px; }
+  .card-head { margin-bottom: 0; }
+  .login-dock__sub { display: none; }
+  .glass-form { gap: 10px; }
+  .g-input-wrap, .g-submit { height: 38px; }
+  .card-foot { padding-top: 8px; font-size: 10.5px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .stage-aura, .status-dot, .stagger-in, .cap-card, .g-submit { animation: none !important; transition: none !important; }
+  .login-stage, .login-live-pulse, .login-svg-spin-cw, .login-svg-spin-ccw, .login-svg-pulse-ring { animation: none; }
+  .login-svg-beam, .login-orbit-node, .g-submit, .g-submit::after, .login-gateway__aurora { transition: none; }
 }
 </style>

@@ -310,32 +310,36 @@ function avatarText() {
         </button>
       </div>
 
-      <template v-for="g in navGroups" :key="g.title">
-        <div class="nav-section-title" :title="g.title">{{ g.title }}</div>
-        <button
-          v-for="n in g.items" :key="n.key"
-          class="nav-item" :class="{ active: current === n.key }"
-          :title="sidebarCollapsed ? n.label : ''"
-          @click="navigate(n.key)"
-          @mouseenter="onNavPrefetch(n.key)"
-          @mouseleave="cancelNavPrefetch"
-          @focus="onNavPrefetch(n.key)"
+      <div class="sidebar-top">
+        <button class="sidebar-collapse-btn" type="button"
+          :title="sidebarCollapsed ? '展开菜单' : '收起侧栏'"
+          :aria-label="sidebarCollapsed ? '展开菜单' : '收起侧栏'"
+          :aria-expanded="!sidebarCollapsed"
+          @click="toggleSidebar"
         >
-          <Icon :name="n.icon" :size="16" />
-          <span class="nav-label">{{ n.label }}</span>
-          <span v-if="n.badge" class="badge">{{ n.badge }}</span>
+          <Icon :name="sidebarCollapsed ? 'sidebarExpand' : 'sidebarCollapse'" :size="16" />
+          <span class="sidebar-collapse-text">{{ sidebarCollapsed ? '展开菜单' : '收起侧栏' }}</span>
         </button>
-      </template>
+      </div>
 
-      <button class="sidebar-collapse-btn" type="button"
-        :title="sidebarCollapsed ? '展开菜单' : '收起侧栏'"
-        :aria-label="sidebarCollapsed ? '展开菜单' : '收起侧栏'"
-        :aria-expanded="!sidebarCollapsed"
-        @click="toggleSidebar"
-      >
-        <Icon :name="sidebarCollapsed ? 'sidebarExpand' : 'sidebarCollapse'" :size="16" />
-        <span class="sidebar-collapse-text">{{ sidebarCollapsed ? '展开菜单' : '收起侧栏' }}</span>
-      </button>
+      <nav class="sidebar-nav" aria-label="主导航">
+        <template v-for="g in navGroups" :key="g.title">
+          <div class="nav-section-title" :title="g.title">{{ g.title }}</div>
+          <button
+            v-for="n in g.items" :key="n.key"
+            class="nav-item" :class="{ active: current === n.key }"
+            :title="sidebarCollapsed ? n.label : ''"
+            @click="navigate(n.key)"
+            @mouseenter="onNavPrefetch(n.key)"
+            @mouseleave="cancelNavPrefetch"
+            @focus="onNavPrefetch(n.key)"
+          >
+            <Icon :name="n.icon" :size="16" />
+            <span class="nav-label">{{ n.label }}</span>
+            <span v-if="n.badge" class="badge">{{ n.badge }}</span>
+          </button>
+        </template>
+      </nav>
     </aside>
 
     <div class="main-wrap">

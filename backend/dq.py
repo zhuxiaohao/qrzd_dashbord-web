@@ -101,6 +101,8 @@ def latest():
         })
     return {
         "check_date": str(rows[0]["check_date"]) if rows else None,
+        "checked": len(out),
+        "passed": sum(1 for x in out if x["ok"]),
         "all_ok": all(x["ok"] for x in out) if out else None,
         "checks": out,
     }

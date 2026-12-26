@@ -107,7 +107,7 @@ button, input, select { font-family: inherit; }
   top: 0;
   height: 100vh;
   height: 100dvh;
-  overflow-y: auto;
+  overflow: hidden;
   border-right: 1px solid var(--border);
 }
 
@@ -152,32 +152,43 @@ button, input, select { font-family: inherit; }
   margin-top: 1px;
 }
 
-/* 侧栏收起/展开按钮（置顶，通栏按钮，样式对齐用户提供的「收起侧栏」参考图） */
+/* 侧栏收起/展开按钮容器（固定在品牌栏下方，菜单区独立滚动） */
+.sidebar-top {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
 .sidebar-collapse-btn {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  width: calc(100% - 20px);
-  margin: auto 10px 14px;
-  padding: 9px 10px;
+  width: 100%;
+  margin: 0;
+  padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
-  background: var(--card-bg);
+  background: var(--surface-subtle);
   color: var(--text-sub);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
   flex-shrink: 0;
   transition: background 0.14s, color 0.14s, border-color 0.14s;
 }
 .sidebar-collapse-btn:hover {
-  background: var(--surface-subtle);
-  color: var(--text-main);
+  background: var(--primary-soft);
+  color: var(--primary);
   border-color: var(--primary-border);
 }
 .sidebar-collapse-btn svg { width: 16px; height: 16px; flex-shrink: 0; color: var(--text-muted); }
 .sidebar-collapse-btn:hover svg { color: var(--primary); }
+.sidebar-nav {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 14px;
+}
 
 .nav-section-title {
   font-size: 11px;
@@ -251,10 +262,11 @@ button, input, select { font-family: inherit; }
   .app-shell.sidebar-collapsed .sidebar { width: 64px; }
   .app-shell.sidebar-collapsed .brand { padding: 0; justify-content: center; }
   .app-shell.sidebar-collapsed .brand-text { display: none; }
+  .app-shell.sidebar-collapsed .sidebar-top { padding: 8px 0; }
   .app-shell.sidebar-collapsed .sidebar-collapse-btn {
     width: 40px;
-    margin: auto auto 14px;
-    padding: 9px 0;
+    margin: 0 auto;
+    padding: 8px 0;
   }
   .app-shell.sidebar-collapsed .sidebar-collapse-text { display: none; }
   .app-shell.sidebar-collapsed .nav-section-title {
@@ -1557,6 +1569,7 @@ button, input, select { font-family: inherit; }
   .menu-toggle-btn { display: inline-flex; }
   .sidebar-close-btn { display: inline-flex; }
   /* 窄屏侧栏为抽屉，隐藏桌面端的收起/展开按钮 */
+  .sidebar-top,
   .sidebar-collapse-btn { display: none; }
   .sidebar-mask {
     display: block;

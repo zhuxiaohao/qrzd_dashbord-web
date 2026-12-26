@@ -163,7 +163,8 @@ async function dlReport(file) {
 
 const healthKpis = computed(() => {
   const checks = dq.value?.checks || []
-  const passRate = checks.length ? (dq.value.passed / checks.length * 100) : null
+  const passedCount = dq.value?.passed ?? checks.filter(c => c.ok).length
+  const passRate = checks.length ? (passedCount / checks.length * 100) : null
   const workerAlive = Boolean(sched.value?.started || sched.value?.mode === 'web(no-scheduler)')
   const abnormal = audit.value.filter(l => Number(l.status_code) >= 400).length
   return [
@@ -173,7 +174,7 @@ const healthKpis = computed(() => {
       unit: passRate === null ? '' : '%',
       decimals: 1,
       icon: 'shield',
-      badge: checks.length ? `${dq.value.passed}/${checks.length} 项` : '暂无数据',
+      badge: checks.length ? `${passedCount}/${checks.length} 项` : '暂无数据',
       badgeTone: dq.value?.all_ok === false ? 'err' : 'ok',
       caption: dq.value?.check_date ? `校验日 ${dq.value.check_date}` : '等待每日 02:00 校验'
     },
@@ -490,7 +491,7 @@ onMounted(loadAll)
 .nowrap { white-space: nowrap; }
 .ellipsis { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dq-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 12px; }
-.pill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: var(--radius-pill); font-size: 11px; font-weight: 500; }
+.pill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: var(--radius-pill); font-size: 11px; font-weight: 500; white-space: nowrap; }
 .pill.ok { background: var(--status-ok-bg); color: var(--status-ok); border: 1px solid var(--status-ok-border); }
 .pill.bad { background: var(--status-err-bg); color: var(--status-err); border: 1px solid var(--status-err-border); }
 .gen-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
