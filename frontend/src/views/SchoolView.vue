@@ -1,10 +1,13 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, nextTick } from 'vue'
 import * as api from '../api'
 import Icon from '../components/Icon.vue'
 import EChart from '../components/EChart.vue'
 import DataDrawer from '../components/DataDrawer.vue'
 import AnalyticsRange from '../components/AnalyticsRange.vue'
+import KpiCard from '../components/KpiCard.vue'
+import SkeletonBlock from '../components/SkeletonBlock.vue'
+import EmptyState from '../components/EmptyState.vue'
 import { fmtNum, fmtMoney, escapeHtml } from '../utils/format'
 import {
   CHART_COLORS, MONO_FONT, BASE_TOOLTIP, categoryAxis, valueAxis, topLegend,
@@ -18,6 +21,8 @@ const { routeQuery, patchQuery } = useRouteState()
 const activeSchoolId = ref(null)
 const detail = ref(null)
 const detailLoading = ref(false)
+let detailReqSeq = 0
+const detailPanel = ref(null)
 
 const drawer = ref({ open: false, loading: false, error: '', rows: [], total: 0, page: 1, pageSize: 20, q: '' })
 let drawerReqSeq = 0
@@ -65,28 +70,38 @@ function onSchoolRangeChange(r) {
   range.value = r
   detail.value = null
   activeSchoolId.value = null
+  ++detailReqSeq
   patchQuery({ school_id: '' })
   load()
 }
 
 async function openDetail(s, syncUrl = true) {
+  const mySeq = ++detailReqSeq
   activeSchoolId.value = s.school_id
   if (syncUrl) patchQuery({ school_id: s.school_id })
   detailLoading.value = true
   error.value = ''
   try {
     const res = await api.getSchoolDetail(s.school_id, range.value.days, range.value.start, range.value.end)
+    if (mySeq !== detailReqSeq) return
     detail.value = res.data
+    await nextTick()
+    if (syncUrl && detailPanel.value) {
+      detailPanel.value.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    }
   } catch (e) {
+    if (mySeq !== detailReqSeq) return
     error.value = e.message || '单校档案加载失败'
     activeSchoolId.value = null
   } finally {
-    detailLoading.value = false
+    if (mySeq === detailReqSeq) detailLoading.value = false
   }
 }
 
 function closeDetail() {
+  ++detailReqSeq
   detail.value = null
+  detailLoading.value = false
   activeSchoolId.value = null
   patchQuery({ school_id: '' })
 }
@@ -103,12 +118,24 @@ const summary = computed(() => data.value?.summary || {})
 const kpis = computed(() => {
   const s = summary.value
   return [
-    { label: '有单学校数', value: fmtNum(s.schools_with_orders), unit: '所', sub: '统计区间内有有效订单' },
-    { label: '学校覆盖率', value: Number(s.coverage_rate || 0).toFixed(2), unit: '%', sub: `历史覆盖 ${fmtNum(s.total_schools)} 所` },
-    { label: '区间订单数', value: fmtNum(s.orders), unit: '笔', sub: '有效交易' },
-    { label: '区间 GMV', value: '¥' + fmtMoney(s.gmv), unit: '', sub: '有效交易金额' },
-    { label: '校均 GMV', value: '¥' + fmtMoney(s.avg_gmv_per_school), unit: '', sub: '按有单学校数平均' },
-    { label: '退款率', value: Number(s.refund_rate || 0).toFixed(2), unit: '%', sub: `${fmtNum(s.refund_orders)} 笔退款` }
+    { label: '有单学校数', value: s.schools_with_orders || 0, unit: '所', icon: 'building', caption: '统计区间内有有效订单', decimals: 0 },
+    { label: '学校覆盖率', value: Number(s.coverage_rate || 0), unit: '%', icon: 'target', caption: `历史覆盖 ${fmtNum(s.total_schools)} 所`, decimals: 2 },
+    { label: '区间订单数', value: s.orders || 0, unit: '笔', icon: 'receipt', caption: '有效交易', decimals: 0 },
+    { label: '区间 GMV', value: s.gmv || 0, prefix: '¥', icon: 'wallet', caption: '有效交易金额', decimals: 0 },
+    { label: '校均 GMV', value: s.avg_gmv_per_school || 0, prefix: '¥', icon: 'chart', caption: '按有单学校数平均', decimals: 0 },
+    { label: '退款率', value: Number(s.refund_rate || 0), unit: '%', icon: 'alert', invertDelta: true, caption: `${fmtNum(s.refund_orders)} 笔退款`, decimals: 2 }
+  ]
+})
+
+const detailKpis = computed(() => {
+  const s = detail.value?.summary || {}
+  return [
+    { label: '订单数', value: s.orders || 0, unit: '笔', icon: 'receipt', decimals: 0 },
+    { label: 'GMV', value: s.gmv || 0, prefix: '¥', icon: 'wallet', decimals: 0 },
+    { label: '下单账号数', value: s.accounts || 0, unit: '个', icon: 'users', decimals: 0 },
+    { label: '客单价', value: s.aov || 0, prefix: '¥', icon: 'chart', decimals: 2 },
+    { label: '退款订单', value: s.refund_orders || 0, unit: '笔', icon: 'close', decimals: 0 },
+    { label: '退款率', value: Number(s.refund_rate || 0), unit: '%', icon: 'alert', invertDelta: true, decimals: 2 }
   ]
 })
 
@@ -134,8 +161,20 @@ const rankOption = computed(() => {
       axisLine: { lineStyle: { color: CHART_COLORS.axisLine } }
     },
     series: [{
-      type: 'bar', data: list.map(s => s.gmv), barMaxWidth: 16,
-      itemStyle: { color: CHART_COLORS.primary, borderRadius: [0, 2, 2, 0] },
+      type: 'bar',
+      barMaxWidth: 16,
+      showBackground: true,
+      backgroundStyle: { color: CHART_COLORS.gridLine, borderRadius: [0, 6, 6, 0] },
+      data: list.map(s => ({
+        value: s.gmv,
+        itemStyle: {
+          color: activeSchoolId.value
+            ? (s.school_id === activeSchoolId.value ? CHART_COLORS.primary : CHART_COLORS.primaryMuted)
+            : CHART_COLORS.primary,
+          opacity: activeSchoolId.value && s.school_id !== activeSchoolId.value ? 0.5 : 1,
+          borderRadius: [0, 6, 6, 0]
+        }
+      })),
       label: { show: true, position: 'right', fontSize: 10, fontFamily: MONO_FONT, color: CHART_COLORS.slate, formatter: p => '¥' + fmtMoney(p.value) }
     }]
   }
@@ -162,7 +201,7 @@ const detailTrendOption = computed(() => {
       valueAxis({ formatter: v => v >= 10000 ? (v / 10000) + '万' : v, splitLine: false })
     ],
     series: [
-      barSeries('订单数', t.map(x => x.orders), { color: CHART_COLORS.slateLight, barMaxWidth: 12 }),
+      barSeries('订单数', t.map(x => x.orders), { color: CHART_COLORS.primaryMuted, barMaxWidth: 12 }),
       lineSeries('GMV', t.map(x => x.gmv), { yAxisIndex: 1 })
     ]
   }
@@ -191,11 +230,17 @@ const detailGradeOption = computed(() => {
     },
     series: [{
       type: 'bar', data: gs.map(g => g.orders), barMaxWidth: 16,
-      itemStyle: { color: CHART_COLORS.primary, borderRadius: [0, 2, 2, 0] },
+      showBackground: true,
+      backgroundStyle: { color: CHART_COLORS.gridLine, borderRadius: [0, 6, 6, 0] },
+      itemStyle: { color: CHART_COLORS.primary, borderRadius: [0, 6, 6, 0] },
       label: { show: true, position: 'right', fontSize: 10, fontFamily: MONO_FONT, color: CHART_COLORS.slate }
     }]
   }
 })
+
+function rankClass(n) {
+  return n <= 3 ? 'top-rank rank-' + n : ''
+}
 </script>
 
 <template>
@@ -208,38 +253,61 @@ const detailGradeOption = computed(() => {
       </template>
     </AnalyticsRange>
 
-    <div v-if="loading && !data" class="card" style="padding:24px;color:var(--text-muted)">加载中...</div>
-
-    <template v-if="data">
+    <SkeletonBlock v-if="!data && loading" preset="kpi" :count="6" />
+    <template v-else-if="data">
       <div class="kpi-grid six">
-        <div v-for="k in kpis" :key="k.label" class="kpi-card">
-          <div class="kpi-top"><span class="kpi-label">{{ k.label }}</span></div>
-          <div class="kpi-value">{{ k.value }}<span class="kpi-unit">{{ k.unit }}</span></div>
-          <div class="kpi-caption">{{ k.sub }}</div>
-        </div>
+        <KpiCard
+          v-for="(k, i) in kpis"
+          :key="k.label"
+          :label="k.label"
+          :value="k.value"
+          :prefix="k.prefix"
+          :unit="k.unit"
+          :decimals="k.decimals"
+          :icon="k.icon"
+          :caption="k.caption"
+          :invert-delta="k.invertDelta"
+          :stagger-index="i"
+        />
       </div>
 
-      <div class="chart-grid-2">
-        <div class="card chart-card">
-          <div class="card-title"><Icon name="chart" />学校 GMV TOP10</div>
-          <EChart v-if="(data.schools || []).length" :option="rankOption" height="340px" mobile-height="280px" name="学校分析-GMV排行" />
-          <div v-else class="chart-empty">暂无数据</div>
+      <div class="bento-grid">
+        <div class="card chart-card span-5">
+          <div class="chart-head">
+            <div class="card-title"><Icon name="chart" />学校 GMV TOP10</div>
+            <span class="school-hint">点击右侧联动</span>
+          </div>
+          <EChart
+            v-if="(data.schools || []).length"
+            :option="rankOption"
+            height="340px"
+            mobile-height="280px"
+            name="学校分析-GMV排行"
+          />
+          <EmptyState v-else compact title="暂无学校排行数据" />
         </div>
-        <div class="card chart-card">
-          <div class="card-title">
-            <Icon name="building" />学校排行 TOP20 <span class="meta">点击行查看档案</span>
+
+        <div class="card chart-card span-7">
+          <div class="chart-head">
+            <div class="card-title"><Icon name="building" />学校排行 TOP20 <span class="meta">点击行查看档案</span></div>
             <button class="btn-more" @click="openSchoolDrawer">查看更多 <Icon name="chevron" :size="13" /></button>
           </div>
-          <div class="table-scroll table-scroll-y table-sticky-first" style="--table-max-h:340px">
+          <div class="table-scroll table-scroll-y table-sticky-first school-table">
             <table class="data-table">
               <thead>
                 <tr><th>学校</th><th>省 / 市</th><th class="num">订单</th><th class="num">GMV</th><th class="num">占比</th><th class="num">退款率</th></tr>
               </thead>
               <tbody>
-                <tr v-for="s in data.schools" :key="s.school_id" class="row-click" :class="{ 'row-active': activeSchoolId === s.school_id }" @click="openDetail(s)">
+                <tr
+                  v-for="s in data.schools"
+                  :key="s.school_id"
+                  class="row-click school-row"
+                  :class="{ 'row-active': activeSchoolId === s.school_id }"
+                  @click="openDetail(s)"
+                >
                   <td class="school-cell">
                     <div class="school-cell-inner">
-                      <span class="rank-badge mono">{{ s.rank }}</span>
+                      <span class="rank-badge mono" :class="rankClass(s.rank)">{{ s.rank }}</span>
                       <span class="school-name" :title="s.school_name">{{ s.school_name }}</span>
                     </div>
                   </td>
@@ -249,47 +317,70 @@ const detailGradeOption = computed(() => {
                   <td class="num">{{ s.share_gmv }}%</td>
                   <td class="num">{{ s.refund_rate }}%</td>
                 </tr>
+                <tr v-if="!data.schools || !data.schools.length"><td colspan="6" class="table-empty">暂无学校数据</td></tr>
               </tbody>
             </table>
           </div>
         </div>
       </div>
 
-      <div v-if="detailLoading" class="card" style="color:var(--text-muted)">单校档案加载中...</div>
+      <div ref="detailPanel">
+        <SkeletonBlock v-if="detailLoading" preset="kpi" :count="6" />
+        <Transition v-else name="panel-reveal">
+          <div v-if="detail" class="card page-stack">
+            <div class="card-title detail-head">
+              <Icon name="building" :size="17" />
+              <div class="detail-head-text">
+                <span>{{ detail.school.school_name }}</span>
+                <span class="meta">{{ detail.school.province_name }} {{ detail.school.city_name }} {{ detail.school.region_name }}</span>
+              </div>
+              <button class="btn-mini detail-close-btn" @click="closeDetail">关闭</button>
+            </div>
 
-      <div v-else-if="detail" class="card page-stack">
-        <div class="card-title detail-head" style="margin-bottom:0">
-          <Icon name="building" style="flex-shrink:0" />
-          <div class="detail-head-text">
-            <span>{{ detail.school.school_name }}</span>
-            <span class="meta">{{ detail.school.province_name }} {{ detail.school.city_name }} {{ detail.school.region_name }}</span>
-          </div>
-          <button class="btn-mini detail-close-btn" @click="closeDetail">关闭</button>
-        </div>
+            <div class="kpi-grid six">
+              <KpiCard
+                v-for="(k, i) in detailKpis"
+                :key="k.label"
+                :label="k.label"
+                :value="k.value"
+                :prefix="k.prefix"
+                :unit="k.unit"
+                :decimals="k.decimals"
+                :icon="k.icon"
+                :invert-delta="k.invertDelta"
+                :stagger-index="i"
+              />
+            </div>
 
-        <div class="kpi-grid six">
-          <div class="kpi-card"><div class="kpi-top"><span class="kpi-label">订单数</span></div><div class="kpi-value">{{ fmtNum(detail.summary.orders) }}<span class="kpi-unit">笔</span></div></div>
-          <div class="kpi-card"><div class="kpi-top"><span class="kpi-label">GMV</span></div><div class="kpi-value">¥{{ fmtMoney(detail.summary.gmv) }}</div></div>
-          <div class="kpi-card"><div class="kpi-top"><span class="kpi-label">下单账号数</span></div><div class="kpi-value">{{ fmtNum(detail.summary.accounts) }}<span class="kpi-unit">个</span></div></div>
-          <div class="kpi-card"><div class="kpi-top"><span class="kpi-label">客单价</span></div><div class="kpi-value">¥{{ detail.summary.aov }}</div></div>
-          <div class="kpi-card"><div class="kpi-top"><span class="kpi-label">退款订单</span></div><div class="kpi-value">{{ fmtNum(detail.summary.refund_orders) }}<span class="kpi-unit">笔</span></div></div>
-          <div class="kpi-card"><div class="kpi-top"><span class="kpi-label">退款率</span></div><div class="kpi-value">{{ detail.summary.refund_rate }}<span class="kpi-unit">%</span></div></div>
-        </div>
-
-        <div class="chart-grid-2">
-          <div class="sub-panel">
-            <div class="card-title"><Icon name="chart" />订单与 GMV 趋势</div>
-            <EChart v-if="(detail.trend || []).length" :option="detailTrendOption" height="280px" mobile-height="220px" name="单校档案-趋势" />
-            <div v-else class="chart-empty">暂无数据</div>
+            <div class="chart-grid-2">
+              <div class="sub-panel">
+                <div class="card-title"><Icon name="chart" />订单与 GMV 趋势</div>
+                <EChart
+                  v-if="(detail.trend || []).length"
+                  :option="detailTrendOption"
+                  height="280px"
+                  mobile-height="220px"
+                  name="单校档案-趋势"
+                />
+                <EmptyState v-else compact title="暂无趋势数据" />
+              </div>
+              <div class="sub-panel">
+                <div class="card-title"><Icon name="file" />年级结构</div>
+                <EChart
+                  v-if="(detail.grades || []).length"
+                  :option="detailGradeOption"
+                  height="280px"
+                  mobile-height="220px"
+                  name="单校档案-年级结构"
+                />
+                <EmptyState v-else compact title="暂无年级结构数据" />
+              </div>
+            </div>
           </div>
-          <div class="sub-panel">
-            <div class="card-title"><Icon name="file" />年级结构</div>
-            <EChart v-if="(detail.grades || []).length" :option="detailGradeOption" height="280px" mobile-height="220px" name="单校档案-年级结构" />
-            <div v-else class="chart-empty">暂无数据</div>
-          </div>
-        </div>
+        </Transition>
       </div>
     </template>
+    <SkeletonBlock v-else preset="charts8_4" height="340px" />
 
     <DataDrawer
       :open="drawer.open"
@@ -314,15 +405,28 @@ const detailGradeOption = computed(() => {
 </template>
 
 <style scoped>
+.school-hint { font-size: 11px; color: var(--text-muted); }
+.school-table { --table-max-h: 340px; }
 .school-cell { max-width: 180px; }
-.school-cell-inner { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.rank-badge { font-size: 11px; color: var(--text-muted); min-width: 18px; flex-shrink: 0; }
+.school-cell-inner { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.rank-badge { font-size: 11px; color: var(--text-muted); min-width: 20px; flex-shrink: 0; }
+.rank-badge.top-rank {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; border-radius: 6px; font-weight: 700;
+}
+.rank-1 { background: #FEF3C7; color: #B45309; }
+.rank-2 { background: #E2E8F0; color: #475569; }
+.rank-3 { background: #FFEDD5; color: #C2410C; }
 .school-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.detail-head { align-items: flex-start; flex-wrap: nowrap; }
+.school-row.row-active td { border-left: 3px solid var(--primary); }
+.school-row.row-active td:first-child { padding-left: 9px; }
+.table-empty { text-align: center; color: var(--text-muted); padding: 24px 12px !important; }
+.detail-head { align-items: center; flex-wrap: nowrap; margin-bottom: 0; }
 .detail-head-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; flex: 1; min-width: 0; word-break: break-word; }
 .detail-head-text .meta { min-width: 0; word-break: break-word; margin-left: 0; }
 .detail-close-btn { margin-left: auto; flex-shrink: 0; }
 @media (max-width: 768px) {
   .school-cell { max-width: 140px; }
+  .school-hint { display: none; }
 }
 </style>

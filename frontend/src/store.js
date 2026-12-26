@@ -42,12 +42,28 @@ const state = reactive({
   fileCache: { tax: [], detail: [], merged: [] },
   // 任务打包 zip（每个模块单独，供一次下载本次任务全部输出）
   packageCache: { tax: [], detail: [], merged: [] },
-  packageOpen: { tax: false, detail: false, merged: false }
+  packageOpen: { tax: false, detail: false, merged: false },
+
+  // 全局浮层通知
+  toasts: []
 })
 
 let pollTimer = null
 let pollInFlight = false
 let visibilityBound = false
+let toastSeq = 0
+
+export function dismissToast(id) {
+  const idx = state.toasts.findIndex(t => t.id === id)
+  if (idx >= 0) state.toasts.splice(idx, 1)
+}
+
+export function showToast(message, type = 'success', duration = 2600) {
+  if (!message) return
+  const id = ++toastSeq
+  state.toasts.push({ id, message: String(message), type })
+  if (duration > 0) setTimeout(() => dismissToast(id), duration)
+}
 // 任务运行时 1 秒刷新进度/日志；空闲时 5 秒轻量探活，避免无意义的高频请求
 const POLL_FAST_MS = 1000
 const POLL_IDLE_MS = 5000
@@ -311,6 +327,8 @@ export function useStore() {
     loadFiles,
     togglePackages,
     openOutputDir,
+    showToast,
+    dismissToast,
     downloadFile: api.downloadFile,
     statusClass: computed(() => {
       if (state.running) return 'running'

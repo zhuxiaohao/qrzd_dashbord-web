@@ -407,3 +407,74 @@ select.btn-mini {
 @media (max-height: 500px) and (orientation: landscape) {
   .screen-card { height: 220px; }
 }
+
+/* ============ 12 列 Bento 网格 ============ */
+.bento-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: var(--gap-md);
+}
+.bento-grid > * { min-width: 0; }
+.span-8 { grid-column: span 8; }
+.span-7 { grid-column: span 7; }
+.span-5 { grid-column: span 5; }
+.span-4 { grid-column: span 4; }
+@media (max-width: 1200px) {
+  .span-8, .span-7, .span-5, .span-4 { grid-column: 1 / -1; }
+}
+
+/* ============ 统一跟进状态徽章（全站唯一定义） ============ */
+.fu-cell { white-space: nowrap; }
+.fu-cell .btn-mini { margin-left: 6px; }
+.fu-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.fu-pending { background: var(--surface-hover); color: var(--text-muted); }
+.fu-following { background: var(--primary-soft); color: var(--primary); }
+.fu-recovered { background: var(--status-ok-bg); color: var(--status-ok); }
+.fu-churned { background: var(--status-err-bg); color: var(--status-err); }
+
+/* ============ 热力图色阶图例与悬浮提示 ============ */
+.hm-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.hm-legend-scale { display: inline-flex; gap: 3px; }
+.hm-legend-scale i {
+  width: 14px;
+  height: 10px;
+  border-radius: 2px;
+  display: inline-block;
+}
+.hm-cell {
+  transition: transform 180ms var(--ease-out-expo), box-shadow 180ms ease;
+  cursor: default;
+}
+.hm-cell:hover {
+  transform: scale(1.08);
+  box-shadow: var(--shadow-card-hover);
+  z-index: 1;
+  position: relative;
+}
+.hm-tooltip {
+  position: fixed;
+  z-index: 95;
+  pointer-events: none;
+  background: rgba(15, 23, 42, 0.92);
+  color: #F8FAFC;
+  backdrop-filter: blur(8px);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 11px;
+  line-height: 1.5;
+  box-shadow: var(--shadow-pop);
+  white-space: nowrap;
+}

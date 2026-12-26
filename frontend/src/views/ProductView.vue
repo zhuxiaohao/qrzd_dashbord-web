@@ -2,6 +2,8 @@
 import { ref, computed } from 'vue'
 import * as api from '../api'
 import Icon from '../components/Icon.vue'
+import KpiCard from '../components/KpiCard.vue'
+import SkeletonBlock from '../components/SkeletonBlock.vue'
 import EChart from '../components/EChart.vue'
 import DataDrawer from '../components/DataDrawer.vue'
 import AnalyticsRange from '../components/AnalyticsRange.vue'
@@ -13,6 +15,18 @@ const { range, data, loading, error, refresh, onRangeChange, exportExcel } = use
   'product',
   (days, start, end) => api.getProductAnalytics(days, 10, start, end)
 )
+
+const summary = computed(() => {
+  const d = data.value
+  if (!d) return null
+  const sum = (arr, key) => (arr || []).reduce((s, x) => s + Number(x[key] || 0), 0)
+  return {
+    packOrders: sum(d.packs, 'orders'),
+    magazineQty: sum(d.magazines, 'quantity'),
+    publisherCount: (d.publishers || []).length,
+    refundAmount: sum(d.refund_top, 'refund_amount')
+  }
+})
 
 const packsOption = computed(() => hbarRankOption(
   (data.value?.packs || []).map(x => ({ name: x.title, value: x.orders })),
@@ -83,48 +97,59 @@ function openRankDrawer(dim) {
   <div class="analytics-page">
     <div v-if="error" class="error-banner">{{ error }}</div>
 
-    <AnalyticsRange :initial-days="90" initial-key="90d" @change="onRangeChange" @refresh="refresh">
+    <AnalyticsRange :initial-days="90" initial-key="90d" :loading="loading" @change="onRangeChange" @refresh="refresh">
       <template #actions>
         <button class="btn-outline" @click="exportExcel">导出明细 Excel</button>
       </template>
     </AnalyticsRange>
 
-    <template v-if="!data && loading">
-      <div class="chart-grid-2 product-skeleton-grid" aria-busy="true" aria-label="商品分析数据加载中">
-        <div v-for="i in 4" :key="i" class="card skeleton-card">
-          <div class="skeleton-line skeleton-title"></div>
-          <div class="skeleton-chart"></div>
-        </div>
-      </div>
-      <div class="card skeleton-card" style="margin-top:16px">
-        <div class="skeleton-line skeleton-title"></div>
-        <div class="skeleton-chart skeleton-chart-sm"></div>
-      </div>
-    </template>
+    <SkeletonBlock v-if="loading && !data" preset="kpi" :count="4" />
+    <div v-else-if="summary" class="kpi-grid">
+      <KpiCard label="核心套餐销量" icon="box" badge="TOP10" :value="summary.packOrders" unit="笔" caption="套餐排行 TOP10 订单汇总" :stagger-index="0" />
+      <KpiCard label="杂志总册数" icon="book" badge="TOP10" :value="summary.magazineQty" unit="册" caption="杂志排行 TOP10 销量汇总" :stagger-index="1" />
+      <KpiCard label="活跃出版社" icon="layers" badge="TOP10" :value="summary.publisherCount" unit="家" caption="区间内有销量的出版社" :stagger-index="2" />
+      <KpiCard label="区间商品退款额" icon="receipt" badge="警示" badge-tone="warn" :value="summary.refundAmount" prefix="¥" caption="退款商品 TOP10 金额汇总" :stagger-index="3" />
+    </div>
 
-    <template v-if="data">
+    <template v-if="loading && !data">
+      <SkeletonBlock preset="charts2" height="300px" />
+      <SkeletonBlock preset="chart" height="280px" />
+    </template>
+    <template v-else-if="data">
       <div class="chart-grid-2">
         <div class="card chart-card">
-          <div class="card-title"><Icon name="file" />套餐销量 TOP 10<button class="btn-more" @click="openRankDrawer('pack')">查看更多 <Icon name="chevron" :size="13" /></button></div>
-          <EChart :option="packsOption" height="300px" mobile-height="260px" name="商品分析-套餐" />
+          <div class="chart-head">
+            <div class="card-title"><Icon name="file" :size="16" />套餐销量 TOP 10</div>
+            <button class="btn-more" type="button" @click="openRankDrawer('pack')">查看更多 <Icon name="chevron" :size="13" /></button>
+          </div>
+          <EChart :option="packsOption" :empty="!(data.packs || []).length" height="300px" mobile-height="260px" name="商品分析-套餐" />
         </div>
         <div class="card chart-card">
-          <div class="card-title"><Icon name="file" />杂志销量 TOP 10<button class="btn-more" @click="openRankDrawer('magazine')">查看更多 <Icon name="chevron" :size="13" /></button></div>
-          <EChart :option="magazinesOption" height="300px" mobile-height="260px" name="商品分析-杂志" />
+          <div class="chart-head">
+            <div class="card-title"><Icon name="file" :size="16" />杂志销量 TOP 10</div>
+            <button class="btn-more" type="button" @click="openRankDrawer('magazine')">查看更多 <Icon name="chevron" :size="13" /></button>
+          </div>
+          <EChart :option="magazinesOption" :empty="!(data.magazines || []).length" height="300px" mobile-height="260px" name="商品分析-杂志" />
         </div>
         <div class="card chart-card">
-          <div class="card-title"><Icon name="chart" />出版社排行 TOP 10<button class="btn-more" @click="openRankDrawer('publisher')">查看更多 <Icon name="chevron" :size="13" /></button></div>
-          <EChart :option="publishersOption" height="300px" mobile-height="260px" name="商品分析-出版社" />
+          <div class="chart-head">
+            <div class="card-title"><Icon name="chart" :size="16" />出版社排行 TOP 10</div>
+            <button class="btn-more" type="button" @click="openRankDrawer('publisher')">查看更多 <Icon name="chevron" :size="13" /></button>
+          </div>
+          <EChart :option="publishersOption" :empty="!(data.publishers || []).length" height="300px" mobile-height="260px" name="商品分析-出版社" />
         </div>
         <div class="card chart-card">
-          <div class="card-title"><Icon name="receipt" />退款商品 TOP 10<button class="btn-more" @click="openRankDrawer('refund')">查看更多 <Icon name="chevron" :size="13" /></button></div>
-          <EChart :option="refundOption" height="300px" mobile-height="260px" name="商品分析-退款商品" />
+          <div class="chart-head">
+            <div class="card-title"><Icon name="receipt" :size="16" />退款商品 TOP 10</div>
+            <button class="btn-more" type="button" @click="openRankDrawer('refund')">查看更多 <Icon name="chevron" :size="13" /></button>
+          </div>
+          <EChart :option="refundOption" :empty="!(data.refund_top || []).length" height="300px" mobile-height="260px" name="商品分析-退款商品" />
         </div>
       </div>
 
       <div class="card chart-card">
-        <div class="card-title"><Icon name="chart" />年级分布（订单数）</div>
-        <EChart :option="gradeOption" height="280px" mobile-height="220px" name="商品分析-年级" />
+        <div class="chart-head"><div class="card-title"><Icon name="chart" :size="16" />年级分布（订单数）</div></div>
+        <EChart :option="gradeOption" :empty="!(data.grades || []).length" height="280px" mobile-height="220px" name="商品分析-年级" />
       </div>
     </template>
 
@@ -148,22 +173,6 @@ function openRankDrawer(dim) {
 </template>
 
 <style scoped>
-.skeleton-card { padding: 16px; }
-.skeleton-line, .skeleton-chart {
-  border-radius: 6px;
-  background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
-  background-size: 200% 100%;
-  animation: product-shimmer 1.4s ease-in-out infinite;
-}
-.skeleton-title { width: 38%; height: 18px; margin-bottom: 14px; }
-.skeleton-chart { width: 100%; height: 280px; }
-.skeleton-chart-sm { height: 220px; }
-@media (max-width: 768px) {
-  .skeleton-chart { height: 240px; }
-  .skeleton-chart-sm { height: 200px; }
-}
-@keyframes product-shimmer {
-  0% { background-position: 200% 0; }
-  100% { background-position: -200% 0; }
-}
+.btn-more :deep(svg) { transition: transform 180ms var(--ease-out-expo); }
+.btn-more:hover :deep(svg) { transform: translateX(2px); }
 </style>

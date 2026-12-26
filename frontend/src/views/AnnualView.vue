@@ -2,6 +2,8 @@
 import { ref, computed, onMounted } from 'vue'
 import * as api from '../api'
 import Icon from '../components/Icon.vue'
+import KpiCard from '../components/KpiCard.vue'
+import SkeletonBlock from '../components/SkeletonBlock.vue'
 import EChart from '../components/EChart.vue'
 import { fmtNum, fmtMoney, fmtGrowth, growthClass, fmtPct } from '../utils/format'
 import {
@@ -49,23 +51,26 @@ const kpis = computed(() => {
   return [
     {
       label: `${y.year || ''}年累计 GMV`,
-      value: '¥' + fmtMoney(y.gmv),
+      numericValue: Number((y.gmv || 0) / 10000).toFixed(1),
+      prefix: '¥', unit: '万', decimals: 1,
       caption: [['同比', yoy.gmv]],
     },
     {
       label: `${y.year || ''}年累计订单`,
-      value: fmtNum(y.orders),
+      numericValue: y.orders || 0,
       unit: '笔',
       caption: [['同比', yoy.orders]],
     },
     {
       label: `${y.year || ''}年客单价`,
-      value: '¥' + Number(y.avg_order_value || 0).toFixed(2),
+      numericValue: Number(y.avg_order_value || 0),
+      prefix: '¥', decimals: 2,
       caption: [['同比', yoy.avg_order_value]],
     },
     {
       label: `${lm.year || ''}年${lm.month || ''}月 GMV`,
-      value: '¥' + fmtMoney(lm.gmv),
+      numericValue: Number((lm.gmv || 0) / 10000).toFixed(1),
+      prefix: '¥', unit: '万', decimals: 1,
       caption: [['环比', lm.gmv_mom], ['同比', lm.gmv_yoy]],
     },
   ]
@@ -129,10 +134,11 @@ const monthOption = computed(() => {
     grid: cartesianGrid(46, 20),
     xAxis: categoryAxis(Array.from({ length: 12 }, (_, i) => (i + 1) + '月')),
     yAxis: valueAxis({ formatter: v => v >= 10000 ? (v / 10000) + '万' : v }),
+    emphasis: { focus: 'series' },
     series: list.map((item, i) => lineSeries(item.year + '年', item.months.map(m => m.gmv), {
       showSymbol: false,
       connectNulls: false,
-      lineStyle: { width: i === n - 1 ? 2.5 : 1.8, color: colors[i] },
+      lineStyle: { width: i === n - 1 ? 2.5 : 1.8, color: colors[i], type: i === n - 1 ? 'solid' : 'dashed' },
       itemStyle: { color: colors[i] },
     })),
   }
@@ -162,10 +168,31 @@ const growthOption = computed(() => {
     xAxis: categoryAxis(ms.map(m => m.m + '月')),
     yAxis: valueAxis({ formatter: v => (v > 0 ? '+' : '') + v + '%' }),
     series: [
-      barSeries('GMV同比', ms.map(m => m.gmv_yoy), { barMaxWidth: 16 }),
+      barSeries('GMV同比', ms.map(m => ({
+        value: m.gmv_yoy,
+        itemStyle: { color: (m.gmv_yoy || 0) >= 0 ? '#10B981' : '#EF4444', borderRadius: [6, 6, 0, 0] }
+      })), {
+        barMaxWidth: 16,
+        markLine: {
+          silent: true, symbol: 'none',
+          lineStyle: { color: CHART_COLORS.slateMid, type: 'dashed', width: 1 },
+          label: { show: false },
+          data: [{ yAxis: 0 }]
+        }
+      }),
       barSeries('订单同比', ms.map(m => m.orders_yoy), { color: CHART_COLORS.slateLight, barMaxWidth: 16 }),
     ],
   }
+})
+
+const yearProgress = computed(() => {
+  const y = data.value?.ytd?.year
+  if (!y || !data.value?.as_of) return ''
+  const now = new Date()
+  const start = new Date(now.getFullYear(), 0, 1)
+  const end = new Date(now.getFullYear(), 11, 31)
+  const pct = Math.round(((now - start) / (end - start)) * 100)
+  return `年度时间进度 ${pct}% · 截至 ${data.value.as_of}`
 })
 
 // 月度明细表：当年 vs 去年同月 + 同比/环比
@@ -202,25 +229,35 @@ const monthlyRows = computed(() => {
         数据区间 {{ data.data_start }} ~ {{ data.as_of }} · 同比：往年比上一年全年，当年比去年同期 · 环比：较上月
       </span>
       <div class="range-actions">
-        <button class="btn-outline" :disabled="loading" @click="load">{{ loading ? '刷新中...' : '刷新' }}</button>
+        <button class="btn-outline" :disabled="loading" @click="load">
+          <Icon name="refresh" :size="13" :class="{ 'spin-icon': loading }" />{{ loading ? '刷新中...' : '刷新' }}
+        </button>
         <button class="btn-outline" @click="exportExcel">导出 Excel</button>
       </div>
     </div>
 
-    <div v-if="!data && loading" class="card" style="padding:24px;color:var(--text-muted)">加载中...</div>
+    <template v-if="loading && !data">
+      <SkeletonBlock preset="kpi" :count="4" />
+      <SkeletonBlock preset="chart" height="300px" />
+      <SkeletonBlock preset="charts2" height="280px" />
+    </template>
 
     <template v-if="data">
       <div class="kpi-grid">
-        <div v-for="k in kpis" :key="k.label" class="kpi-card">
-          <div class="kpi-top"><span class="kpi-label">{{ k.label }}</span></div>
-          <div class="kpi-value">{{ k.value }}<span v-if="k.unit" class="kpi-unit">{{ k.unit }}</span></div>
+        <KpiCard
+          v-for="(k, idx) in kpis" :key="k.label"
+          :label="k.label" :value="k.numericValue" :prefix="k.prefix || ''"
+          :unit="k.unit || ''" :decimals="k.decimals || 0"
+          :caption="idx === 0 ? yearProgress : ''"
+          :stagger-index="idx"
+        >
           <div class="kpi-caption">
             <template v-for="(c, i) in k.caption" :key="c[0]">
               <span v-if="i"> · </span>{{ c[0] }}
               <span class="growth" :class="growthClass(c[1])">{{ fmtGrowth(c[1]) }}</span>
             </template>
           </div>
-        </div>
+        </KpiCard>
       </div>
 
       <div class="card chart-card">
@@ -258,12 +295,12 @@ const monthlyRows = computed(() => {
               </tr>
             </thead>
             <tbody>
-              <tr v-for="r in yearRows" :key="r.year">
+              <tr v-for="r in yearRows" :key="r.year" :class="{ 'row-current': r.year === data.ytd.year }">
                 <td>
                   <b>{{ r.year }}年</b>
-                  <span v-if="!r.complete" class="kpi-tag" style="margin-left:6px">截至今日</span>
+                  <span v-if="!r.complete" class="kpi-tag annual-tag">截至今日</span>
                 </td>
-                <td class="muted mono" style="white-space:nowrap">{{ r.period_short }}</td>
+                <td class="muted mono annual-period">{{ r.period_short }}</td>
                 <td class="num">{{ fmtNum(r.orders) }}</td>
                 <td class="num">{{ fmtYuan(r.gmv) }}</td>
                 <td class="num">¥{{ Number(r.avg_order_value || 0).toFixed(2) }}</td>
@@ -277,6 +314,7 @@ const monthlyRows = computed(() => {
                 <td class="muted annual-text-col">{{ r.yoy_label || '—' }}</td>
                 <td class="muted annual-text-col">{{ r.note || '—' }}</td>
               </tr>
+              <tr v-if="!yearRows.length"><td colspan="10" class="annual-empty">暂无年度汇总数据</td></tr>
             </tbody>
           </table>
         </div>
@@ -317,6 +355,7 @@ const monthlyRows = computed(() => {
                   <span class="growth" :class="growthClass(r.gmv_mom)">{{ fmtGrowth(r.gmv_mom) }}</span>
                 </td>
               </tr>
+              <tr v-if="!monthlyRows.length"><td colspan="8" class="annual-empty">暂无当年逐月明细数据</td></tr>
             </tbody>
           </table>
         </div>
@@ -327,6 +366,10 @@ const monthlyRows = computed(() => {
 
 <style scoped>
 .annual-text-col { max-width: 220px; white-space: normal; line-height: 1.45; }
+.annual-tag { margin-left: 6px; }
+.annual-period { white-space: nowrap; }
+.annual-empty { text-align: center; color: var(--text-muted); padding: 24px 12px; }
+.data-table tbody tr.row-current td { background: rgba(239, 246, 255, 0.65); }
 @media (max-width: 768px) {
   .annual-text-col { white-space: normal !important; min-width: 140px; max-width: 220px; }
 }

@@ -9,7 +9,8 @@ const PRESET_DAYS = { today: 1, '7d': 7, '30d': 30, '90d': 90, '365d': 365 }
 
 const props = defineProps({
   initialDays: { type: Number, default: 90 },
-  initialKey: { type: String, default: '90d' }
+  initialKey: { type: String, default: '90d' },
+  loading: { type: Boolean, default: false }
 })
 const emit = defineEmits(['change', 'refresh'])
 
@@ -30,8 +31,13 @@ const showCustom = ref(false)
 const customStart = ref('')
 const customEnd = ref('')
 const customRange = ref(null)
+const customError = ref('')
 
 function pad(n) { return String(n).padStart(2, '0') }
+function parseLocalDate(str) {
+  const [y, m, d] = String(str).split('-').map(Number)
+  return new Date(y, m - 1, d)
+}
 function fmtDate(d) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
@@ -62,8 +68,8 @@ function semesterDays() {
 
 const rangeText = computed(() => {
   if (active.value === 'custom' && customRange.value) {
-    const s = new Date(customRange.value.start)
-    const e = new Date(customRange.value.end)
+    const s = parseLocalDate(customRange.value.start)
+    const e = parseLocalDate(customRange.value.end)
     return `统计周期：${customRange.value.start} ~ ${customRange.value.end}（共 ${diffDays(s, e)} 天）`
   }
   const e = today()
@@ -79,6 +85,7 @@ function choose(key) {
   }
   showCustom.value = false
   customRange.value = null
+  customError.value = ''
   active.value = key
   let d = 90
   if (key === 'today') d = 1
@@ -94,13 +101,23 @@ function choose(key) {
 }
 
 function applyCustom() {
-  if (!customStart.value || !customEnd.value) return
+  customError.value = ''
+  if (!customStart.value || !customEnd.value) {
+    customError.value = '请选择开始与结束日期'
+    return
+  }
   let s = customStart.value
   let e = customEnd.value
   if (s > e) { const tmp = s; s = e; e = tmp }
-  const d = diffDays(new Date(s), new Date(e))
-  if (d < 1) return
-  if (d > 1095) return
+  const d = diffDays(parseLocalDate(s), parseLocalDate(e))
+  if (d < 1) {
+    customError.value = '结束日期不能早于开始日期'
+    return
+  }
+  if (d > 1095) {
+    customError.value = '自定义范围最多支持 1095 天（3 年），请缩短区间'
+    return
+  }
   customRange.value = { start: s, end: e }
   days.value = d
   active.value = 'custom'
@@ -118,7 +135,7 @@ onMounted(() => {
     let s = q.start
     let e = q.end
     if (s > e) { const tmp = s; s = e; e = tmp }
-    const d = diffDays(new Date(s), new Date(e))
+    const d = diffDays(parseLocalDate(s), parseLocalDate(e))
     if (d >= 1 && d <= 1095) {
       active.value = 'custom'
       days.value = d
@@ -147,30 +164,48 @@ onMounted(() => {
 <template>
   <div class="card range-bar">
     <span class="rl">统计周期</span>
-    <div class="range-chips">
+    <div class="seg-track" role="group" aria-label="统计周期预设">
       <button
         v-for="p in presets"
         :key="p.key"
-        class="chip"
+        type="button"
+        class="seg-btn"
         :class="{ active: active === p.key }"
+        :aria-pressed="active === p.key"
         @click="choose(p.key)"
       >{{ p.label }}</button>
     </div>
     <span class="range-period">{{ rangeText }}</span>
     <div class="range-actions">
-      <button class="btn-outline" type="button" title="刷新当前数据" @click="emit('refresh')">
-        <Icon name="refresh" :size="13" />刷新
+      <button class="btn-outline" type="button" title="刷新当前数据" :disabled="loading" @click="emit('refresh')">
+        <Icon name="refresh" :size="13" :class="{ 'spin-icon': loading }" />刷新
       </button>
       <slot name="actions" />
     </div>
   </div>
 
-  <div v-if="showCustom" class="card range-custom-bar">
-    <span class="rl">自定义范围</span>
-    <input type="date" v-model="customStart" min="2020-01-01" max="2035-12-31" />
-    <span style="color:var(--text-muted);font-size:12px">至</span>
-    <input type="date" v-model="customEnd" min="2020-01-01" max="2035-12-31" />
-    <button class="btn-mini primary" @click="applyCustom">应用</button>
-    <button class="btn-mini" @click="showCustom = false">取消</button>
-  </div>
+  <Transition name="slide-down">
+    <div v-if="showCustom" class="card range-custom-bar">
+      <span class="rl">自定义范围</span>
+      <input type="date" v-model="customStart" min="2020-01-01" max="2035-12-31" />
+      <span class="range-sep">至</span>
+      <input type="date" v-model="customEnd" min="2020-01-01" max="2035-12-31" />
+      <button class="btn-mini primary" type="button" @click="applyCustom">应用</button>
+      <button class="btn-mini" type="button" @click="showCustom = false">取消</button>
+      <div v-if="customError" class="range-custom-error" role="alert">{{ customError }}</div>
+    </div>
+  </Transition>
 </template>
+
+<style scoped>
+.range-sep { color: var(--text-muted); font-size: 12px; }
+.range-custom-error {
+  flex-basis: 100%;
+  color: var(--status-err);
+  background: var(--status-err-bg);
+  border: 1px solid var(--status-err-border);
+  border-radius: var(--radius-control);
+  padding: 6px 10px;
+  font-size: 12px;
+}
+</style>

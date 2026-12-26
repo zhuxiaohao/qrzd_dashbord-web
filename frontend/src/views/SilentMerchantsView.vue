@@ -2,9 +2,12 @@
 import { ref, computed, onMounted } from 'vue'
 import * as api from '../api'
 import Icon from '../components/Icon.vue'
+import KpiCard from '../components/KpiCard.vue'
+import SkeletonBlock from '../components/SkeletonBlock.vue'
+import EmptyState from '../components/EmptyState.vue'
 import FollowupModal from '../components/FollowupModal.vue'
 import { fmtNum, fmtMoney } from '../utils/format'
-import { useStore } from '../store'
+import { useStore, showToast } from '../store'
 import { useRouteState } from '../composables/useRouteState'
 
 const { state } = useStore()
@@ -12,17 +15,22 @@ const { routeQuery, patchQuery, navigateTo } = useRouteState()
 const canDetail = computed(() => state.user?.role === 'admin')
 const canFollowup = computed(() => ['admin', 'ops'].includes(state.user?.role))
 const followupMap = ref({})
+const followupError = ref('')
 const followupModal = ref({ open: false, key: '', name: '', record: null })
 const FOLLOWUP_LABELS = { pending: '待跟进', following: '跟进中', recovered: '已恢复', churned: '确认流失' }
+const seasonTipOpen = ref(false)
 
 async function loadFollowups(rows) {
+  followupError.value = ''
   if (!canFollowup.value || !rows || !rows.length) { followupMap.value = {}; return }
   const keys = rows.map(r => r.merchant_no).filter(Boolean).slice(0, 200)
   if (!keys.length) return
   try {
     const res = await api.getFollowups('silent_merchant', keys)
     followupMap.value = res.data || {}
-  } catch (_) {}
+  } catch (e) {
+    followupError.value = '跟进状态加载失败：' + (e.message || '未知错误')
+  }
 }
 function openFollowup(row) {
   followupModal.value = {
@@ -39,6 +47,7 @@ function onFollowupSaved(rec) {
 const loading = ref(false)
 const error = ref('')
 const data = ref(null)
+const baselineSummary = ref(null)
 const q = ref('')
 const channel = ref('')
 const level = ref('')
@@ -57,7 +66,6 @@ const channelOptions = [
   { value: 'abc', label: '农行' },
   { value: 'llpay', label: '连连' }
 ]
-const levelText = { warn: '提醒', high: '重点关注', danger: '高风险' }
 
 let reqSeq = 0
 
@@ -69,6 +77,7 @@ async function load() {
     const r = await api.getSilentMerchants(page.value, pageSize.value, q.value, channel.value, level.value, minDays.value)
     if (mySeq !== reqSeq) return
     data.value = r.data
+    if (!level.value && !q.value && !channel.value) baselineSummary.value = r.data?.summary || null
     loadFollowups(r.data?.rows || [])
   } catch (e) {
     if (mySeq !== reqSeq) return
@@ -88,16 +97,39 @@ function syncQuery() {
 }
 function onFilter() { page.value = 1; syncQuery(); load() }
 function onPage(p) { page.value = p; syncQuery(); load() }
-function onPageSize(e) { pageSize.value = Number(e.target.value); page.value = 1; load() }
+function onPageSize(e) { pageSize.value = Number(e.target.value); page.value = 1; syncQuery(); load() }
 function goMerchantDetail(row) { navigateTo('detail', { merchant: row.name }) }
+
+function selectTriage(nextLevel) {
+  if (level.value === nextLevel && (nextLevel !== 'danger' || minDays.value === 90)) {
+    level.value = ''
+    minDays.value = 30
+  } else {
+    level.value = nextLevel
+    minDays.value = nextLevel === 'danger' ? 90 : 30
+  }
+  onFilter()
+}
 
 async function exportExcel() {
   try {
     await api.downloadExport('silent_merchants', 90)
+    showToast('已导出全部沉默商户（≥30 天）明细，不含当前筛选与分页条件', 'info', 3600)
   } catch (e) {
     error.value = e.message || '导出失败'
   }
 }
+
+const triageSummary = computed(() => baselineSummary.value || data.value?.summary || { total: 0, warn: 0, high: 0, danger: 0, max_days: 0 })
+const triageCards = computed(() => {
+  const s = triageSummary.value
+  return [
+    { key: '', label: '沉默商户总数', value: s.total || 0, icon: 'users', caption: `≥ ${minDays.value} 天无订单`, tone: 'neutral' },
+    { key: 'warn', label: '提醒 30-59天', value: s.warn || 0, icon: 'clock', caption: '需关注', tone: 'warn' },
+    { key: 'high', label: '重点关注 60-89天', value: s.high || 0, icon: 'alert', caption: '建议跟进', tone: 'warn' },
+    { key: 'danger', label: '高风险 ≥90天', value: s.danger || 0, icon: 'alert', caption: `最长 ${s.max_days || 0} 天 · 点击分诊`, tone: 'err', pulse: true }
+  ]
+})
 
 const totalPages = computed(() => data.value ? Math.ceil(data.value.total / pageSize.value) : 0)
 const pages = computed(() => {
@@ -134,11 +166,21 @@ onMounted(() => {
     <div v-if="error" class="error-banner">{{ error }}</div>
 
     <div class="card">
-      <div class="card-title">
-        <Icon name="alert" />沉默商户监控
+      <div class="chart-head">
+        <div class="card-title"><Icon name="alert" />沉默商户监控</div>
         <button class="btn-outline export-btn" @click="exportExcel">导出 Excel</button>
       </div>
-      <p class="desc">商户长期无订单可能被渠道暂停交易。按最后有订单日期分级：提醒 30-59 天、重点关注 60-89 天、高风险 ≥90 天。<br/>提示：杂志按学期征订，寒暑假及非征订季（1–2 月、7–8 月）订单自然回落，建议优先关注「高风险 ≥90 天」或「跨学期 ≥180 天」无订单商户。</p>
+      <div class="season-tip-wrap">
+        <button class="season-pill" type="button" :aria-expanded="seasonTipOpen" @click="seasonTipOpen = !seasonTipOpen">
+          <Icon name="info" :size="13" />
+          寒暑假 / 非征订季说明
+          <Icon name="chevron" :size="12" :class="{ 'chevron-open': seasonTipOpen }" />
+        </button>
+        <p v-if="seasonTipOpen" class="desc">
+          商户长期无订单可能被渠道暂停交易。按最后有订单日期分级：提醒 30-59 天、重点关注 60-89 天、高风险 ≥90 天。
+          杂志按学期征订，寒暑假及非征订季（1–2 月、7–8 月）订单自然回落，建议优先关注「高风险 ≥90 天」或「跨学期 ≥180 天」无订单商户。
+        </p>
+      </div>
       <div class="filters">
         <input v-model="q" class="ipt" placeholder="搜索商户名称 / 商户号" @keyup.enter="onFilter" />
         <select v-model="channel" class="ipt" @change="onFilter">
@@ -157,35 +199,38 @@ onMounted(() => {
       </div>
     </div>
 
-    <div v-if="!data && loading" class="card" style="padding:24px;color:var(--text-muted)">加载中...</div>
+    <SkeletonBlock v-if="!data && loading" preset="kpi" :count="4" />
 
-    <template v-if="data">
-      <div class="kpi-grid">
-        <div class="kpi-card">
-          <div class="kpi-label">沉默商户总数</div>
-          <div class="kpi-value">{{ fmtNum(data.summary.total) }}</div>
-          <div class="kpi-split">≥ {{ minDays }} 天无订单</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">提醒 30-59天</div>
-          <div class="kpi-value">{{ fmtNum(data.summary.warn) }}</div>
-          <div class="kpi-split">需关注</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">重点关注 60-89天</div>
-          <div class="kpi-value">{{ fmtNum(data.summary.high) }}</div>
-          <div class="kpi-split">建议跟进</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">高风险 ≥90天</div>
-          <div class="kpi-value danger-text">{{ fmtNum(data.summary.danger) }}</div>
-          <div class="kpi-split">最长 {{ data.summary.max_days }} 天</div>
-        </div>
+    <template v-else-if="data">
+      <div class="kpi-grid triage-grid">
+        <KpiCard
+          v-for="(c, i) in triageCards"
+          :key="c.label"
+          :label="c.label"
+          :value="c.value"
+          :icon="c.icon"
+          :caption="c.caption"
+          :danger="c.tone === 'err'"
+          :pulse="c.pulse"
+          interactive
+          :active="level === c.key"
+          :stagger-index="i"
+          @click="selectTriage(c.key)"
+        />
       </div>
 
       <div class="card chart-card">
-        <div class="card-title"><Icon name="users" />商户列表 <span class="meta">共 {{ data.total }} 家</span></div>
-        <div v-if="!data.rows.length" class="chart-empty" style="height:120px">当前筛选条件下无沉默商户。</div>
+        <div class="chart-head">
+          <div class="card-title"><Icon name="users" />商户列表 <span class="meta">共 {{ data.total }} 家</span></div>
+          <span v-if="level" class="triage-tag">分诊中：{{ levelOptions.find(o => o.value === level)?.label }}</span>
+        </div>
+        <div v-if="followupError" class="error-banner">{{ followupError }}</div>
+        <EmptyState
+          v-if="!data.rows.length"
+          compact
+          title="当前筛选条件下无沉默商户"
+          description="可点击上方分诊卡或调整筛选条件"
+        />
         <div v-else class="table-scroll table-sticky-first">
           <table class="data-table">
             <thead>
@@ -203,7 +248,11 @@ onMounted(() => {
               </tr>
             </thead>
             <tbody>
-              <tr v-for="r in data.rows" :key="r.merchant_no">
+              <tr
+                v-for="r in data.rows"
+                :key="r.merchant_no"
+                :class="{ 'row-danger': r.level === 'danger' }"
+              >
                 <td class="merchant-col" :title="`${r.name} (${r.merchant_no})`">
                   <b class="merchant-name">{{ r.name }}</b>
                   <span class="mono sub merchant-no">{{ r.merchant_no }}</span>
@@ -219,7 +268,7 @@ onMounted(() => {
                   <span class="fu-badge" :class="'fu-' + (followupMap[r.merchant_no]?.status || 'pending')">{{ FOLLOWUP_LABELS[followupMap[r.merchant_no]?.status || 'pending'] }}</span>
                   <button class="btn-mini" type="button" @click="openFollowup(r)">跟进</button>
                 </td>
-                <td v-if="canDetail"><button class="btn-mini" type="button" @click="goMerchantDetail(r)">对账</button></td>
+                <td v-if="canDetail"><button class="btn-mini" type="button" @click="goMerchantDetail(r)">去对账</button></td>
               </tr>
             </tbody>
           </table>
@@ -256,21 +305,41 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.desc { font-size: 12px; color: var(--text-muted); margin: 8px 0 14px; line-height: 1.6; }
+.triage-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.season-tip-wrap { margin: 8px 0 14px; }
+.season-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--text-sub);
+  font-size: 11px;
+  cursor: pointer;
+  transition: border-color 150ms, color 150ms;
+}
+.season-pill:hover { border-color: var(--primary-border); color: var(--primary); }
+.chevron-open { transform: rotate(90deg); }
+.desc { font-size: 12px; color: var(--text-muted); margin: 10px 0 0; line-height: 1.6; }
 .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .filters .ipt { min-width: 140px; }
-.danger-text { color: var(--status-err); }
-.badge-level { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11px; white-space: nowrap; }
+.badge-level { display: inline-block; padding: 2px 8px; border-radius: var(--radius-pill); font-size: 11px; white-space: nowrap; }
 .lv-warn { background: var(--status-warn-bg); color: var(--status-warn); }
-.lv-high { background: #FEF3C7; color: #B45309; }
-.lv-danger { background: var(--status-err-bg); color: var(--status-err); }
-.fu-cell { display: table-cell; white-space: nowrap; }
-.fu-cell .btn-mini { margin-left: 6px; }
-.fu-badge { display: inline-block; padding: 2px 7px; border-radius: 10px; font-size: 11px; white-space: nowrap; }
-.fu-pending { background: var(--border-subtle); color: var(--text-muted); }
-.fu-following { background: var(--primary-soft); color: var(--primary); }
-.fu-recovered { background: var(--status-ok-bg); color: var(--status-ok); }
-.fu-churned { background: var(--status-err-bg); color: var(--status-err); }
+.lv-high { background: var(--status-warn-bg); color: var(--status-warn); font-weight: 600; }
+.lv-danger { background: var(--status-err-bg); color: var(--status-err); font-weight: 600; }
+.triage-tag {
+  font-size: 11px;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--status-err-bg);
+  color: var(--status-err);
+  font-weight: 500;
+}
+.row-danger td { background: rgba(220, 38, 38, 0.035); }
+.row-danger td:first-child { border-left: 3px solid var(--status-err); }
+.row-danger:hover td { background: rgba(220, 38, 38, 0.06); }
 .sub { font-size: 11px; color: var(--text-muted); }
 .merchant-col { max-width: 220px; }
 .merchant-name, .merchant-no { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -280,6 +349,9 @@ onMounted(() => {
 .pager-compact { display: none; padding: 0 8px; font-size: 12px; color: var(--text-sub); }
 .btn-mini.active { background: var(--primary); color: #fff; border-color: var(--primary); }
 .export-btn { margin-left: auto; }
+@media (max-width: 1024px) {
+  .triage-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @media (max-width: 768px) {
   .merchant-col { max-width: 148px; }
   .export-btn { margin-left: 0; width: 100%; justify-content: center; }

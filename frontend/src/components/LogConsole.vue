@@ -8,7 +8,18 @@ defineProps({
   embedded: { type: Boolean, default: false }
 })
 
-const { state, clearLogs } = useStore()
+const { state, clearLogs, showToast } = useStore()
+
+async function copyLogs() {
+  if (!state.logs.length) return
+  const text = state.logs.map(l => `[${l.time}] [${l.level || 'INFO'}] ${l.msg}`).join('\n')
+  try {
+    await navigator.clipboard.writeText(text)
+    showToast('已复制运行日志', 'success')
+  } catch (_) {
+    showToast('复制失败，请检查浏览器剪贴板权限', 'error')
+  }
+}
 const bodyRef = ref(null)
 
 function levelClass(level) {
@@ -29,15 +40,59 @@ watch(() => state.logs.length, async () => {
   <div :class="embedded ? 'console-embedded' : 'card console-card'">
     <div class="console-head">
       <h3><Icon name="terminal" :size="14" />运行日志<span v-if="state.logs.length" class="console-count mono">{{ state.logs.length }}</span></h3>
-      <button class="console-clear-btn" type="button" @click="clearLogs" title="清空日志">
-        <Icon name="trash" :size="12" />清空日志
-      </button>
+      <div class="console-actions">
+        <button class="console-clear-btn" type="button" @click="copyLogs" title="复制全部日志" :disabled="!state.logs.length">
+          <Icon name="file" :size="12" />复制日志
+        </button>
+        <button class="console-clear-btn" type="button" @click="clearLogs" title="清空日志">
+          <Icon name="trash" :size="12" />清空日志
+        </button>
+      </div>
     </div>
     <div class="console-body" ref="bodyRef">
       <div v-if="!state.logs.length" class="console-empty">等待任务执行，运行日志将在此处输出。</div>
       <div v-for="log in state.logs" :key="log.id" class="log-line" :class="levelClass(log.level)">
-        <span class="log-time">[{{ log.time }}]</span> {{ log.msg }}
+        <span class="log-time">[{{ log.time }}]</span>
+        <span class="log-level">{{ (log.level || 'INFO').toUpperCase() }}</span>
+        <span class="log-msg">{{ log.msg }}</span>
       </div>
     </div>
   </div>
 </template>
+
+<style scoped>
+.console-card, .console-embedded {
+  background: #0F172A;
+  color: #CBD5E1;
+  border-color: #1E293B;
+}
+.console-head :deep(h3) { color: #E2E8F0; }
+.console-head :deep(h3 svg) { color: #60A5FA; }
+.console-actions { display: flex; align-items: center; gap: 6px; }
+.console-body :deep(.console-empty) { color: #64748B; }
+.console-body :deep(.log-line) {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.7;
+  padding: 1px 0;
+}
+.log-time { color: #64748B; flex-shrink: 0; }
+.log-level { font-weight: 600; flex-shrink: 0; min-width: 62px; }
+.log-success :deep(.log-level), .log-success .log-level { color: #10B981; }
+.log-error :deep(.log-level), .log-error .log-level { color: #F87171; }
+.log-warn :deep(.log-level), .log-warn .log-level { color: #F59E0B; }
+.log-info :deep(.log-level), .log-info .log-level { color: #38BDF8; }
+.log-success .log-msg { color: #A7F3D0; }
+.log-error .log-msg { color: #FECACA; }
+.log-warn .log-msg { color: #FDE68A; }
+.console-clear-btn {
+  color: #94A3B8;
+  border-color: #334155;
+  background: rgba(30, 41, 59, 0.7);
+}
+.console-clear-btn:hover:not(:disabled) { color: #F8FAFC; border-color: #64748B; }
+.console-clear-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+</style>

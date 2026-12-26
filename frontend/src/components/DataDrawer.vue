@@ -1,6 +1,8 @@
 <script setup>
 import { ref, watch, onUnmounted } from 'vue'
 import Icon from './Icon.vue'
+import EmptyState from './EmptyState.vue'
+import { lockBodyScroll } from '../composables/useScrollLock'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -23,8 +25,7 @@ const emit = defineEmits(['close', 'update:page', 'update:pageSize', 'search', '
 
 const query = ref('')
 let timer = null
-let prevBodyOverflow = ''
-let prevContentOverflow = ''
+let unlockScroll = null
 
 function onKeydown(e) {
   if (e.key === 'Escape' && props.open) {
@@ -33,20 +34,11 @@ function onKeydown(e) {
 }
 
 function lockScroll(locked) {
-  const content = document.querySelector('.content')
   if (locked) {
-    prevBodyOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    if (content) {
-      prevContentOverflow = content.style.overflow
-      content.style.overflow = 'hidden'
-    }
+    if (!unlockScroll) unlockScroll = lockBodyScroll()
     window.addEventListener('keydown', onKeydown)
   } else {
-    document.body.style.overflow = prevBodyOverflow
-    if (content) {
-      content.style.overflow = prevContentOverflow
-    }
+    if (unlockScroll) { unlockScroll(); unlockScroll = null }
     window.removeEventListener('keydown', onKeydown)
   }
 }
@@ -98,24 +90,32 @@ function cellText(col, row) {
 
 <template>
   <Teleport to="body">
-    <div
-      v-if="open"
-      class="drawer-mask"
-      @click.stop.self="emit('close')"
-      @mousedown.stop.self
-      @wheel.prevent.stop
-      @touchmove.prevent.stop
-    >
-      <aside class="drawer-panel" :style="{ width }" @click.stop @mousedown.stop @wheel.stop @touchmove.stop>
-        <header class="drawer-head">
-          <div>
-            <h3>{{ title }}</h3>
-            <p v-if="subtitle">{{ subtitle }}</p>
-          </div>
-          <button class="icon-btn" title="关闭" @click="emit('close')">
-            <Icon name="close" :size="16" />
-          </button>
-        </header>
+    <Transition name="drawer-slide">
+      <div
+        v-if="open"
+        class="drawer-mask"
+        @click.stop.self="emit('close')"
+        @mousedown.stop.self
+        @wheel.prevent.stop
+        @touchmove.prevent.stop
+      >
+        <aside
+          class="drawer-panel"
+          role="dialog"
+          aria-modal="true"
+          :aria-label="title || '明细抽屉'"
+          :style="{ width }"
+          @click.stop @mousedown.stop @wheel.stop @touchmove.stop
+        >
+          <header class="drawer-head">
+            <div>
+              <h3>{{ title }}</h3>
+              <p v-if="subtitle">{{ subtitle }}</p>
+            </div>
+            <button class="icon-btn" type="button" title="关闭" @click="emit('close')">
+              <Icon name="close" :size="16" />
+            </button>
+          </header>
 
         <div class="drawer-toolbar">
           <div v-if="searchable" class="drawer-search">
@@ -134,9 +134,16 @@ function cellText(col, row) {
         </div>
 
         <div class="drawer-body">
-          <div v-if="loading" class="drawer-empty">加载中...</div>
-          <div v-else-if="error" class="error-banner" style="margin:12px">{{ error }}</div>
-          <div v-else-if="!rows.length" class="drawer-empty">暂无匹配数据</div>
+          <div v-if="loading" class="drawer-skeleton" aria-hidden="true">
+            <div v-for="i in 8" :key="i" class="drawer-skeleton-row">
+              <div class="skeleton-shimmer sk-col-wide"></div>
+              <div class="skeleton-shimmer sk-col"></div>
+              <div class="skeleton-shimmer sk-col"></div>
+              <div class="skeleton-shimmer sk-col-narrow"></div>
+            </div>
+          </div>
+          <div v-else-if="error" class="error-banner drawer-error">{{ error }}</div>
+          <EmptyState v-else-if="!rows.length" compact title="暂无匹配数据" description="可尝试调整搜索关键字或筛选条件" />
           <table v-else class="data-table">
             <thead>
               <tr>
@@ -145,7 +152,7 @@ function cellText(col, row) {
                   :key="col.key"
                   :class="{ num: col.align === 'right' }"
                 >{{ col.label }}</th>
-                <th v-if="$slots['row-action']" style="text-align:right">操作</th>
+                <th v-if="$slots['row-action']" class="drawer-action-col">操作</th>
               </tr>
             </thead>
             <tbody>
@@ -164,7 +171,7 @@ function cellText(col, row) {
                     col.className ? (typeof col.className === 'function' ? col.className(row) : col.className) : ''
                   ]"
                 >{{ cellText(col, row) }}</td>
-                <td v-if="$slots['row-action']" style="text-align:right;white-space:nowrap">
+                <td v-if="$slots['row-action']" class="drawer-action-col">
                   <slot name="row-action" :row="row" />
                 </td>
               </tr>
@@ -185,8 +192,9 @@ function cellText(col, row) {
             <button class="btn-mini" :disabled="page >= totalPages() || loading" @click="goPage(page + 1)">下一页</button>
           </div>
         </footer>
-      </aside>
-    </div>
+        </aside>
+      </div>
+    </Transition>
   </Teleport>
 </template>
 
@@ -196,6 +204,8 @@ function cellText(col, row) {
   inset: 0;
   z-index: 1000;
   background: rgba(15, 23, 42, 0.36);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
   display: flex;
   justify-content: flex-end;
   pointer-events: auto;
@@ -207,10 +217,18 @@ function cellText(col, row) {
   height: 100dvh;
   background: var(--card-bg);
   border-left: 1px solid var(--border);
+  box-shadow: var(--shadow-drawer);
   display: flex;
   flex-direction: column;
   overscroll-behavior: contain;
 }
+.drawer-error { margin: 12px 0; }
+.drawer-action-col { text-align: right; white-space: nowrap; }
+.drawer-skeleton { display: flex; flex-direction: column; gap: 12px; padding: 16px 0; }
+.drawer-skeleton-row { display: flex; align-items: center; gap: 16px; height: 32px; }
+.sk-col-wide { flex: 2; height: 12px; }
+.sk-col { flex: 1; height: 12px; }
+.sk-col-narrow { flex: 0.5; height: 12px; }
 .drawer-head {
   display: flex;
   align-items: center;

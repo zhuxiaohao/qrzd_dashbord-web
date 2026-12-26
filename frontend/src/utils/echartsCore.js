@@ -6,7 +6,8 @@ import {
   GridComponent,
   ToolboxComponent,
   VisualMapComponent,
-  GeoComponent
+  GeoComponent,
+  TitleComponent
 } from 'echarts/components'
 import { LabelLayout } from 'echarts/features'
 import { CanvasRenderer } from 'echarts/renderers'
@@ -22,6 +23,7 @@ echarts.use([
   ToolboxComponent,
   VisualMapComponent,
   GeoComponent,
+  TitleComponent,
   LabelLayout,
   CanvasRenderer
 ])

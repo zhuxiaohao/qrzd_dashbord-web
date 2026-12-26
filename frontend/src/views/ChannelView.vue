@@ -4,12 +4,16 @@ import * as api from '../api'
 import Icon from '../components/Icon.vue'
 import EChart from '../components/EChart.vue'
 import AnalyticsRange from '../components/AnalyticsRange.vue'
+import KpiCard from '../components/KpiCard.vue'
+import SkeletonBlock from '../components/SkeletonBlock.vue'
 import { fmtNum, fmtMoney } from '../utils/format'
 import {
-  CHART_COLORS, MONO_FONT, BASE_TOOLTIP, categoryAxis, valueAxis, topLegend,
-  cartesianGrid, lineSeries, barSeries, donutOption
+  CHART_COLORS, SERIES_PALETTE, MONO_FONT, BASE_TOOLTIP, categoryAxis, valueAxis, topLegend,
+  cartesianGrid, lineSeries, barSeries, donutOption, verticalGradient
 } from '../utils/chartTheme'
 import { useAnalytics } from '../composables/useAnalytics'
+
+const REFUND_ALERT = 2.5
 
 const { data, loading, error, refresh, onRangeChange, exportExcel } = useAnalytics(
   'channel',
@@ -33,21 +37,35 @@ const summary = computed(() => {
 
 const kpis = computed(() => {
   const s = summary.value
+  const rateAlert = s.refund_rate > REFUND_ALERT
   return [
-    { label: '订单数', value: fmtNum(s.orders), unit: '笔' },
-    { label: 'GMV', value: '¥' + fmtMoney(s.gmv), unit: '' },
-    { label: '客单价', value: '¥' + Number(s.aov || 0).toFixed(2), unit: '' },
-    { label: '退款订单', value: fmtNum(s.refund_orders), unit: '笔' },
-    { label: '退款金额', value: '¥' + fmtMoney(s.refund_amount), unit: '' },
-    { label: '退款率', value: Number(s.refund_rate || 0).toFixed(2), unit: '%' }
+    { label: '订单数', value: s.orders, unit: '笔', icon: 'receipt', caption: '区间内全部渠道订单', decimals: 0 },
+    { label: 'GMV', value: s.gmv, prefix: '¥', icon: 'wallet', caption: '区间成交总额', decimals: 0 },
+    { label: '客单价', value: s.aov, prefix: '¥', icon: 'chart', caption: 'GMV / 订单数', decimals: 2 },
+    { label: '退款订单', value: s.refund_orders, unit: '笔', icon: 'close', caption: '发生退款的订单', decimals: 0 },
+    { label: '退款金额', value: s.refund_amount, prefix: '¥', icon: 'alert', caption: '区间累计退款额', decimals: 0 },
+    {
+      label: '退款率',
+      value: s.refund_rate,
+      unit: '%',
+      decimals: 2,
+      icon: 'alert',
+      invertDelta: true,
+      danger: rateAlert,
+      badge: rateAlert ? `超 ${REFUND_ALERT}% 警戒线` : '健康区间',
+      badgeTone: rateAlert ? 'err' : 'ok',
+      caption: rateAlert ? '建议排查渠道退款来源' : '处于合理波动范围'
+    }
   ]
 })
+
+const channelColor = (idx) => SERIES_PALETTE[idx % SERIES_PALETTE.length]
 
 const pieOption = computed(() => {
   const ch = data.value?.channels || []
   return donutOption(
-    ch.map(x => ({ name: x.name, value: x.orders })),
-    { tooltipFormatter: '{b}: {c} 单 ({d}%)' }
+    ch.map((x, i) => ({ name: x.name, value: x.orders, itemStyle: { color: channelColor(i) } })),
+    { tooltipFormatter: '{b}: {c} 单 ({d}%)', centerValue: fmtNum(summary.value.orders), centerTitle: '总订单' }
   )
 })
 
@@ -63,7 +81,10 @@ const refundTrendOption = computed(() => {
       valueAxis({ percent: true, splitLine: false })
     ],
     series: [
-      barSeries('退款金额', t.map(x => x.refund_amount), { color: CHART_COLORS.dangerSoft, barMaxWidth: 12 }),
+      barSeries('退款金额', t.map(x => x.refund_amount), {
+        color: verticalGradient('rgba(239,68,68,0.88)', 'rgba(220,38,38,0.42)'),
+        barMaxWidth: 14
+      }),
       lineSeries('退款率', t.map(x => x.refund_rate), {
         color: CHART_COLORS.danger, yAxisIndex: 1, connectNulls: true
       })
@@ -79,12 +100,18 @@ const channelBarOption = computed(() => {
     xAxis: categoryAxis(ch.map(x => x.name), { axisLabel: { color: CHART_COLORS.slateDark, fontSize: 11 } }),
     yAxis: valueAxis(),
     series: [{
-      name: '订单数', type: 'bar', data: ch.map(x => x.orders), barMaxWidth: 36,
+      name: '订单数',
+      type: 'bar',
+      data: ch.map((x, i) => ({
+        value: x.orders,
+        itemStyle: { color: channelColor(i), borderRadius: [6, 6, 0, 0] }
+      })),
+      barMaxWidth: 38,
+      animationDelay: idx => idx * 45,
       labelLayout: { hideOverlap: true },
-      itemStyle: { color: CHART_COLORS.primary, borderRadius: [2, 2, 0, 0] },
       label: {
         show: true, position: 'top', color: CHART_COLORS.slate,
-        fontSize: 10, fontFamily: MONO_FONT, formatter: p => fmtMoney(p.value)
+        fontSize: 10, fontFamily: MONO_FONT, formatter: p => fmtNum(p.value)
       }
     }]
   }
@@ -101,33 +128,73 @@ const channelBarOption = computed(() => {
       </template>
     </AnalyticsRange>
 
-    <div v-if="data" class="kpi-grid six">
-      <div v-for="k in kpis" :key="k.label" class="kpi-card">
-        <div class="kpi-top"><span class="kpi-label">{{ k.label }}</span></div>
-        <div class="kpi-value">{{ k.value }}<span class="kpi-unit">{{ k.unit }}</span></div>
+    <SkeletonBlock v-if="!data && loading" preset="kpi" :count="6" />
+    <template v-else-if="data">
+      <div class="kpi-grid six">
+        <KpiCard
+          v-for="(k, i) in kpis"
+          :key="k.label"
+          :label="k.label"
+          :value="k.value"
+          :prefix="k.prefix"
+          :unit="k.unit"
+          :decimals="k.decimals"
+          :icon="k.icon"
+          :badge="k.badge"
+          :badge-tone="k.badgeTone"
+          :caption="k.caption"
+          :danger="k.danger"
+          :invert-delta="k.invertDelta"
+          :stagger-index="i"
+        />
       </div>
-    </div>
-    <div v-else-if="loading" class="card" style="padding:24px;color:var(--text-muted)">加载中...</div>
 
-    <template v-if="data">
-      <div class="chart-grid">
-        <div class="card chart-card span2">
-          <div class="card-title"><Icon name="chart" />退款趋势（金额 / 退款率）</div>
-          <EChart :option="refundTrendOption" height="300px" mobile-height="230px" name="渠道质量-退款趋势" />
+      <div class="bento-grid">
+        <div class="card chart-card span-8">
+          <div class="chart-head">
+            <div class="card-title"><Icon name="chart" />退款趋势（金额 / 退款率）</div>
+            <span class="channel-legend-note">金额（柱） · 退款率（线）</span>
+          </div>
+          <EChart
+            :option="refundTrendOption"
+            :empty="!data.refund_trend?.length"
+            height="300px"
+            mobile-height="230px"
+            name="渠道质量-退款趋势"
+          />
         </div>
-        <div class="card chart-card">
-          <div class="card-title"><Icon name="wallet" />渠道订单占比</div>
-          <EChart :option="pieOption" height="300px" mobile-height="230px" name="渠道质量-渠道占比" />
+        <div class="card chart-card span-4">
+          <div class="chart-head">
+            <div class="card-title"><Icon name="wallet" />渠道订单占比</div>
+          </div>
+          <EChart
+            :option="pieOption"
+            :empty="!data.channels?.length"
+            height="300px"
+            mobile-height="230px"
+            name="渠道质量-渠道占比"
+          />
         </div>
       </div>
 
       <div class="chart-grid-2">
         <div class="card chart-card">
-          <div class="card-title"><Icon name="chart" />渠道订单数对比</div>
-          <EChart :option="channelBarOption" height="260px" mobile-height="220px" name="渠道质量-渠道对比" />
+          <div class="chart-head">
+            <div class="card-title"><Icon name="chart" />渠道订单数对比</div>
+          </div>
+          <EChart
+            :option="channelBarOption"
+            :empty="!data.channels?.length"
+            height="260px"
+            mobile-height="220px"
+            name="渠道质量-渠道对比"
+          />
         </div>
         <div class="card chart-card">
-          <div class="card-title"><Icon name="receipt" />渠道明细</div>
+          <div class="chart-head">
+            <div class="card-title"><Icon name="receipt" />渠道质量明细</div>
+            <span class="channel-legend-note">退款率警戒 {{ REFUND_ALERT }}%</span>
+          </div>
           <div class="table-scroll table-sticky-first">
             <table class="data-table">
               <thead>
@@ -136,19 +203,56 @@ const channelBarOption = computed(() => {
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="c in data.channels" :key="c.channel">
-                  <td>{{ c.name }}</td>
+                <tr v-for="(c, i) in data.channels" :key="c.channel">
+                  <td>
+                    <span class="channel-dot" :style="{ background: channelColor(i) }"></span>
+                    {{ c.name }}
+                  </td>
                   <td class="num">{{ fmtNum(c.orders) }}</td>
                   <td class="num">{{ c.share_orders }}%</td>
                   <td class="num">¥{{ fmtMoney(c.gmv) }}</td>
                   <td class="num">{{ c.share_gmv }}%</td>
                   <td class="num">¥{{ Number(c.aov || 0).toFixed(2) }}</td>
                 </tr>
+                <tr v-if="!data.channels?.length">
+                  <td colspan="6" class="table-empty">暂无渠道明细数据</td>
+                </tr>
               </tbody>
             </table>
+          </div>
+          <div v-if="summary.refund_rate > REFUND_ALERT" class="refund-alert">
+            <Icon name="alert" :size="14" />
+            当前区间整体退款率 {{ summary.refund_rate.toFixed(2) }}%，已超过 {{ REFUND_ALERT }}% 警戒线
           </div>
         </div>
       </div>
     </template>
+    <SkeletonBlock v-else preset="charts8_4" height="300px" />
   </div>
 </template>
+
+<style scoped>
+.channel-legend-note { font-size: 11px; color: var(--text-muted); }
+.channel-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 7px;
+  vertical-align: 1px;
+  flex-shrink: 0;
+}
+.table-empty { text-align: center; color: var(--text-muted); padding: 24px 12px !important; }
+.refund-alert {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 8px 12px;
+  border-radius: var(--radius-control);
+  background: var(--status-err-bg);
+  color: var(--status-err);
+  font-size: 12px;
+  font-weight: 500;
+}
+</style>

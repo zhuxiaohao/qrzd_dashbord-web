@@ -6,12 +6,14 @@ const props = defineProps({
   modelValue: { type: String, default: '' },
   options: { type: Array, default: () => [] }, // string[]
   allLabel: { type: String, default: '【全部商户】 (导出两渠道所有商户)' },
-  placeholder: { type: String, default: '输入关键字搜索...' }
+  placeholder: { type: String, default: '输入关键字搜索...' },
+  emptyText: { type: String, default: '未找到匹配项' }
 })
 const emit = defineEmits(['update:modelValue'])
 
 const rootRef = ref(null)
 const inputRef = ref(null)
+const listRef = ref(null)
 const open = ref(false)
 const openUp = ref(false)
 const keyword = ref('')
@@ -36,6 +38,13 @@ const filtered = computed(() => {
 })
 
 watch(keyword, () => { activeIdx.value = 0 })
+watch(activeIdx, () => {
+  if (!open.value || !listRef.value) return
+  nextTick(() => {
+    const el = listRef.value?.querySelector('.ss-item.highlighted')
+    if (el) el.scrollIntoView({ block: 'nearest' })
+  })
+})
 
 function toggle() {
   if (!open.value) updateDirection()
@@ -89,41 +98,46 @@ onUnmounted(() => document.removeEventListener('pointerdown', onDocClick))
       @click="toggle"
     >
       <span class="ss-text" :title="displayText">{{ displayText }}</span>
-      <span v-if="modelValue" class="ss-clear" title="恢复全部商户" @click.stop="select('')">×</span>
+      <button v-if="modelValue" type="button" class="ss-clear" title="恢复全部商户" aria-label="恢复全部商户" @click.stop="select('')">×</button>
       <Icon name="chevron" :size="14" class="ss-arrow" :class="{ open }" />
     </button>
 
-    <div v-if="open" class="ss-panel" :class="{ 'open-up': openUp }">
-      <div class="ss-search-box">
-        <input
-          ref="inputRef"
-          v-model="keyword"
-          type="text"
-          :placeholder="placeholder"
-          @keydown="onKeydown"
-        />
-        <span class="ss-count mono">{{ filtered.length - 1 }}</span>
-      </div>
+    <Transition name="ss-pop">
+      <div v-if="open" class="ss-panel" :class="{ 'open-up': openUp }">
+        <div class="ss-search-box">
+          <input
+            ref="inputRef"
+            v-model="keyword"
+            type="text"
+            :placeholder="placeholder"
+            :aria-label="placeholder"
+            @keydown="onKeydown"
+          />
+          <span class="ss-count mono">{{ filtered.length - 1 }}</span>
+        </div>
 
-      <div class="ss-list">
-        <div
-          v-for="(item, idx) in filtered"
-          :key="item.value || '__all__'"
-          class="ss-item"
-          :class="{
-            selected: item.value === modelValue,
-            highlighted: idx === activeIdx
-          }"
-          @mouseenter="activeIdx = idx"
-          @click="select(item.value)"
-        >
-          {{ item.label }}
-        </div>
-        <div v-if="filtered.length <= 1 && keyword.trim()" class="ss-empty">
-          未找到匹配「{{ keyword.trim() }}」的商户
+        <div ref="listRef" class="ss-list" role="listbox" aria-label="商户选项">
+          <div
+            v-for="(item, idx) in filtered"
+            :key="item.value || '__all__'"
+            class="ss-item"
+            role="option"
+            :aria-selected="item.value === modelValue"
+            :class="{
+              selected: item.value === modelValue,
+              highlighted: idx === activeIdx
+            }"
+            @mouseenter="activeIdx = idx"
+            @click="select(item.value)"
+          >
+            {{ item.label }}
+          </div>
+          <div v-if="filtered.length <= 1 && keyword.trim()" class="ss-empty">
+            {{ emptyText }}「{{ keyword.trim() }}」
+          </div>
         </div>
       </div>
-    </div>
+    </Transition>
   </div>
 </template>
 
@@ -164,6 +178,8 @@ onUnmounted(() => document.removeEventListener('pointerdown', onDocClick))
 .ss-clear {
   width: 18px;
   height: 18px;
+  border: none;
+  background: transparent;
   border-radius: 50%;
   display: inline-flex;
   align-items: center;
@@ -172,6 +188,8 @@ onUnmounted(() => document.removeEventListener('pointerdown', onDocClick))
   font-size: 14px;
   line-height: 1;
   flex-shrink: 0;
+  cursor: pointer;
+  padding: 0;
 }
 .ss-clear:hover {
   background: var(--border-subtle);
@@ -201,7 +219,13 @@ onUnmounted(() => document.removeEventListener('pointerdown', onDocClick))
 .ss-panel.open-up {
   top: auto;
   bottom: calc(100% + 4px);
+  transform-origin: bottom center;
 }
+.ss-pop-enter-active, .ss-pop-leave-active {
+  transition: opacity 180ms var(--ease-out-expo), transform 180ms var(--ease-out-expo);
+  transform-origin: top center;
+}
+.ss-pop-enter-from, .ss-pop-leave-to { opacity: 0; transform: scale(0.97) translateY(-4px); }
 .ss-search-box {
   display: flex;
   align-items: center;

@@ -171,7 +171,10 @@ watch(() => state.running, (running, prev) => {
           <span>最终报送文件</span>
           <span class="files-subhead-hint">合并去重后的税局标准导入表</span>
         </div>
-        <div v-if="loading && !visibleFiles.length" class="file-empty">加载中...</div>
+        <div v-if="loading && !visibleFiles.length" class="panel-skeleton" aria-hidden="true">
+          <div class="skeleton-shimmer sk-bar"></div>
+          <div class="skeleton-shimmer sk-bar"></div>
+        </div>
         <div v-else-if="!finalTaxFiles.length" class="file-empty compact-empty">暂无最终报送文件，点击左侧生成按钮后将自动展示</div>
         <div v-else class="final-file-list">
           <div v-for="f in finalTaxFiles" :key="f.category + f.rel_path" class="final-file-item">
@@ -325,7 +328,11 @@ watch(() => state.running, (running, prev) => {
           </div>
         </div>
       </div>
-      <div v-if="loading && !visibleFiles.length" class="file-empty">加载中...</div>
+      <div v-if="loading && !visibleFiles.length" class="panel-skeleton" aria-hidden="true">
+        <div class="skeleton-shimmer sk-bar"></div>
+        <div class="skeleton-shimmer sk-bar"></div>
+        <div class="skeleton-shimmer sk-bar"></div>
+      </div>
       <div v-else-if="!recent.length" class="file-empty">暂无输出文件，执行任务后将自动刷新</div>
       <div v-else class="file-list detail-file-list">
         <div v-for="f in recent" :key="f.category + f.rel_path" class="file-item">
@@ -758,4 +765,9 @@ watch(() => state.running, (running, prev) => {
 .report-files-card .file-item {
   padding: 8px 8px;
 }
+</style>
+
+<style scoped>
+.panel-skeleton { display: flex; flex-direction: column; gap: 8px; padding: 8px 0; }
+.sk-bar { height: 28px; width: 100%; }
 </style>

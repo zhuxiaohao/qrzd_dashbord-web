@@ -1,12 +1,15 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import * as api from '../api'
 import Icon from '../components/Icon.vue'
 import EChart from '../components/EChart.vue'
+import SkeletonBlock from '../components/SkeletonBlock.vue'
+import EmptyState from '../components/EmptyState.vue'
 import { fmtNum, fmtMoney, escapeHtml } from '../utils/format'
-import { CHART_COLORS, MONO_FONT, BASE_TOOLTIP } from '../utils/chartTheme'
-import { useStore } from '../store'
+import { CHART_COLORS, MONO_FONT, BASE_TOOLTIP, categoryAxis, valueAxis, topLegend, cartesianGrid, lineSeries, barSeries } from '../utils/chartTheme'
+import { useStore, showToast } from '../store'
 import { useRouteState } from '../composables/useRouteState'
+import { lockBodyScroll } from '../composables/useScrollLock'
 
 const { state } = useStore()
 const { navigateTo } = useRouteState()
@@ -19,10 +22,13 @@ const notice = ref('')
 const target = ref(null)
 const alerts = ref([])
 const forecast = ref(null)
+const barReady = ref(false)
+const alertFilter = ref('all')
 
 async function loadAll() {
   loading.value = true
   error.value = ''
+  barReady.value = false
   await Promise.all([loadTarget(), loadAlerts(), loadForecast()])
   loading.value = false
 }
@@ -31,6 +37,8 @@ async function loadTarget() {
   try {
     const r = await api.getTargetProgress()
     target.value = r.data
+    await nextTick()
+    requestAnimationFrame(() => requestAnimationFrame(() => { barReady.value = true }))
   } catch (e) { error.value = e.message || '目标进度加载失败' }
 }
 
@@ -48,15 +56,45 @@ async function loadForecast() {
   } catch (e) { error.value = error.value || (e.message || '预测加载失败') }
 }
 
+const editOpen = ref(false)
 const editMonth = ref('')
 const editOrders = ref('')
 const editGmv = ref('')
 const saving = ref(false)
+let releaseScroll = null
+
+function openEditModal() {
+  editMonth.value = target.value?.month || ''
+  editOrders.value = target.value?.orders?.target ?? ''
+  editGmv.value = target.value?.gmv?.target ?? ''
+  error.value = ''
+  editOpen.value = true
+  releaseScroll = lockBodyScroll()
+}
+function closeEditModal() {
+  editOpen.value = false
+  if (releaseScroll) { releaseScroll(); releaseScroll = null }
+}
+function onModalKeydown(e) {
+  if (e.key === 'Escape' && editOpen.value) closeEditModal()
+}
+onMounted(() => { window.addEventListener('keydown', onModalKeydown); loadAll() })
+onUnmounted(() => {
+  window.removeEventListener('keydown', onModalKeydown)
+  if (releaseScroll) { releaseScroll(); releaseScroll = null }
+})
+
 async function saveTarget() {
   const month = editMonth.value || (target.value?.month || '')
-  const orders = editOrders.value === '' ? null : Number(editOrders.value)
-  const gmv = editGmv.value === '' ? null : Number(editGmv.value)
-  if (orders === null && gmv === null) {
+  if (!month) { error.value = '请选择目标月份'; return }
+  const ordersRaw = editOrders.value === '' ? null : Number(editOrders.value)
+  const gmvRaw = editGmv.value === '' ? null : Number(editGmv.value)
+  if ((ordersRaw !== null && (!Number.isFinite(ordersRaw) || ordersRaw <= 0)) ||
+      (gmvRaw !== null && (!Number.isFinite(gmvRaw) || gmvRaw <= 0))) {
+    error.value = '目标数值必须为大于 0 的数字'
+    return
+  }
+  if (ordersRaw === null && gmvRaw === null) {
     error.value = '请至少填写订单数或 GMV 目标'
     return
   }
@@ -64,9 +102,11 @@ async function saveTarget() {
   error.value = ''
   notice.value = ''
   try {
-    const r = await api.saveTarget({ month, orders, gmv })
+    const r = await api.saveTarget({ month, orders: ordersRaw, gmv: gmvRaw })
     target.value = r.data
     notice.value = `已保存 ${month} 月度目标`
+    showToast(`已保存 ${month} 月度目标`, 'success')
+    closeEditModal()
     loadAlerts()
   } catch (e) {
     error.value = e.message || '目标保存失败'
@@ -84,6 +124,21 @@ const targetItems = computed(() => {
 function pct(v) {
   return v === null || v === undefined ? '—' : Number(v).toFixed(1) + '%'
 }
+function isAhead(it, tp) {
+  return (it.completion || 0) >= (tp || 0)
+}
+function projectedCaption(it) {
+  if (!it.has_target) return '未设置目标'
+  const gap = Math.max(0, it.gap || 0)
+  const projected = it.projected || 0
+  const val = it.key === 'gmv'
+    ? '¥' + fmtMoney(gap)
+    : fmtNum(Math.round(gap))
+  const proj = it.key === 'gmv'
+    ? '¥' + fmtMoney(projected)
+    : fmtNum(Math.round(projected))
+  return `缺口 ${val} · 预计全月 ${proj}`
+}
 
 const forecastOption = computed(() => {
   const f = forecast.value
@@ -95,6 +150,7 @@ const forecastOption = computed(() => {
   const fcOrders = [...hist.map(() => null), ...fc.map(x => x.orders)]
   const gmv = [...hist.map(h => h.gmv), ...fc.map(() => null)]
   const fcGmv = [...hist.map(() => null), ...fc.map(x => x.gmv)]
+  const splitIndex = hist.length
   return {
     tooltip: {
       trigger: 'axis',
@@ -113,23 +169,47 @@ const forecastOption = computed(() => {
         return parts.join('<br/>')
       }
     },
-    legend: { data: ['订单数(实际)', 'GMV(实际)', '订单数(预测)', 'GMV(预测)'], top: 0, left: 0, right: 36, type: 'scroll', textStyle: { color: CHART_COLORS.slate, fontSize: 11 } },
-    grid: { left: 8, right: 24, bottom: 8, top: 74, containLabel: true },
-    xAxis: { type: 'category', data: months, axisLabel: { color: CHART_COLORS.slate, fontSize: 10, fontFamily: MONO_FONT, hideOverlap: true, rotate: months.length > 10 ? 30 : 0 }, axisLine: { lineStyle: { color: CHART_COLORS.axisLine } } },
+    legend: topLegend(['订单数(实际)', 'GMV(实际)', '订单数(预测)', 'GMV(预测)']),
+    grid: cartesianGrid(72, 24),
+    xAxis: categoryAxis(months, { rotate: months.length > 10 ? 30 : 0 }),
     yAxis: [
-      { type: 'value', name: '订单', nameGap: 10, nameTextStyle: { color: CHART_COLORS.slate, fontSize: 10 }, axisLabel: { color: CHART_COLORS.slate, fontSize: 10, fontFamily: MONO_FONT, formatter: v => v >= 10000 ? (v / 10000) + '万' : v }, splitLine: { lineStyle: { color: CHART_COLORS.gridLine } } },
-      { type: 'value', name: 'GMV', nameGap: 10, nameTextStyle: { color: CHART_COLORS.slate, fontSize: 10 }, axisLabel: { color: CHART_COLORS.slate, fontSize: 10, fontFamily: MONO_FONT, formatter: v => v >= 10000 ? (v / 10000) + '万' : v }, splitLine: { show: false } }
+      valueAxis({ name: '订单', nameGap: 10, nameTextStyle: { color: CHART_COLORS.slate, fontSize: 10 }, formatter: v => v >= 10000 ? (v / 10000) + '万' : v }),
+      valueAxis({ name: 'GMV', nameGap: 10, nameTextStyle: { color: CHART_COLORS.slate, fontSize: 10 }, formatter: v => v >= 10000 ? (v / 10000) + '万' : v, splitLine: false })
     ],
     series: [
-      { name: '订单数(实际)', type: 'bar', data: orders, barMaxWidth: 20, itemStyle: { color: CHART_COLORS.primary, borderRadius: [2, 2, 0, 0] } },
-      { name: 'GMV(实际)', type: 'line', yAxisIndex: 1, data: gmv, smooth: false, symbolSize: 5, lineStyle: { width: 2, color: CHART_COLORS.slateDark }, itemStyle: { color: CHART_COLORS.slateDark } },
-      { name: '订单数(预测)', type: 'bar', data: fcOrders, barMaxWidth: 20, itemStyle: { color: CHART_COLORS.primaryMuted, borderRadius: [2, 2, 0, 0] } },
-      { name: 'GMV(预测)', type: 'line', yAxisIndex: 1, data: fcGmv, smooth: false, symbolSize: 5, lineStyle: { width: 2, type: 'dashed', color: CHART_COLORS.slateMid }, itemStyle: { color: CHART_COLORS.slateMid } }
+      barSeries('订单数(实际)', orders, { color: CHART_COLORS.primary, barMaxWidth: 20, borderRadius: [6, 6, 0, 0] }),
+      lineSeries('GMV(实际)', gmv, { yAxisIndex: 1, smooth: false, showSymbol: true, symbolSize: 5, color: CHART_COLORS.slateDark }),
+      barSeries('订单数(预测)', fcOrders, { color: CHART_COLORS.primaryMuted, barMaxWidth: 20, borderRadius: [6, 6, 0, 0] }),
+      lineSeries('GMV(预测)', fcGmv, {
+        yAxisIndex: 1, smooth: false, showSymbol: true, symbolSize: 5, dashed: true, color: CHART_COLORS.slateMid,
+        markArea: {
+          silent: true,
+          itemStyle: { color: 'rgba(37, 99, 235, 0.05)' },
+          label: { show: true, position: 'insideTop', color: CHART_COLORS.slate, fontSize: 10, formatter: '预测区间' },
+          data: [[{ xAxis: months[splitIndex] }, { xAxis: months[months.length - 1] }]]
+        },
+        markLine: {
+          silent: true,
+          symbol: 'none',
+          lineStyle: { color: CHART_COLORS.slateMid, type: 'dashed', width: 1 },
+          label: { show: false },
+          data: [{ xAxis: months[splitIndex] }]
+        }
+      })
     ]
   }
 })
 
 const levelText = { danger: '严重', warn: '警告', info: '提示' }
+const alertFilters = computed(() => [
+  { key: 'all', label: '全部', count: alerts.value.length },
+  { key: 'danger', label: '严重', count: alerts.value.filter(a => a.level === 'danger').length },
+  { key: 'warn', label: '警告', count: alerts.value.filter(a => a.level === 'warn').length },
+  { key: 'info', label: '提示', count: alerts.value.filter(a => a.level === 'info').length }
+])
+const visibleAlerts = computed(() => alertFilter.value === 'all'
+  ? alerts.value
+  : alerts.value.filter(a => a.level === alertFilter.value))
 
 /** 根据预警分类映射目标分析页路由 */
 function alertTargetRoute(category) {
@@ -144,68 +224,80 @@ function alertTargetRoute(category) {
 
 /** 跳转到预警对应的分析页面 */
 function jumpToAlert(alert) {
-  const target = alertTargetRoute(alert?.category)
-  if (!target) return
-  navigateTo(target.view, target.query)
+  const dest = alertTargetRoute(alert?.category)
+  if (!dest) return
+  navigateTo(dest.view, dest.query)
 }
-
-onMounted(loadAll)
 </script>
 
 <template>
   <div class="analytics-page">
     <div v-if="error" class="error-banner">{{ error }}</div>
     <div v-if="notice" class="ok-banner">{{ notice }}</div>
-    <div v-if="loading && !target" class="card" style="color:var(--text-muted)">加载中...</div>
 
-    <template v-if="target">
+    <SkeletonBlock v-if="loading && !target" preset="charts8_4" height="180px" />
+
+    <template v-else-if="target">
       <div class="card">
-        <div class="card-title">
-          <Icon name="target" :size="16" />月度目标进度 · {{ target.month }}
-          <span class="meta-right mono">时间进度 {{ pct(target.time_progress) }}（{{ target.elapsed_days }}/{{ target.days_in_month }} 天）</span>
+        <div class="chart-head">
+          <div class="card-title">
+            <Icon name="target" :size="16" />月度目标进度 · {{ target.month }}
+          </div>
+          <div class="target-head-right">
+            <span class="meta-right mono">时间进度 {{ pct(target.time_progress) }}（{{ target.elapsed_days }}/{{ target.days_in_month }} 天）</span>
+            <button v-if="isOps" class="btn-outline" @click="openEditModal">调整目标</button>
+          </div>
         </div>
         <div class="two-col">
-          <div v-for="it in targetItems" :key="it.key" class="sub-panel">
-            <div class="kpi-top"><span class="kpi-label">{{ it.label }}</span></div>
+          <div v-for="it in targetItems" :key="it.key" class="sub-panel target-panel">
+            <div class="kpi-top">
+              <span class="kpi-label">{{ it.label }}</span>
+              <span class="kpi-badge" :class="isAhead(it, target.time_progress) ? 'badge-ok' : 'badge-warn'">
+                {{ isAhead(it, target.time_progress) ? '预计超额' : '存在缺口' }}
+              </span>
+            </div>
             <div class="kpi-value">
               {{ it.key === 'gmv' ? '¥' + fmtMoney(it.actual) : fmtNum(it.actual) }}
             </div>
             <div class="kpi-caption">
               目标 <span class="mono">{{ it.key === 'gmv' ? '¥' + fmtMoney(it.target) : fmtNum(it.target) }}</span>
-              · 完成 <b class="growth" :class="it.completion >= target.time_progress ? 'up' : 'down'">{{ pct(it.completion) }}</b>
+              · 完成 <b class="growth" :class="isAhead(it, target.time_progress) ? 'up' : 'down'">{{ pct(it.completion) }}</b>
             </div>
-            <div class="kpi-caption mono" style="margin-top:2px">
-              {{ it.has_target ? `缺口 ${it.key === 'gmv' ? '¥' + fmtMoney(Math.max(0, it.gap)) : fmtNum(Math.round(Math.max(0, it.gap)))} · 预计全月 ${it.key === 'gmv' ? '¥' + fmtMoney(it.projected) : fmtNum(Math.round(it.projected || 0))}` : '未设置目标' }}
-            </div>
+            <div class="kpi-caption mono projected">{{ projectedCaption(it) }}</div>
             <div class="target-track">
               <div
                 class="target-fill"
-                :style="{ width: Math.min(100, it.completion || 0) + '%', background: (it.completion || 0) >= target.time_progress ? 'var(--primary)' : 'var(--status-warn)' }"
+                :style="{ width: barReady ? Math.min(100, it.completion || 0) + '%' : '0%', background: isAhead(it, target.time_progress) ? 'var(--primary)' : 'var(--status-warn)' }"
               ></div>
               <div class="target-mark" :style="{ left: `clamp(0px, calc(${Math.min(100, Math.max(0, target.time_progress || 0))}% - 1px), calc(100% - 2px))` }" :title="`时间进度 ${target.time_progress}%`"></div>
             </div>
+            <div class="target-scale"><span>0%</span><span>时间进度 {{ pct(target.time_progress) }}</span><span>100%</span></div>
           </div>
         </div>
-
-        <div v-if="isOps" class="target-edit">
-          <input v-model="editMonth" class="ipt mono" placeholder="YYYY-MM（留空为本月）" />
-          <input v-model="editOrders" class="ipt mono" type="number" min="0" placeholder="订单数目标" />
-          <input v-model="editGmv" class="ipt mono" type="number" min="0" placeholder="GMV 目标（元）" />
-          <button class="btn-primary" :disabled="saving" @click="saveTarget">{{ saving ? '保存中...' : '保存目标' }}</button>
-          <span class="target-meta mono" v-if="target.gmv.updated_by">
-            当前目标由 {{ target.gmv.updated_by }} 于 {{ target.gmv.updated_at || '' }} 设置
-          </span>
+        <div v-if="target.gmv?.updated_by" class="target-meta mono">
+          当前目标由 {{ target.gmv.updated_by }} 于 {{ target.gmv.updated_at || '' }} 设置
         </div>
       </div>
 
       <div class="card">
-        <div class="card-title">
-          <Icon name="alert" :size="16" />预警中心
+        <div class="chart-head">
+          <div class="card-title"><Icon name="alert" :size="16" />智能预警中心</div>
           <span class="meta-right">GMV 波动 · 转化率 · 退款 · 沉默商户 · 续订率 · 目标进度（10 分钟刷新）</span>
         </div>
-        <div v-if="!alerts.length" class="chart-empty" style="height:72px">当前无预警，各项指标正常。</div>
+        <div class="seg-track alert-filters" role="group" aria-label="预警严重度筛选">
+          <button
+            v-for="f in alertFilters"
+            :key="f.key"
+            type="button"
+            class="seg-btn"
+            :class="{ active: alertFilter === f.key }"
+            :aria-pressed="alertFilter === f.key"
+            @click="alertFilter = f.key"
+          >{{ f.label }} <span class="filter-count">{{ f.count }}</span></button>
+        </div>
+        <EmptyState v-if="!visibleAlerts.length" compact title="当前筛选下无预警" description="各项指标正常" />
         <div v-else class="alert-list">
-          <div v-for="(a, i) in alerts" :key="i" class="alert-item" :class="'lv-' + a.level">
+          <div v-for="(a, i) in visibleAlerts" :key="i" class="alert-item" :class="'lv-' + a.level">
             <span class="alert-level">{{ levelText[a.level] || a.level }}</span>
             <div class="alert-body">
               <b>{{ a.title }}</b>
@@ -219,54 +311,94 @@ onMounted(loadAll)
         </div>
       </div>
 
-      <div class="card chart-card" v-if="forecastOption">
-        <div class="card-title">
-          <Icon name="chart" :size="16" />销量预测（未来 {{ (forecast.forecast || []).length }} 个月）
+      <div v-if="forecastOption" class="card chart-card">
+        <div class="chart-head">
+          <div class="card-title"><Icon name="chart" :size="16" />销量预测（未来 {{ (forecast.forecast || []).length }} 个月）</div>
           <span class="meta-right mono">{{ forecast.method }} · 订单同比 {{ forecast.yoy_orders_pct > 0 ? '+' : '' }}{{ forecast.yoy_orders_pct }}% · GMV 同比 {{ forecast.yoy_gmv_pct > 0 ? '+' : '' }}{{ forecast.yoy_gmv_pct }}%</span>
         </div>
         <EChart :option="forecastOption" height="300px" mobile-height="240px" name="目标预警-销量预测" />
       </div>
     </template>
+
+    <Teleport to="body">
+      <Transition name="modal-scale">
+        <div v-if="editOpen" class="tm-mask" @click.self="closeEditModal">
+          <div class="tm-dialog card" role="dialog" aria-modal="true" aria-label="调整月度目标">
+            <div class="chart-head">
+              <div class="card-title"><Icon name="target" :size="16" />调整月度目标</div>
+              <button class="btn-mini" type="button" aria-label="关闭" @click="closeEditModal">关闭</button>
+            </div>
+            <div class="tm-form">
+              <label class="tm-field">
+                <span>目标月份</span>
+                <input v-model="editMonth" class="ipt mono" type="month" />
+              </label>
+              <label class="tm-field">
+                <span>订单数目标（笔）</span>
+                <input v-model="editOrders" class="ipt mono" type="number" min="1" step="1" placeholder="留空表示不修改" />
+              </label>
+              <label class="tm-field">
+                <span>GMV 目标（元）</span>
+                <input v-model="editGmv" class="ipt mono" type="number" min="1" step="1" placeholder="留空表示不修改" />
+              </label>
+            </div>
+            <div class="tm-foot">
+              <span class="kpi-caption">至少填写一项正数目标，保存后留审计记录</span>
+              <div class="tm-actions">
+                <button class="btn-outline" @click="closeEditModal">取消</button>
+                <button class="btn-primary" :disabled="saving" @click="saveTarget">
+                  <Icon v-if="saving" name="spin" :size="14" class="spin-icon" />
+                  {{ saving ? '保存中...' : '保存目标' }}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
   </div>
 </template>
 
 <style scoped>
-.target-track { position: relative; height: 6px; background: var(--border); border-radius: 3px; margin-top: 12px; }
-.target-fill { height: 100%; border-radius: 3px; transition: width 0.3s; }
-.target-mark { position: absolute; top: -3px; width: 2px; height: 12px; background: var(--text-main); border-radius: 1px; }
-.target-edit { display: flex; gap: 10px; align-items: center; margin-top: 16px; flex-wrap: wrap; }
-.target-meta { font-size: 12px; color: var(--text-muted); }
-.ipt {
-  height: 36px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  padding: 0 12px;
-  font-size: 12px;
-  width: 184px;
-  max-width: 100%;
-  color: var(--text-main);
-  outline: none;
+.target-head-right { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.target-panel { position: relative; }
+.kpi-badge {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 500;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
 }
-.ipt:focus { border-color: var(--primary); }
+.badge-ok { background: var(--status-ok-bg); color: var(--status-ok); }
+.badge-warn { background: var(--status-warn-bg); color: var(--status-warn); }
+.projected { margin-top: 2px; }
+.target-track { position: relative; height: 8px; background: var(--border); border-radius: var(--radius-pill); margin-top: 12px; overflow: visible; }
+.target-fill { height: 100%; border-radius: var(--radius-pill); transition: width 900ms var(--ease-out-expo); }
+.target-mark { position: absolute; top: -3px; width: 2px; height: 14px; background: var(--text-main); border-radius: 1px; }
+.target-scale { display: flex; justify-content: space-between; font-size: 10px; color: var(--text-muted); margin-top: 5px; font-family: var(--font-mono); }
+.target-meta { font-size: 12px; color: var(--text-muted); margin-top: 12px; }
+.alert-filters { margin: 0 0 12px; }
+.filter-count { font-family: var(--font-mono); font-size: 10px; opacity: 0.72; margin-left: 3px; }
 .alert-list { display: flex; flex-direction: column; gap: 8px; }
 .alert-item {
   display: flex;
   align-items: flex-start;
   gap: 12px;
   border: 1px solid var(--border);
+  border-left: 4px solid var(--primary);
   border-radius: var(--radius-control);
   padding: 12px 14px;
   font-size: 12px;
 }
-.alert-item.lv-danger { border-color: var(--status-err-border); background: var(--status-err-bg); }
-.alert-item.lv-warn { border-color: var(--status-warn-border); background: var(--status-warn-bg); }
-.alert-item.lv-info { border-color: var(--primary-border); background: var(--primary-soft); }
+.alert-item.lv-danger { border-color: var(--status-err-border); border-left: 4px solid var(--status-err); background: var(--status-err-bg); }
+.alert-item.lv-warn { border-color: var(--status-warn-border); border-left: 4px solid var(--status-warn); background: var(--status-warn-bg); }
+.alert-item.lv-info { border-color: var(--primary-border); border-left: 4px solid var(--primary); background: var(--primary-soft); }
 .alert-level {
   flex: none;
   font-weight: 600;
   font-size: 11px;
   padding: 2px 8px;
-  border-radius: var(--radius-badge);
+  border-radius: var(--radius-pill);
   background: var(--card-bg);
 }
 .lv-danger .alert-level { color: var(--status-err); }
@@ -278,17 +410,32 @@ onMounted(loadAll)
 .alert-meta-col { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex: none; }
 .alert-jump { border: none; background: transparent; padding: 0; font-size: 11px; color: var(--primary); cursor: pointer; white-space: nowrap; }
 .alert-jump:hover { text-decoration: underline; }
+
+.tm-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(15, 23, 42, 0.42);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.tm-dialog { width: min(460px, 100%); padding: 20px; box-shadow: var(--shadow-pop); }
+.tm-form { display: flex; flex-direction: column; gap: 14px; margin: 18px 0; }
+.tm-field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--text-sub); font-weight: 500; }
+.tm-field .ipt { width: 100%; height: 38px; border: 1px solid var(--border); border-radius: var(--radius-control); padding: 0 12px; font-size: 13px; color: var(--text-main); outline: none; }
+.tm-field .ipt:focus { border-color: var(--primary); }
+.tm-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.tm-actions { display: flex; gap: 8px; margin-left: auto; }
 @media (max-width: 768px) {
-  .target-edit { gap: 8px; }
-  .target-edit .ipt { width: calc(50% - 4px); min-width: 120px; }
-  .target-edit .ipt:first-child { width: 100%; }
-  .target-edit .btn-primary { width: 100%; justify-content: center; }
+  .two-col { grid-template-columns: 1fr; }
+  .target-head-right { width: 100%; justify-content: space-between; }
   .alert-item { flex-wrap: wrap; }
   .alert-body { flex-basis: calc(100% - 60px); }
   .alert-meta-col { margin-left: auto; flex-direction: row; align-items: center; gap: 10px; }
-}
-@media (max-width: 420px) {
-  .target-edit .ipt { width: 100%; min-width: 0; }
-  .alert-body { flex-basis: 100%; }
+  .tm-foot { flex-direction: column; align-items: stretch; }
+  .tm-actions .btn-primary, .tm-actions .btn-outline { flex: 1; justify-content: center; }
 }
 </style>

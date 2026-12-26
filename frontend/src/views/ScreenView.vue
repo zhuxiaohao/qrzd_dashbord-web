@@ -1,44 +1,64 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import * as api from '../api'
+import Icon from '../components/Icon.vue'
 import EChart from '../components/EChart.vue'
 import { fmtNum, fmtMoney, escapeHtml } from '../utils/format'
-import { CHART_COLORS, MONO_FONT } from '../utils/chartTheme'
+import { CHART_COLORS, MONO_FONT, BASE_TOOLTIP, verticalGradient } from '../utils/chartTheme'
+import { useCountUp } from '../composables/useCountUp'
 
 const emit = defineEmits(['exit'])
 const data = ref(null)
 const error = ref('')
+const syncWarning = ref('')
 const now = ref(new Date())
+const isFullscreen = ref(false)
+const countdown = ref(60)
 let dataTimer = null
 let clockTimer = null
+let tickTimer = null
+
+const REFRESH_MS = 60000
+let lastRefreshAt = Date.now()
 
 function pad(n) { return String(n).padStart(2, '0') }
 const clockText = computed(() => {
   const d = now.value
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
 })
+const countdownWidth = computed(() => Math.max(0, Math.min(100, countdown.value / 60 * 100)) + '%')
 
 let loadInFlight = false
-async function load() {
+async function load(manual = false) {
   if (loadInFlight) return
   loadInFlight = true
+  if (manual) syncWarning.value = ''
   try {
     const res = await api.getScreenData()
     data.value = res.data
     error.value = ''
+    syncWarning.value = ''
+    lastRefreshAt = Date.now()
+    countdown.value = 60
   } catch (e) {
-    if (!data.value) error.value = e.message || '大屏数据加载失败'
+    if (!data.value) {
+      error.value = e.message || '大屏数据加载失败'
+    } else {
+      syncWarning.value = '数据同步延迟：' + (e.message || '轮询失败，保留上次数据')
+    }
   } finally {
     loadInFlight = false
   }
 }
 
+const CYAN = '#22D3EE'
+const INDIGO = '#6366F1'
 const darkText = CHART_COLORS.darkText
 const darkLine = CHART_COLORS.darkLine
 const DARK_TOOLTIP = {
-  confine: true,
-  backgroundColor: '#0F172A',
-  borderColor: '#334155',
+  ...BASE_TOOLTIP,
+  backgroundColor: 'rgba(15, 23, 42, 0.94)',
+  borderColor: '#1E3A5F',
   borderWidth: 1,
   textStyle: { color: '#F8FAFC', fontSize: 12 }
 }
@@ -54,18 +74,27 @@ const trendOption = computed(() => {
       axisLabel: { color: darkText, fontSize: 11, fontFamily: MONO_FONT, hideOverlap: true }, axisLine: { lineStyle: { color: darkLine } }
     },
     yAxis: [
-      { type: 'value', axisLabel: { color: darkText, fontSize: 11, fontFamily: MONO_FONT }, splitLine: { lineStyle: { color: darkLine } } },
-      { type: 'value', axisLabel: { color: darkText, fontSize: 11, fontFamily: MONO_FONT, formatter: v => v >= 10000 ? (v / 10000) + '万' : v }, splitLine: { show: false } }
+      {
+        type: 'value',
+        axisLabel: { color: darkText, fontSize: 11, fontFamily: MONO_FONT },
+        splitLine: { lineStyle: { color: darkLine, type: 'dashed' } }
+      },
+      {
+        type: 'value',
+        axisLabel: { color: darkText, fontSize: 11, fontFamily: MONO_FONT, formatter: v => v >= 10000 ? (v / 10000) + '万' : v },
+        splitLine: { show: false }
+      }
     ],
     series: [
       {
-        name: '订单量', type: 'line', smooth: false, showSymbol: false, data: t.map(x => x.orders),
-        lineStyle: { width: 2, color: CHART_COLORS.darkPrimary }, itemStyle: { color: CHART_COLORS.darkPrimary },
-        areaStyle: { color: CHART_COLORS.darkPrimarySoft }
+        name: '订单量', type: 'line', smooth: 0.32, showSymbol: false, data: t.map(x => x.orders),
+        lineStyle: { width: 2.4, color: CYAN, shadowColor: 'rgba(34,211,238,0.55)', shadowBlur: 10 },
+        itemStyle: { color: CYAN },
+        areaStyle: { color: verticalGradient('rgba(34,211,238,0.24)', 'rgba(34,211,238,0.01)') }
       },
       {
         name: 'GMV', type: 'bar', yAxisIndex: 1, data: t.map(x => x.gmv), barMaxWidth: 12,
-        itemStyle: { color: CHART_COLORS.darkNeutral, borderRadius: [2, 2, 0, 0] }
+        itemStyle: { color: verticalGradient('rgba(99,102,241,0.9)', 'rgba(99,102,241,0.25)'), borderRadius: [4, 4, 0, 0] }
       }
     ]
   }
@@ -73,14 +102,27 @@ const trendOption = computed(() => {
 
 const channelOption = computed(() => {
   const ch = data.value?.channels || []
+  const total = ch.reduce((a, b) => a + (b.orders || 0), 0)
   return {
     tooltip: { trigger: 'item', ...DARK_TOOLTIP, formatter: '{b}: {c} 单 ({d}%)' },
     legend: { bottom: 0, textStyle: { color: darkText, fontSize: 12 } },
-    color: [CHART_COLORS.darkPrimary, CHART_COLORS.darkNeutral],
+    color: [CYAN, INDIGO],
+    title: {
+      text: fmtNum(total),
+      subtext: '渠道总订单',
+      left: 'center',
+      top: '34%',
+      textAlign: 'center',
+      itemGap: 2,
+      textStyle: { color: '#F8FAFC', fontSize: 20, fontWeight: 600, fontFamily: MONO_FONT },
+      subtextStyle: { color: darkText, fontSize: 11 }
+    },
     series: [{
       type: 'pie', radius: ['52%', '72%'], center: ['50%', '44%'],
+      padAngle: 2,
       label: { show: false },
-      itemStyle: { borderColor: '#111A2E', borderWidth: 2 },
+      itemStyle: { borderColor: '#0B1220', borderWidth: 2, borderRadius: 6 },
+      emphasis: { scale: true, scaleSize: 5 },
       data: ch.map(x => ({ name: x.name, value: x.orders }))
     }]
   }
@@ -88,6 +130,7 @@ const channelOption = computed(() => {
 
 const hourlyOption = computed(() => {
   const h = data.value?.hourly || []
+  const max = Math.max(0, ...h.map(x => x.orders || 0))
   return {
     tooltip: { trigger: 'axis', ...DARK_TOOLTIP },
     grid: { left: 10, right: 10, bottom: 6, top: 20, containLabel: true },
@@ -95,10 +138,17 @@ const hourlyOption = computed(() => {
       type: 'category', data: h.map(x => x.hour + '时'),
       axisLabel: { color: darkText, fontSize: 10, fontFamily: MONO_FONT, interval: 2, hideOverlap: true }, axisLine: { lineStyle: { color: darkLine } }
     },
-    yAxis: { type: 'value', axisLabel: { color: darkText, fontSize: 10, fontFamily: MONO_FONT }, splitLine: { lineStyle: { color: darkLine } } },
+    yAxis: { type: 'value', axisLabel: { color: darkText, fontSize: 10, fontFamily: MONO_FONT }, splitLine: { lineStyle: { color: darkLine, type: 'dashed' } } },
     series: [{
-      type: 'bar', data: h.map(x => x.orders), barMaxWidth: 12,
-      itemStyle: { color: CHART_COLORS.darkPrimary, borderRadius: [2, 2, 0, 0] }
+      type: 'bar', data: h.map(x => ({
+        value: x.orders,
+        itemStyle: {
+          color: max && x.orders === max ? CYAN : verticalGradient('rgba(99,102,241,0.8)', 'rgba(99,102,241,0.2)'),
+          borderRadius: [4, 4, 0, 0],
+          shadowColor: max && x.orders === max ? 'rgba(34,211,238,0.45)' : 'transparent',
+          shadowBlur: max && x.orders === max ? 10 : 0
+        }
+      })), barMaxWidth: 12
     }]
   }
 })
@@ -118,7 +168,7 @@ function miniBarOption(list, nameKey, valueKey, color, fmt) {
       }
     },
     grid: { left: 10, right: 68, bottom: 6, top: 8, containLabel: true },
-    xAxis: { type: 'value', axisLabel: { color: darkText, fontSize: 10, fontFamily: MONO_FONT, formatter: v => fmt(v) }, splitLine: { lineStyle: { color: darkLine } } },
+    xAxis: { type: 'value', axisLabel: { color: darkText, fontSize: 10, fontFamily: MONO_FONT, formatter: v => fmt(v) }, splitLine: { lineStyle: { color: darkLine, type: 'dashed' } } },
     yAxis: {
       type: 'category',
       data: arr.map(x => {
@@ -130,7 +180,9 @@ function miniBarOption(list, nameKey, valueKey, color, fmt) {
     },
     series: [{
       name: '数值', type: 'bar', data: arr.map(x => x[valueKey]), barWidth: '54%',
-      itemStyle: { color, borderRadius: [0, 3, 3, 0] },
+      showBackground: true,
+      backgroundStyle: { color: 'rgba(148,163,184,0.08)', borderRadius: [0, 6, 6, 0] },
+      itemStyle: { color, borderRadius: [0, 6, 6, 0] },
       label: { show: true, position: 'right', color: darkText, fontSize: 10, fontFamily: MONO_FONT, formatter: p => fmt(p.value) }
     }]
   }
@@ -142,40 +194,76 @@ const merchantsOption = computed(() => {
     channel_label: x.channel_label,
     value: x.gmv
   }))
-  return miniBarOption(list, 'name', 'value', CHART_COLORS.darkPrimary, v => fmtMoney(v))
+  return miniBarOption(list, 'name', 'value', verticalGradient('rgba(34,211,238,0.9)', 'rgba(59,130,246,0.4)'), v => fmtMoney(v))
 })
 
 const packsOption = computed(() => {
   const list = (data.value?.top_packs || []).map(x => ({ name: x.title, value: x.orders }))
-  return miniBarOption(list, 'name', 'value', '#64748B', v => fmtNum(v))
+  return miniBarOption(list, 'name', 'value', verticalGradient('rgba(129,140,248,0.9)', 'rgba(99,102,241,0.35)'), v => fmtNum(v))
 })
 
-onMounted(() => {
-  load()
-  dataTimer = setInterval(() => { if (!document.hidden) load() }, 60000)
-  clockTimer = setInterval(() => { if (!document.hidden) now.value = new Date() }, 1000)
-})
-
-onUnmounted(() => {
-  if (dataTimer) clearInterval(dataTimer)
-  if (clockTimer) clearInterval(clockTimer)
-})
+const activeUsers = useCountUp(() => Number(data.value?.overview?.today?.active_users || 0))
+const todayOrders = useCountUp(() => Number(data.value?.overview?.today?.orders || 0))
+const todayGmv = useCountUp(() => Number(data.value?.overview?.today?.gmv || 0))
+const monthGmv = useCountUp(() => Number(data.value?.overview?.month?.gmv || 0))
+const totalGmv = useCountUp(() => Number(data.value?.overview?.total?.gmv || 0))
 
 const kpis = computed(() => {
   const ov = data.value?.overview
   if (!ov) return []
   return [
-    { label: '今日日活', value: fmtNum(ov.today.active_users), unit: '人' },
-    { label: '今日订单', value: fmtNum(ov.today.orders), unit: '单' },
-    { label: '今日 GMV', value: '¥' + fmtMoney(ov.today.gmv), unit: '' },
-    { label: '本月 GMV', value: '¥' + fmtMoney(ov.month.gmv), unit: '' },
-    { label: '累计 GMV', value: '¥' + fmtMoney(ov.total.gmv), unit: '' }
+    { label: '今日日活', value: fmtNum(activeUsers.value), unit: '人', tone: 'cyan' },
+    { label: '今日订单', value: fmtNum(todayOrders.value), unit: '单', tone: 'cyan' },
+    { label: '今日 GMV', value: '¥' + fmtMoney(todayGmv.value), unit: '', tone: 'blue' },
+    { label: '本月 GMV', value: '¥' + fmtMoney(monthGmv.value), unit: '', tone: 'indigo' },
+    { label: '累计 GMV', value: '¥' + fmtMoney(totalGmv.value), unit: '', tone: 'violet' }
   ]
+})
+
+async function toggleFullscreen() {
+  try {
+    if (!document.fullscreenElement) {
+      await document.documentElement.requestFullscreen()
+    } else {
+      await document.exitFullscreen()
+    }
+  } catch (_) {
+    // 浏览器拒绝全屏（例如权限策略）时保持当前视图
+  }
+}
+function onFullscreenChange() {
+  isFullscreen.value = Boolean(document.fullscreenElement)
+}
+function onKeydown(e) {
+  if (e.key !== 'Escape') return
+  if (document.fullscreenElement) return // 浏览器先退出全屏，不重复退出大屏
+  emit('exit')
+}
+
+onMounted(() => {
+  load()
+  dataTimer = setInterval(() => { if (!document.hidden) load() }, REFRESH_MS)
+  clockTimer = setInterval(() => { if (!document.hidden) now.value = new Date() }, 1000)
+  tickTimer = setInterval(() => {
+    if (document.hidden) return
+    countdown.value = Math.max(0, Math.ceil((REFRESH_MS - (Date.now() - lastRefreshAt)) / 1000))
+  }, 250)
+  document.addEventListener('fullscreenchange', onFullscreenChange)
+  window.addEventListener('keydown', onKeydown)
+})
+
+onUnmounted(() => {
+  if (dataTimer) clearInterval(dataTimer)
+  if (clockTimer) clearInterval(clockTimer)
+  if (tickTimer) clearInterval(tickTimer)
+  document.removeEventListener('fullscreenchange', onFullscreenChange)
+  window.removeEventListener('keydown', onKeydown)
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
 })
 </script>
 
 <template>
-  <div class="screen-root">
+  <div class="screen-root screen-flagship">
     <div class="screen-stage">
       <div class="screen-header">
         <div class="screen-title">
@@ -183,14 +271,25 @@ const kpis = computed(() => {
           征订运营数据中心-数据看板 · 监控大屏
         </div>
         <div class="screen-right">
+          <span v-if="syncWarning" class="sync-warning"><Icon name="alert" :size="13" />{{ syncWarning }}</span>
+          <span class="live-tag"><span class="live-dot"></span>实时同步</span>
           <span class="screen-clock">{{ clockText }}</span>
+          <button class="screen-exit" type="button" title="手动刷新" :disabled="loadInFlight" @click="load(true)">
+            <Icon name="refresh" :size="13" :class="{ 'spin-icon': loadInFlight }" />刷新
+          </button>
+          <button class="screen-exit" type="button" :title="isFullscreen ? '退出全屏' : '进入全屏'" @click="toggleFullscreen">
+            <Icon :name="isFullscreen ? 'sidebarCollapse' : 'sidebarExpand'" :size="13" />{{ isFullscreen ? '退出全屏' : '全屏' }}
+          </button>
           <button class="screen-exit" type="button" @click="emit('exit')">退出大屏</button>
+        </div>
+        <div class="countdown-track" aria-hidden="true">
+          <div class="countdown-fill" :style="{ width: countdownWidth }"></div>
         </div>
       </div>
 
       <template v-if="data">
         <div class="screen-kpi-row">
-          <div class="screen-kpi" v-for="k in kpis" :key="k.label">
+          <div class="screen-kpi corner-card" v-for="k in kpis" :key="k.label" :class="'tone-' + k.tone">
             <div class="s-k-label">{{ k.label }}</div>
             <div class="s-k-value" :title="k.value + k.unit">
               {{ k.value }}<span class="s-k-unit">{{ k.unit }}</span>
@@ -199,40 +298,195 @@ const kpis = computed(() => {
         </div>
 
         <div class="screen-grid">
-          <div class="screen-card s-span4">
+          <div class="screen-card corner-card s-span4">
             <div class="s-card-title">近 30 天订单与 GMV 趋势</div>
             <div class="screen-card-chart">
-              <EChart :option="trendOption" height="100%" name="大屏-趋势" :exportable="false" />
+              <EChart :option="trendOption" height="100%" name="大屏-趋势" :exportable="false" dark />
             </div>
           </div>
-          <div class="screen-card s-span2">
+          <div class="screen-card corner-card s-span2">
             <div class="s-card-title">渠道订单占比</div>
             <div class="screen-card-chart">
-              <EChart :option="channelOption" height="100%" name="大屏-渠道" :exportable="false" />
+              <EChart :option="channelOption" height="100%" name="大屏-渠道" :exportable="false" dark />
             </div>
           </div>
-          <div class="screen-card s-span2">
+          <div class="screen-card corner-card s-span2">
             <div class="s-card-title">今日 24 小时订单分布</div>
             <div class="screen-card-chart">
-              <EChart :option="hourlyOption" height="100%" name="大屏-时段" :exportable="false" />
+              <EChart :option="hourlyOption" height="100%" name="大屏-时段" :exportable="false" dark />
             </div>
           </div>
-          <div class="screen-card s-span2">
+          <div class="screen-card corner-card s-span2">
             <div class="s-card-title">商户交易 TOP 6（GMV）</div>
             <div class="screen-card-chart">
-              <EChart :option="merchantsOption" height="100%" name="大屏-商户" :exportable="false" />
+              <EChart :option="merchantsOption" height="100%" name="大屏-商户" :exportable="false" dark />
             </div>
           </div>
-          <div class="screen-card s-span2">
+          <div class="screen-card corner-card s-span2">
             <div class="s-card-title">套餐销量 TOP 6（订单数）</div>
             <div class="screen-card-chart">
-              <EChart :option="packsOption" height="100%" name="大屏-套餐" :exportable="false" />
+              <EChart :option="packsOption" height="100%" name="大屏-套餐" :exportable="false" dark />
             </div>
           </div>
         </div>
       </template>
 
-      <div v-else class="screen-empty">{{ error || '数据加载中...' }}</div>
+      <div v-else class="screen-dark-loading">
+        <div v-if="error" class="screen-error">
+          <Icon name="alert" :size="18" />
+          <span>{{ error }}</span>
+          <button class="screen-exit" type="button" @click="load(true)">重试</button>
+        </div>
+        <template v-else>
+          <div class="screen-kpi-row">
+            <div v-for="i in 5" :key="i" class="screen-kpi corner-card">
+              <div class="skeleton-shimmer sk-dark-label"></div>
+              <div class="skeleton-shimmer sk-dark-value"></div>
+            </div>
+          </div>
+          <div class="screen-grid">
+            <div class="screen-card corner-card s-span4"><div class="skeleton-shimmer sk-dark-chart"></div></div>
+            <div class="screen-card corner-card s-span2"><div class="skeleton-shimmer sk-dark-chart"></div></div>
+            <div class="screen-card corner-card s-span2"><div class="skeleton-shimmer sk-dark-chart"></div></div>
+            <div class="screen-card corner-card s-span2"><div class="skeleton-shimmer sk-dark-chart"></div></div>
+            <div class="screen-card corner-card s-span2"><div class="skeleton-shimmer sk-dark-chart"></div></div>
+          </div>
+        </template>
+      </div>
     </div>
   </div>
 </template>
+
+<style scoped>
+.screen-flagship {
+  background:
+    radial-gradient(ellipse 70% 42% at 50% -12%, rgba(34, 211, 238, 0.14), transparent 70%),
+    radial-gradient(ellipse 50% 36% at 88% 4%, rgba(99, 102, 241, 0.16), transparent 70%),
+    radial-gradient(ellipse 40% 30% at 10% 96%, rgba(37, 99, 235, 0.1), transparent 70%),
+    #060B16;
+}
+.screen-flagship .screen-stage {
+  position: relative;
+  background:
+    radial-gradient(circle, rgba(148, 163, 184, 0.12) 1px, transparent 1px) 0 0 / 28px 28px,
+    transparent;
+  color: #E2E8F0;
+}
+.screen-flagship .screen-header {
+  position: relative;
+  border-bottom-color: rgba(34, 211, 238, 0.18);
+  padding-bottom: 14px;
+}
+.screen-title-dot {
+  box-shadow: 0 0 10px rgba(34, 211, 238, 0.9);
+  background: #22D3EE;
+}
+.countdown-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: rgba(34, 211, 238, 0.1);
+  overflow: hidden;
+}
+.countdown-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #22D3EE, #6366F1);
+  box-shadow: 0 0 8px rgba(34, 211, 238, 0.7);
+  transition: width 250ms linear;
+}
+.live-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: #67E8F9;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  background: rgba(34, 211, 238, 0.1);
+  border: 1px solid rgba(34, 211, 238, 0.24);
+}
+.sync-warning {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  color: #FCD34D;
+  font-size: 11px;
+}
+.screen-exit {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-color: rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.5);
+  color: #CBD5E1;
+}
+.screen-exit:hover:not(:disabled) { border-color: #22D3EE; color: #FFFFFF; }
+.screen-exit:disabled { opacity: 0.6; cursor: not-allowed; }
+
+.screen-flagship .screen-kpi,
+.screen-flagship .screen-card {
+  position: relative;
+  background: rgba(17, 26, 46, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.24);
+}
+.corner-card::before,
+.corner-card::after {
+  content: '';
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  pointer-events: none;
+  border-color: rgba(34, 211, 238, 0.75);
+  border-style: solid;
+}
+.corner-card::before { top: -1px; left: -1px; border-width: 1.5px 0 0 1.5px; border-top-left-radius: 4px; }
+.corner-card::after { right: -1px; bottom: -1px; border-width: 0 1.5px 1.5px 0; border-bottom-right-radius: 4px; }
+.screen-flagship .s-card-title {
+  color: #E2E8F0;
+  font-weight: 600;
+  padding-left: 10px;
+  border-left: 2px solid #22D3EE;
+}
+.screen-flagship .s-k-value {
+  font-size: clamp(20px, 1.95vw, 30px);
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+}
+.tone-cyan .s-k-value { background-image: linear-gradient(135deg, #E0F2FE, #22D3EE); }
+.tone-blue .s-k-value { background-image: linear-gradient(135deg, #DBEAFE, #60A5FA); }
+.tone-indigo .s-k-value { background-image: linear-gradient(135deg, #E0E7FF, #818CF8); }
+.tone-violet .s-k-value { background-image: linear-gradient(135deg, #F3E8FF, #C084FC); }
+.screen-dark-loading { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: clamp(10px, 1.1vw, 16px); }
+.screen-error {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 18px;
+  border-radius: var(--radius-card);
+  background: rgba(220, 38, 38, 0.12);
+  border: 1px solid rgba(248, 113, 113, 0.35);
+  color: #FCA5A5;
+  font-size: 14px;
+}
+.sk-dark-label { width: 46%; height: 10px; margin-bottom: 10px; background: rgba(148, 163, 184, 0.18); }
+.sk-dark-value { width: 76%; height: 28px; background: rgba(148, 163, 184, 0.14); }
+.sk-dark-chart { flex: 1; min-height: 140px; width: 100%; border-radius: var(--radius-control); background: rgba(148, 163, 184, 0.1); }
+@media (max-width: 768px) {
+  .screen-right { gap: 8px; flex-wrap: wrap; }
+  .screen-exit { padding: 5px 10px; min-height: 30px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .countdown-fill, .s-k-value { transition: none; }
+}
+</style>

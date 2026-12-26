@@ -9,7 +9,7 @@ import TimeRangeCard from './components/TimeRangeCard.vue'
 import StatusPanel from './components/StatusPanel.vue'
 import LogConsole from './components/LogConsole.vue'
 import ReportFilesPanel from './components/ReportFilesPanel.vue'
-import BottomBar from './components/BottomBar.vue'
+import ToastHost from './components/ToastHost.vue'
 import Login from './components/Login.vue'
 
 const asyncView = (loader) => defineAsyncComponent({
@@ -18,25 +18,46 @@ const asyncView = (loader) => defineAsyncComponent({
   timeout: 15000
 })
 
-const Dashboard = asyncView(() => import('./views/Dashboard.vue'))
-const BusinessView = asyncView(() => import('./views/BusinessView.vue'))
-const AnnualView = asyncView(() => import('./views/AnnualView.vue'))
-const loadProductView = () => import('./views/ProductView.vue')
+const viewLoaders = {
+  dashboard: () => import('./views/Dashboard.vue'),
+  business: () => import('./views/BusinessView.vue'),
+  annual: () => import('./views/AnnualView.vue'),
+  product: () => import('./views/ProductView.vue'),
+  own_magazines: () => import('./views/OwnMagazinesView.vue'),
+  silent_merchants: () => import('./views/SilentMerchantsView.vue'),
+  user: () => import('./views/UserView.vue'),
+  region: () => import('./views/RegionView.vue'),
+  channel: () => import('./views/ChannelView.vue'),
+  subscription: () => import('./views/SubscriptionView.vue'),
+  pay: () => import('./views/PayView.vue'),
+  school: () => import('./views/SchoolView.vue'),
+  screen: () => import('./views/ScreenView.vue'),
+  platform: () => import('./views/OpsPlatformView.vue'),
+  targets: () => import('./views/TargetsAlertsView.vue'),
+  tax: () => import('./views/TaxReport.vue'),
+  detail: () => import('./views/MerchantDetail.vue'),
+  finance: () => import('./views/FinanceExport.vue')
+}
+
+const Dashboard = asyncView(viewLoaders.dashboard)
+const BusinessView = asyncView(viewLoaders.business)
+const AnnualView = asyncView(viewLoaders.annual)
+const loadProductView = viewLoaders.product
 const ProductView = asyncView(loadProductView)
-const OwnMagazinesView = asyncView(() => import('./views/OwnMagazinesView.vue'))
-const SilentMerchantsView = asyncView(() => import('./views/SilentMerchantsView.vue'))
-const UserView = asyncView(() => import('./views/UserView.vue'))
-const RegionView = asyncView(() => import('./views/RegionView.vue'))
-const ChannelView = asyncView(() => import('./views/ChannelView.vue'))
-const SubscriptionView = asyncView(() => import('./views/SubscriptionView.vue'))
-const PayView = asyncView(() => import('./views/PayView.vue'))
-const SchoolView = asyncView(() => import('./views/SchoolView.vue'))
-const ScreenView = asyncView(() => import('./views/ScreenView.vue'))
-const OpsPlatformView = asyncView(() => import('./views/OpsPlatformView.vue'))
-const TargetsAlertsView = asyncView(() => import('./views/TargetsAlertsView.vue'))
-const TaxReport = asyncView(() => import('./views/TaxReport.vue'))
-const MerchantDetail = asyncView(() => import('./views/MerchantDetail.vue'))
-const FinanceExport = asyncView(() => import('./views/FinanceExport.vue'))
+const OwnMagazinesView = asyncView(viewLoaders.own_magazines)
+const SilentMerchantsView = asyncView(viewLoaders.silent_merchants)
+const UserView = asyncView(viewLoaders.user)
+const RegionView = asyncView(viewLoaders.region)
+const ChannelView = asyncView(viewLoaders.channel)
+const SubscriptionView = asyncView(viewLoaders.subscription)
+const PayView = asyncView(viewLoaders.pay)
+const SchoolView = asyncView(viewLoaders.school)
+const ScreenView = asyncView(viewLoaders.screen)
+const OpsPlatformView = asyncView(viewLoaders.platform)
+const TargetsAlertsView = asyncView(viewLoaders.targets)
+const TaxReport = asyncView(viewLoaders.tax)
+const MerchantDetail = asyncView(viewLoaders.detail)
+const FinanceExport = asyncView(viewLoaders.finance)
 
 const { state, bootstrap, logout } = useStore()
 const { routeView, navigateTo, syncFromHash, buildHash } = useRouteState()
@@ -174,6 +195,7 @@ const currentView = computed(() => ({
 })[current.value])
 
 const currentNav = computed(() => visibleNav.value.find(n => n.key === current.value) || { label: '运营概览', icon: 'grid' })
+const currentGroup = computed(() => navGroups.value.find(g => g.items.some(n => n.key === current.value)) || { title: '数据分析' })
 const isReportView = computed(() => ['tax', 'detail', 'finance'].includes(current.value))
 const reportCategory = computed(() => current.value === 'tax' ? 'tax' : 'detail')
 /** 进度与运行日志面板展开态（空闲时默认收起） */
@@ -192,6 +214,7 @@ let prefetchTimer = null
 function onNavPrefetch(key) {
   if (prefetchTimer) clearTimeout(prefetchTimer)
   prefetchTimer = setTimeout(() => {
+    if (viewLoaders[key]) viewLoaders[key]()
     if (key === 'product') {
       loadProductView()
       prefetchAnalytics('product', 90, (d, s, e) => api.getProductAnalytics(d, 10, s, e))
@@ -209,7 +232,6 @@ function navigate(key) {
   if (state.user && !allowedKeys().includes(key)) return
   navigateTo(key, {})
   if (isMobileViewport()) closeMobileMenu()
-  else if (sidebarCollapsed.value) sidebarCollapsed.value = false
 }
 
 function exitScreen() {
@@ -256,25 +278,25 @@ function avatarText() {
 </script>
 
 <template>
-  <div v-if="!state.authReady" class="boot-loading">正在加载系统...</div>
+  <div v-if="!state.authReady" class="boot-loading">
+    <div class="boot-brand">
+      <div class="boot-logo"><Icon name="chart" :size="22" /></div>
+      <div class="boot-bars" aria-hidden="true">
+        <i></i><i></i><i></i>
+      </div>
+      <span>正在加载征订运营数据中心...</span>
+    </div>
+  </div>
 
   <Login v-else-if="!state.user" />
 
   <ScreenView v-else-if="current === 'screen'" @exit="exitScreen" />
 
   <div v-else class="app-shell" :class="{ 'sidebar-collapsed': sidebarCollapsed }">
-    <div v-if="mobileMenuOpen" class="sidebar-mask" @click="closeMobileMenu"></div>
+    <Transition name="fade">
+      <div v-if="mobileMenuOpen" class="sidebar-mask" @click="closeMobileMenu"></div>
+    </Transition>
     <aside class="sidebar" :class="{ open: mobileMenuOpen }" @click="onSidebarClick">
-      <button class="sidebar-collapse-btn" type="button"
-        :title="sidebarCollapsed ? '展开菜单' : '收起侧栏'"
-        :aria-label="sidebarCollapsed ? '展开菜单' : '收起侧栏'"
-        :aria-expanded="!sidebarCollapsed"
-        @click="toggleSidebar"
-      >
-        <Icon :name="sidebarCollapsed ? 'sidebarExpand' : 'sidebarCollapse'" :size="16" />
-        <span class="sidebar-collapse-text">{{ sidebarCollapsed ? '展开菜单' : '收起侧栏' }}</span>
-      </button>
-
       <div class="brand">
         <div class="brand-logo" aria-hidden="true">
           <Icon name="chart" :size="17" />
@@ -304,6 +326,16 @@ function avatarText() {
           <span v-if="n.badge" class="badge">{{ n.badge }}</span>
         </button>
       </template>
+
+      <button class="sidebar-collapse-btn" type="button"
+        :title="sidebarCollapsed ? '展开菜单' : '收起侧栏'"
+        :aria-label="sidebarCollapsed ? '展开菜单' : '收起侧栏'"
+        :aria-expanded="!sidebarCollapsed"
+        @click="toggleSidebar"
+      >
+        <Icon :name="sidebarCollapsed ? 'sidebarExpand' : 'sidebarCollapse'" :size="16" />
+        <span class="sidebar-collapse-text">{{ sidebarCollapsed ? '展开菜单' : '收起侧栏' }}</span>
+      </button>
     </aside>
 
     <div class="main-wrap">
@@ -313,8 +345,9 @@ function avatarText() {
             <Icon name="menu" :size="18" />
           </button>
           <div class="topbar-title-group">
-            <h1>征订运营数据中心-数据看板</h1>
-            <span class="subtitle">{{ currentNav.label }}</span>
+            <span class="crumb-group">{{ currentGroup.title }}</span>
+            <span class="crumb-sep">›</span>
+            <h1>{{ currentNav.label }}</h1>
           </div>
           <div class="topbar-right">
             <span class="env-dot" :class="{ running: state.running }">
@@ -333,34 +366,45 @@ function avatarText() {
       </header>
 
       <main class="content">
-        <div class="content-inner">
-          <Dashboard v-if="current === 'dashboard'" @navigate="navigate" />
+        <Transition name="view-fade" mode="out-in">
+          <div class="content-inner" :key="current">
+            <Dashboard v-if="current === 'dashboard'" @navigate="navigate" />
 
-          <template v-else-if="isReportView">
-            <TimeRangeCard />
-            <div class="report-layout">
-              <div class="card report-main report-main-card">
-                <component :is="currentView" />
-                <div class="run-section" :class="{ open: runPanelOpen }">
-                  <StatusPanel
-                    embedded
-                    :open="runPanelOpen"
-                    :log-count="state.logs.length"
-                    @toggle="runPanelOpen = !runPanelOpen"
-                  />
-                  <LogConsole v-if="runPanelOpen" embedded />
+            <template v-else-if="isReportView">
+              <TimeRangeCard />
+              <div class="report-layout">
+                <div class="card report-main report-main-card">
+                  <component :is="currentView" />
+                  <div class="run-section" :class="{ open: runPanelOpen }">
+                    <StatusPanel
+                      embedded
+                      :open="runPanelOpen"
+                      :log-count="state.logs.length"
+                      @toggle="runPanelOpen = !runPanelOpen"
+                    />
+                    <LogConsole v-if="runPanelOpen" embedded />
+                  </div>
+                </div>
+                <div class="report-side">
+                  <ReportFilesPanel :category="reportCategory" :module="current" />
                 </div>
               </div>
-              <div class="report-side">
-                <ReportFilesPanel :category="reportCategory" :module="current" />
-              </div>
-            </div>
-            <BottomBar />
-          </template>
+            </template>
 
-          <component v-else :is="currentView" />
-        </div>
+            <component v-else :is="currentView" />
+          </div>
+        </Transition>
       </main>
     </div>
   </div>
+
+  <ToastHost />
 </template>
+
+<style scoped>
+.crumb-group { font-size: 12px; color: var(--text-muted); white-space: nowrap; }
+.crumb-sep { color: var(--text-faint); font-size: 13px; }
+@media (max-width: 768px) {
+  .crumb-group, .crumb-sep { display: none; }
+}
+</style>

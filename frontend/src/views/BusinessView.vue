@@ -1,17 +1,19 @@
 <script setup>
-import { computed } from 'vue'
+import { ref, computed } from 'vue'
 import * as api from '../api'
 import Icon from '../components/Icon.vue'
+import KpiCard from '../components/KpiCard.vue'
+import SkeletonBlock from '../components/SkeletonBlock.vue'
 import EChart from '../components/EChart.vue'
 import AnalyticsRange from '../components/AnalyticsRange.vue'
-import { fmtNum, fmtMoney, fmtGrowth, growthClass } from '../utils/format'
+import { fmtNum, fmtMoney } from '../utils/format'
 import {
   CHART_COLORS, BASE_TOOLTIP, categoryAxis, valueAxis, topLegend,
   cartesianGrid, lineSeries, barSeries, columnOption
 } from '../utils/chartTheme'
 import { useAnalytics } from '../composables/useAnalytics'
 
-const { data, loading, error, refresh, onRangeChange, exportExcel } = useAnalytics(
+const { range, data, loading, error, refresh, onRangeChange, exportExcel } = useAnalytics(
   'business',
   (days, start, end) => api.getBusinessAnalytics(days, start, end)
 )
@@ -22,12 +24,12 @@ const kpis = computed(() => {
   const s = d.summary
   const c = d.compare || {}
   return [
-    { label: '订单数', value: fmtNum(s.orders), unit: '笔', growth: c.orders },
-    { label: 'GMV', value: '¥' + fmtMoney(s.gmv), unit: '', growth: c.gmv },
-    { label: '下单用户', value: fmtNum(s.users), unit: '人', growth: c.users },
-    { label: '客单价', value: '¥' + Number(s.avg_order_value || 0).toFixed(2), unit: '', growth: c.avg_order_value },
-    { label: '人均订单', value: Number(s.orders_per_user || 0).toFixed(2), unit: '单', growth: c.orders_per_user },
-    { label: '退款率', value: Number(s.refund_rate || 0).toFixed(2), unit: '%', growth: c.refund_rate }
+    { label: '订单数', value: s.orders, unit: '笔', growth: c.orders },
+    { label: '区间 GMV', value: s.gmv, prefix: '¥', growth: c.gmv },
+    { label: '下单用户', value: s.users, unit: '人', growth: c.users },
+    { label: '客单价', value: Number(s.avg_order_value || 0), prefix: '¥', decimals: 2, growth: c.avg_order_value },
+    { label: '人均订单', value: Number(s.orders_per_user || 0), unit: '单', decimals: 2, growth: c.orders_per_user },
+    { label: '退款率', value: Number(s.refund_rate || 0), unit: '%', decimals: 2, growth: c.refund_rate }
   ]
 })
 
@@ -57,24 +59,31 @@ const heat = computed(() => {
   rows.forEach(r => { map[`${r.y}-${r.m}`] = r })
   return { years, max, map }
 })
+const HEAT_STEPS = ['#F1F5F9', '#DBEAFE', '#93C5FD', '#3B82F6', '#1D4ED8']
 function heatStyle(y, m) {
   const r = heat.value.map[`${y}-${m}`]
   if (!r) return { background: '#F8FAFC', color: '#CBD5E1' }
   const ratio = r.orders / heat.value.max
-  const alpha = 0.12 + ratio * 0.8
+  const step = ratio > 0.75 ? 4 : ratio > 0.55 ? 3 : ratio > 0.35 ? 2 : ratio > 0.15 ? 1 : 0
   return {
-    background: `rgba(37,99,235,${alpha.toFixed(2)})`,
-    color: ratio > 0.45 ? '#fff' : '#1E3A8A'
+    background: HEAT_STEPS[step],
+    color: step >= 3 ? '#FFFFFF' : '#1E3A8A'
   }
 }
 function heatVal(y, m) {
   const r = heat.value.map[`${y}-${m}`]
   return r ? fmtMoney(r.orders) : ''
 }
-function heatTitle(y, m) {
+const heatTip = ref(null)
+function showHeatTip(e, y, m) {
   const r = heat.value.map[`${y}-${m}`]
-  return r ? `${y}年${m}月：${fmtNum(r.orders)} 单 / ¥${fmtMoney(r.gmv)}` : `${y}年${m}月：无数据`
+  heatTip.value = {
+    x: Math.min(e.clientX + 12, window.innerWidth - 230),
+    y: Math.max(8, e.clientY - 56),
+    text: r ? `${y}年${m}月：${fmtNum(r.orders)} 单 / ¥${fmtMoney(r.gmv)}` : `${y}年${m}月：无数据`
+  }
 }
+function hideHeatTip() { heatTip.value = null }
 
 const quarterlyOption = computed(() => {
   const q = data.value?.quarterly || []
@@ -105,32 +114,53 @@ const hourlyOption = computed(() => {
   <div class="analytics-page">
     <div v-if="error" class="error-banner">{{ error }}</div>
 
-    <AnalyticsRange :initial-days="90" initial-key="90d" @change="onRangeChange" @refresh="refresh">
+    <AnalyticsRange
+      :initial-days="90" initial-key="90d" :loading="loading"
+      @change="onRangeChange" @refresh="refresh"
+    >
       <template #actions>
         <button class="btn-outline" @click="exportExcel">导出明细 Excel</button>
       </template>
     </AnalyticsRange>
 
-    <div v-if="data" class="kpi-grid six">
-      <div v-for="k in kpis" :key="k.label" class="kpi-card">
-        <div class="kpi-top"><span class="kpi-label">{{ k.label }}</span></div>
-        <div class="kpi-value">{{ k.value }}<span class="kpi-unit">{{ k.unit }}</span></div>
-        <div class="kpi-caption">
-          较上期
-          <span class="growth" :class="growthClass(k.growth)">{{ fmtGrowth(k.growth) }}</span>
-        </div>
-      </div>
+    <SkeletonBlock v-if="loading && !data" preset="kpi" :count="6" />
+    <div v-else-if="data" class="kpi-grid six">
+      <KpiCard
+        v-for="(k, idx) in kpis" :key="k.label"
+        :label="k.label" :value="k.value" :prefix="k.prefix || ''" :unit="k.unit || ''"
+        :decimals="k.decimals || 0" :delta="k.growth" delta-label="较上期"
+        :invert-delta="k.label === '退款率'"
+        :badge="k.label === '退款率' ? '关注' : ''"
+        :badge-tone="k.label === '退款率' ? 'warn' : 'neutral'"
+        :stagger-index="idx"
+      />
     </div>
-    <div v-else-if="loading" class="card" style="padding:24px;color:var(--text-muted)">加载中...</div>
 
-    <template v-if="data">
+    <template v-if="loading && !data">
+      <SkeletonBlock preset="chart" height="300px" />
+      <SkeletonBlock preset="chart" height="280px" />
+      <SkeletonBlock preset="charts2" height="250px" />
+    </template>
+    <template v-else-if="data">
       <div class="card chart-card">
-        <div class="card-title"><Icon name="chart" />订单与 GMV 趋势</div>
+        <div class="chart-head"><div class="card-title"><Icon name="chart" :size="16" />订单与 GMV 趋势</div></div>
         <EChart :option="trendOption" height="300px" mobile-height="230px" name="经营分析-趋势" />
       </div>
 
       <div class="card chart-card">
-        <div class="card-title"><Icon name="calendar" />月度销售热力（年 × 月）</div>
+        <div class="chart-head">
+          <div>
+            <div class="card-title"><Icon name="calendar" :size="16" />月度销售热力（年 × 月）</div>
+            <div class="card-desc">悬停单元格放大高亮 · 春秋开学季峰值一目了然</div>
+          </div>
+          <div class="hm-legend">
+            <span>低</span>
+            <span class="hm-legend-scale">
+              <i v-for="(c, i) in HEAT_STEPS" :key="i" :style="{ background: c }"></i>
+            </span>
+            <span>高</span>
+          </div>
+        </div>
         <div class="heatmap">
           <div class="hm-row hm-head">
             <span class="hm-label"></span>
@@ -140,7 +170,10 @@ const hourlyOption = computed(() => {
             <span class="hm-label">{{ y }}</span>
             <span
               v-for="m in 12" :key="m" class="hm-cell"
-              :style="heatStyle(y, m)" :title="heatTitle(y, m)"
+              :style="heatStyle(y, m)"
+              @mouseenter="showHeatTip($event, y, m)"
+              @mousemove="showHeatTip($event, y, m)"
+              @mouseleave="hideHeatTip"
             >{{ heatVal(y, m) }}</span>
           </div>
         </div>
@@ -148,22 +181,24 @@ const hourlyOption = computed(() => {
 
       <div class="chart-grid-2">
         <div class="card chart-card">
-          <div class="card-title"><Icon name="chart" />季度销量对比</div>
+          <div class="chart-head"><div class="card-title"><Icon name="chart" :size="16" />季度销量对比</div></div>
           <EChart :option="quarterlyOption" height="250px" mobile-height="210px" name="经营分析-季度" />
         </div>
         <div class="card chart-card">
-          <div class="card-title"><Icon name="calendar" />学期销量<span class="meta">春 2-7 月 / 秋 8-次年 1 月</span></div>
+          <div class="chart-head"><div class="card-title"><Icon name="calendar" :size="16" />学期销量<span class="meta">春 2-7 月 / 秋 8-次年 1 月</span></div></div>
           <EChart :option="semesterOption" height="250px" mobile-height="210px" name="经营分析-学期" />
         </div>
         <div class="card chart-card">
-          <div class="card-title"><Icon name="clock" />周内下单分布</div>
+          <div class="chart-head"><div class="card-title"><Icon name="clock" :size="16" />周内下单分布</div></div>
           <EChart :option="weekdayOption" height="250px" mobile-height="210px" name="经营分析-周内" />
         </div>
         <div class="card chart-card">
-          <div class="card-title"><Icon name="clock" />24 小时时段分布（近 90 天）</div>
+          <div class="chart-head"><div class="card-title"><Icon name="clock" :size="16" />24 小时时段分布（近 {{ range.days }} 天）</div></div>
           <EChart :option="hourlyOption" height="250px" mobile-height="210px" name="经营分析-时段" />
         </div>
       </div>
     </template>
+
+    <div v-if="heatTip" class="hm-tooltip" :style="{ left: heatTip.x + 'px', top: heatTip.y + 'px' }">{{ heatTip.text }}</div>
   </div>
 </template>

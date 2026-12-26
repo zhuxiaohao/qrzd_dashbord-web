@@ -2,11 +2,16 @@
 import { ref, computed } from 'vue'
 import * as api from '../api'
 import Icon from '../components/Icon.vue'
+import KpiCard from '../components/KpiCard.vue'
+import SkeletonBlock from '../components/SkeletonBlock.vue'
 import EChart from '../components/EChart.vue'
 import DataDrawer from '../components/DataDrawer.vue'
 import AnalyticsRange from '../components/AnalyticsRange.vue'
 import { fmtNum, fmtMoney } from '../utils/format'
-import { CHART_COLORS, BASE_TOOLTIP, cartesianGrid, categoryAxis, valueAxis, topLegend, lineSeries, donutOption, hbarRankOption } from '../utils/chartTheme'
+import {
+  CHART_COLORS, BASE_TOOLTIP, SERIES_PALETTE, cartesianGrid,
+  categoryAxis, valueAxis, topLegend, lineSeries, donutOption, hbarRankOption
+} from '../utils/chartTheme'
 import { useAnalytics } from '../composables/useAnalytics'
 
 const { range, data, loading, error, refresh, onRangeChange, exportExcel } = useAnalytics(
@@ -23,13 +28,11 @@ const gmvDonutOption = computed(() => donutOption(
   (data.value?.items || []).filter(x => x.gmv > 0).map(x => ({ name: x.label, value: x.gmv })),
   {
     tooltipFormatter: p => `${p.name}: ¥${fmtMoney(p.value)} (${p.percent}%)`,
-    colors: [
-      CHART_COLORS.primary, CHART_COLORS.primaryDark, CHART_COLORS.primaryMuted,
-      CHART_COLORS.slateDark, CHART_COLORS.slate, CHART_COLORS.slateMid,
-      CHART_COLORS.slateLight, '#E2E8F0'
-    ],
+    colors: SERIES_PALETTE,
     radius: ['42%', '60%'],
-    center: ['50%', '44%']
+    center: ['50%', '44%'],
+    centerTitle: '总销售额',
+    centerValue: '¥' + fmtMoney(data.value?.total?.gmv || 0)
   }
 ))
 
@@ -62,7 +65,11 @@ const COLS = [
   { key: 'name_count', label: '商品名数', align: 'right', mono: true, format: fmtNum }
 ]
 
-const tableRows = computed(() => (data.value?.items || []).map(x => ({ ...x, name_count: (x.names || []).length })))
+const tableRows = computed(() => (data.value?.items || []).map((x, idx) => ({
+  ...x,
+  name_count: (x.names || []).length,
+  color: SERIES_PALETTE[idx % SERIES_PALETTE.length]
+})))
 
 const drawer = ref({ open: false, group: '', loading: false, rows: [], total: 0, page: 1, pageSize: 20, q: '' })
 const drawerCols = [
@@ -94,56 +101,50 @@ function openNames(group) {
   <div class="analytics-page">
     <div v-if="error" class="error-banner">{{ error }}</div>
 
-    <AnalyticsRange :initial-days="90" initial-key="90d" @change="onRangeChange" @refresh="refresh">
+    <AnalyticsRange :initial-days="90" initial-key="90d" :loading="loading" @change="onRangeChange" @refresh="refresh">
       <template #actions>
         <button class="btn-outline" @click="exportExcel">导出 Excel</button>
       </template>
     </AnalyticsRange>
 
-    <div v-if="!data && loading" class="card" style="padding:24px;color:var(--text-muted)">加载中...</div>
-
-    <template v-if="data">
+    <template v-if="loading && !data">
+      <SkeletonBlock preset="kpi" :count="4" />
+      <SkeletonBlock preset="charts2" height="320px" />
+      <SkeletonBlock preset="chart" height="280px" />
+      <SkeletonBlock preset="table" :count="6" />
+    </template>
+    <template v-else-if="data">
       <div class="kpi-grid">
-        <div class="kpi-card">
-          <div class="kpi-label">自研杂志总销量</div>
-          <div class="kpi-value">{{ fmtNum(data.total.quantity) }}<span class="kpi-unit">册</span></div>
-          <div class="kpi-split">{{ fmtNum(data.total.orders) }} 条明细 · 8 个系列</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">自研杂志销售额</div>
-          <div class="kpi-value">¥{{ fmtMoney(data.total.gmv) }}</div>
-          <div class="kpi-split">订单明细口径</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">覆盖系列</div>
-          <div class="kpi-value">{{ data.total.group_count }}<span class="kpi-unit">个</span></div>
-          <div class="kpi-split">公司自研杂志</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">库内商品名</div>
-          <div class="kpi-value">{{ fmtNum(data.total.name_count) }}<span class="kpi-unit">种</span></div>
-          <div class="kpi-split">含各期号与版本</div>
-        </div>
+        <KpiCard label="自研杂志总销量" icon="book" :value="data.total.quantity" unit="册"
+          :caption="`${fmtNum(data.total.orders)} 条明细 · ${data.total.group_count} 个系列`" :stagger-index="0" />
+        <KpiCard label="自研杂志销售额" icon="wallet" :value="data.total.gmv" prefix="¥"
+          caption="订单明细口径" :stagger-index="1" />
+        <KpiCard label="覆盖系列" icon="layers" :value="data.total.group_count" unit="个"
+          caption="公司自研杂志" :stagger-index="2" />
+        <KpiCard label="库内商品名" icon="box" :value="data.total.name_count" unit="种"
+          caption="含各期号与版本" :stagger-index="3" />
       </div>
 
       <div class="chart-grid-2">
         <div class="card chart-card">
-          <div class="card-title"><Icon name="chart" />各系列销量排行（册）</div>
-          <EChart :option="ordersRankOption" height="320px" mobile-height="260px" name="自研杂志-订单排行" />
+          <div class="chart-head"><div class="card-title"><Icon name="chart" :size="16" />各系列销量排行（册）</div></div>
+          <EChart :option="ordersRankOption" :empty="!(data.items || []).length" height="320px" mobile-height="260px" name="自研杂志-订单排行" />
         </div>
         <div class="card chart-card">
-          <div class="card-title"><Icon name="file" />各系列 GMV 占比</div>
-          <EChart :option="gmvDonutOption" height="320px" mobile-height="230px" name="自研杂志-GMV占比" />
+          <div class="chart-head"><div class="card-title"><Icon name="file" :size="16" />各系列 GMV 占比</div></div>
+          <EChart :option="gmvDonutOption" :empty="!(data.items || []).filter(x => x.gmv > 0).length" height="320px" mobile-height="230px" name="自研杂志-GMV占比" />
         </div>
       </div>
 
       <div class="card chart-card">
-        <div class="card-title"><Icon name="clock" />每日销量趋势（册）</div>
-        <EChart :option="trendOption" height="280px" mobile-height="220px" name="自研杂志-趋势" />
+        <div class="chart-head"><div class="card-title"><Icon name="clock" :size="16" />每日销量趋势（册）</div></div>
+        <EChart :option="trendOption" :empty="!(data.trend || []).length" height="280px" mobile-height="220px" name="自研杂志-趋势" />
       </div>
 
       <div class="card chart-card">
-        <div class="card-title"><Icon name="receipt" />自研杂志销量明细 <span class="meta">{{ data.range.start }} ~ {{ data.range.end }}</span></div>
+        <div class="chart-head">
+          <div class="card-title"><Icon name="receipt" :size="16" />自研杂志销量明细 <span class="meta">{{ data.range.start }} ~ {{ data.range.end }}</span></div>
+        </div>
         <div class="table-scroll table-sticky-first">
           <table class="data-table">
             <thead>
@@ -153,15 +154,20 @@ function openNames(group) {
               </tr>
             </thead>
             <tbody>
-              <tr v-for="r in tableRows" :key="r.key">
-                <td><b>{{ r.label }}</b></td>
+              <tr v-for="r in tableRows" :key="r.key" class="row-click" @click="openNames(r.key)">
+                <td><span class="series-dot" :style="{ background: r.color }"></span><b>{{ r.label }}</b></td>
                 <td class="num">{{ fmtNum(r.quantity) }}</td>
                 <td class="num">¥{{ fmtMoney(r.gmv) }}</td>
-                <td class="num">{{ r.order_share }}%</td>
-                <td class="num">{{ r.gmv_share }}%</td>
+                <td class="num">
+                  <span class="share-cell"><span class="inline-bar-track"><span class="inline-bar-fill" :style="{ width: Math.min(100, r.order_share) + '%', background: r.color }"></span></span>{{ r.order_share }}%</span>
+                </td>
+                <td class="num">
+                  <span class="share-cell"><span class="inline-bar-track"><span class="inline-bar-fill" :style="{ width: Math.min(100, r.gmv_share) + '%', background: r.color }"></span></span>{{ r.gmv_share }}%</span>
+                </td>
                 <td class="num num-pad">{{ r.name_count }}</td>
-                <td><button class="btn-mini" @click="openNames(r.key)">查看明细</button></td>
+                <td><button class="btn-mini" type="button" @click.stop="openNames(r.key)">查看明细</button></td>
               </tr>
+              <tr v-if="!tableRows.length"><td colspan="7" class="table-empty">暂无自研杂志数据</td></tr>
             </tbody>
           </table>
         </div>
@@ -190,4 +196,8 @@ function openNames(group) {
 
 <style scoped>
 .name-note { margin: 12px 0 0; font-size: 12px; color: var(--text-muted); line-height: 1.6; }
+.series-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 7px; vertical-align: middle; }
+.share-cell { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.share-cell .inline-bar-track { width: 46px; }
+.table-empty { text-align: center; color: var(--text-muted); padding: 24px 12px; }
 </style>

@@ -2,6 +2,7 @@
 import { ref, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import echarts from '../utils/echartsCore'
 import { CHART_COLORS, SANS_FONT } from '../utils/chartTheme'
+import EmptyState from './EmptyState.vue'
 
 const props = defineProps({
   option: { type: Object, required: true },
@@ -9,9 +10,21 @@ const props = defineProps({
   mobileHeight: { type: String, default: '' },
   preserveLandscapeHeight: { type: Boolean, default: false },
   exportable: { type: Boolean, default: true },
-  name: { type: String, default: 'chart' }
+  name: { type: String, default: 'chart' },
+  loading: { type: Boolean, default: false },
+  empty: { type: Boolean, default: false },
+  emptyTitle: { type: String, default: '暂无数据' },
+  emptyDescription: { type: String, default: '' },
+  dark: { type: Boolean, default: false },
+  notMerge: { type: Boolean, default: false }
 })
-const emit = defineEmits(['chartClick'])
+const emit = defineEmits(['chartClick', 'retry'])
+
+function prefersReduced() {
+  return typeof window !== 'undefined' &&
+    window.matchMedia &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
 
 const el = ref(null)
 let chart = null
@@ -117,8 +130,12 @@ function render() {
   lastShort = h > 0 ? isShort : lastShort
 
   const rawTooltip = props.option?.tooltip
+  const reduced = prefersReduced()
   const opt = {
     textStyle: { fontFamily: SANS_FONT },
+    animationDuration: reduced ? 0 : 580,
+    animationEasing: 'cubicOut',
+    animationDurationUpdate: reduced ? 0 : 360,
     ...props.option,
     ...(rawTooltip && !Array.isArray(rawTooltip)
       ? { tooltip: { confine: true, ...rawTooltip } }
@@ -135,7 +152,7 @@ function render() {
       feature: {
         saveAsImage: {
           pixelRatio: 2,
-          backgroundColor: '#FFFFFF',
+          backgroundColor: props.dark ? '#0B1220' : '#FFFFFF',
           title: '保存为图片',
           name: props.name
         }
@@ -157,7 +174,9 @@ function render() {
   } else if (isShort) {
     applyShortPieTweaks(opt)
   }
-  chart.setOption(opt, true)
+  chart.setOption(opt, props.notMerge
+    ? true
+    : { notMerge: false, replaceMerge: ['series', 'xAxis', 'yAxis'] })
 }
 
 function handleResize() {
@@ -187,6 +206,9 @@ onMounted(async () => {
 })
 
 watch(() => props.option, () => render(), { deep: true })
+watch(() => [props.loading, props.empty], () => {
+  if (!props.loading && !props.empty) nextTick(render)
+})
 
 onUnmounted(() => {
   unmounted = true
@@ -198,27 +220,58 @@ onUnmounted(() => {
 
 <template>
   <div
-    ref="el"
-    class="echart-box"
+    class="echart-wrap"
     :class="{ 'echart-tall-landscape': preserveLandscapeHeight }"
     :style="{ '--chart-h': height, '--chart-h-sm': mobileHeight || height }"
-  ></div>
+  >
+    <div ref="el" class="echart-box"></div>
+    <div v-if="loading" class="echart-overlay" aria-hidden="true">
+      <div class="skeleton-shimmer echart-skeleton-head"></div>
+      <div class="skeleton-shimmer echart-skeleton-body"></div>
+    </div>
+    <div v-else-if="empty" class="echart-overlay">
+      <EmptyState
+        compact
+        :title="emptyTitle"
+        :description="emptyDescription"
+        @retry="$emit('retry')"
+      />
+    </div>
+  </div>
 </template>
 
 <style scoped>
+.echart-wrap {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  height: var(--chart-h, 280px);
+}
 .echart-box {
   width: 100%;
   min-width: 0;
   overflow: hidden;
-  height: var(--chart-h, 280px);
+  height: 100%;
 }
+.echart-overlay {
+  position: absolute;
+  inset: 0;
+  background: var(--card-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  z-index: 2;
+}
+.echart-skeleton-head { width: 32%; height: 14px; flex-shrink: 0; }
+.echart-skeleton-body { flex: 1; min-height: 0; }
 @media (max-width: 768px) {
-  .echart-box {
+  .echart-wrap {
     height: var(--chart-h-sm, var(--chart-h, 240px));
   }
 }
 @media (max-height: 500px) and (orientation: landscape) {
-  .echart-box:not(.echart-tall-landscape) {
+  .echart-wrap:not(.echart-tall-landscape) {
     height: min(var(--chart-h-sm, 220px), 200px);
   }
 }

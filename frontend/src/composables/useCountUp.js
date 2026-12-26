@@ -1,0 +1,39 @@
+import { ref, watch, onUnmounted } from 'vue'
+
+export function useCountUp(sourceGetter, options = {}) {
+  const { duration = 520, decimals = 0 } = options
+  const display = ref(0)
+  let rafId = 0
+
+  function prefersReduced() {
+    return typeof window !== 'undefined' &&
+      window.matchMedia &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  }
+
+  function animateTo(targetVal) {
+    if (rafId) cancelAnimationFrame(rafId)
+    const target = Number(targetVal)
+    if (!Number.isFinite(target)) {
+      display.value = 0
+      return
+    }
+    if (prefersReduced() || duration <= 0) {
+      display.value = Number(target.toFixed(decimals))
+      return
+    }
+    const startVal = Number(display.value) || 0
+    const startTime = performance.now()
+    function tick(now) {
+      const t = Math.min(1, (now - startTime) / duration)
+      const eased = 1 - Math.pow(1 - t, 3)
+      display.value = Number((startVal + (target - startVal) * eased).toFixed(decimals))
+      if (t < 1) rafId = requestAnimationFrame(tick)
+    }
+    rafId = requestAnimationFrame(tick)
+  }
+
+  watch(sourceGetter, (v) => animateTo(v), { immediate: true })
+  onUnmounted(() => { if (rafId) cancelAnimationFrame(rafId) })
+  return display
+}

@@ -2,10 +2,15 @@
 import { ref, onMounted, computed } from 'vue'
 import * as api from '../api'
 import Icon from '../components/Icon.vue'
-import { escapeHtml } from '../utils/format'
+import KpiCard from '../components/KpiCard.vue'
+import SkeletonBlock from '../components/SkeletonBlock.vue'
 import EChart from '../components/EChart.vue'
 import DataDrawer from '../components/DataDrawer.vue'
-import { CHART_COLORS, MONO_FONT, BASE_TOOLTIP } from '../utils/chartTheme'
+import { fmtNum, fmtMoney, escapeHtml } from '../utils/format'
+import {
+  CHART_COLORS, MONO_FONT, BASE_TOOLTIP, SERIES_PALETTE,
+  lineSeries, barSeries, donutOption, hbarRankOption
+} from '../utils/chartTheme'
 import { useStore } from '../store'
 import { useRouteState } from '../composables/useRouteState'
 
@@ -24,7 +29,10 @@ const hourly = ref([])
 const trendUnit = ref('day')
 const trendDays = ref(30)
 const loading = ref(true)
+const trendLoading = ref(false)
+const trendError = ref('')
 const statsError = ref('')
+let trendReqSeq = 0
 
 // 「查看更多」商户全量排行抽屉
 const merchantDrawer = ref({ open: false, loading: false, error: '', rows: [], total: 0, page: 1, pageSize: 20, q: '', channel: '' })
@@ -85,28 +93,27 @@ async function loadStats() {
 }
 
 async function onTrendChange() {
+  const mySeq = ++trendReqSeq
+  trendLoading.value = true
+  trendError.value = ''
   try {
     const res = await api.getStatsTrend(trendDays.value, trendUnit.value)
+    if (mySeq !== trendReqSeq) return
     trend.value = res.data
-  } catch (e) {}
+  } catch (e) {
+    if (mySeq !== trendReqSeq) return
+    trendError.value = '趋势数据刷新失败：' + (e.message || '未知错误')
+  } finally {
+    if (mySeq === trendReqSeq) trendLoading.value = false
+  }
 }
 
 onMounted(() => {
   loadStats()
 })
 
-function fmtNum(n) {
-  if (n === null || n === undefined) return '0'
-  return Number(n).toLocaleString('zh-CN')
-}
-function fmtMoney(n) {
-  const v = Number(n || 0)
-  if (v >= 100000000) return (v / 100000000).toFixed(2) + '亿'
-  if (v >= 10000) return (v / 10000).toFixed(1) + '万'
-  return v.toLocaleString('zh-CN', { maximumFractionDigits: 0 })
-}
+const gmvWan = computed(() => Number(((overview.value?.total?.gmv || 0) / 10000).toFixed(1)))
 
-// 统一克制色板：主色 #2563EB + 中性灰阶
 const trendOption = computed(() => ({
   tooltip: { trigger: 'axis', ...BASE_TOOLTIP },
   legend: { data: ['订单量', '下单用户', 'GMV'], top: 0, left: 0, right: 36, type: 'scroll', textStyle: { color: CHART_COLORS.slate, fontSize: 11 } },
@@ -122,77 +129,93 @@ const trendOption = computed(() => ({
     { type: 'value', axisLabel: { color: CHART_COLORS.slate, fontSize: 11, fontFamily: MONO_FONT, formatter: v => v >= 10000 ? (v / 10000) + '万' : v }, splitLine: { show: false } }
   ],
   series: [
-    {
-      name: '订单量', type: 'line', smooth: false, showSymbol: false, data: trend.value.map(d => d.orders),
-      lineStyle: { width: 2, color: CHART_COLORS.primary }, itemStyle: { color: CHART_COLORS.primary },
-      areaStyle: { color: CHART_COLORS.primarySoft }
-    },
-    {
-      name: '下单用户', type: 'line', smooth: false, showSymbol: false, data: trend.value.map(d => d.users),
-      lineStyle: { width: 1.5, type: 'dashed', color: CHART_COLORS.slateDark }, itemStyle: { color: CHART_COLORS.slateDark }
-    },
-    {
-      name: 'GMV', type: 'bar', yAxisIndex: 1, data: trend.value.map(d => d.gmv), barMaxWidth: 12,
-      itemStyle: { color: CHART_COLORS.slateLight, borderRadius: [2, 2, 0, 0] }
-    }
+    lineSeries('订单量', trend.value.map(d => d.orders), { area: true }),
+    lineSeries('下单用户', trend.value.map(d => d.users), { color: CHART_COLORS.slateDark, dashed: true }),
+    barSeries('GMV', trend.value.map(d => d.gmv), { color: CHART_COLORS.slateLight, yAxisIndex: 1, barMaxWidth: 12 })
   ]
 }))
 
-const channelOption = computed(() => ({
-  tooltip: { trigger: 'item', formatter: '{b}: {c} 单 ({d}%)', ...BASE_TOOLTIP },
-  legend: { bottom: 0, type: 'scroll', textStyle: { color: CHART_COLORS.slate, fontSize: 11 } },
-  color: [CHART_COLORS.primary, CHART_COLORS.slateMid, CHART_COLORS.slateLight],
-  series: [{
-    type: 'pie', radius: ['44%', '62%'], center: ['50%', '44%'],
-    avoidLabelOverlap: true,
-    itemStyle: { borderColor: '#FFFFFF', borderWidth: 2 },
-    label: { show: false },
-    data: channels.value.map(c => ({ name: c.name, value: c.orders }))
-  }]
-}))
+const channelOption = computed(() => donutOption(
+  channels.value.map(c => ({ name: c.name, value: c.orders })),
+  {
+    tooltipFormatter: '{b}: {c} 单 ({d}%)',
+    colors: [CHART_COLORS.primary, '#0EA5E9', '#8B5CF6', ...SERIES_PALETTE.slice(2)],
+    centerTitle: '总订单',
+    centerValue: fmtNum((overview.value?.total?.orders || channels.value.reduce((s, c) => s + c.orders, 0)))
+  }
+))
 
+const TOP3_COLORS = ['#F59E0B', '#94A3B8', '#FB923C']
 const merchantOption = computed(() => {
   const data = [...topMerchants.value].reverse()
   const axisLabel = m => {
     const raw = m.name || ''
     return raw.length > 14 ? raw.slice(0, 14) + '…' : raw
   }
-  return {
-    tooltip: {
-      trigger: 'axis', axisPointer: { type: 'shadow' },
-      formatter: p => {
-        if (!p || !p.length) return ''
-        const item = data[p[0].dataIndex] || {}
-        const ch = item.channel_label ? `（${escapeHtml(item.channel_label)}）` : ''
-        return `${escapeHtml(item.name || p[0].name)}${ch}<br/>GMV: ¥${fmtMoney(p[0].value)}`
+  return hbarRankOption(
+    data.map((m, idx) => ({
+      name: axisLabel(m),
+      value: m.gmv,
+      rank: data.length - idx,
+      raw: m
+    })),
+    {
+      seriesName: 'GMV',
+      valueFmt: v => fmtMoney(v),
+      tooltip: {
+        trigger: 'axis', axisPointer: { type: 'shadow' },
+        formatter: p => {
+          if (!p || !p.length) return ''
+          const item = data[p[0].dataIndex] || {}
+          const ch = item.channel_label ? `（${escapeHtml(item.channel_label)}）` : ''
+          return `${escapeHtml(item.name || p[0].name)}${ch}<br/>GMV: ¥${fmtMoney(p[0].value)}`
+        },
+        ...BASE_TOOLTIP
       },
-      ...BASE_TOOLTIP
-    },
-    grid: { left: 8, right: 72, bottom: 8, top: 24, containLabel: true },
-    xAxis: { type: 'value', axisLabel: { color: CHART_COLORS.slate, fontSize: 10, fontFamily: MONO_FONT, formatter: v => fmtMoney(v) }, splitLine: { lineStyle: { color: CHART_COLORS.gridLine } } },
-    yAxis: { type: 'category', data: data.map(axisLabel), axisLabel: { color: CHART_COLORS.slateDark, fontSize: 11, overflow: 'truncate', width: 120 }, axisLine: { show: false }, axisTick: { show: false } },
-    series: [{
-      type: 'bar', data: data.map(m => m.gmv), barWidth: '54%',
-      itemStyle: { color: CHART_COLORS.primary, borderRadius: [0, 3, 3, 0] },
-      label: { show: true, position: 'right', color: CHART_COLORS.slate, fontSize: 10, fontFamily: MONO_FONT, formatter: p => fmtMoney(p.value) }
-    }]
-  }
+      series: [{
+        name: 'GMV', type: 'bar', barWidth: '54%',
+        data: data.map((m, idx) => {
+          const rank = data.length - idx
+          return {
+            value: m.gmv,
+            itemStyle: {
+              color: rank <= 3 ? TOP3_COLORS[rank - 1] : CHART_COLORS.primary,
+              borderRadius: [0, 6, 6, 0]
+            }
+          }
+        }),
+        showBackground: true,
+        backgroundStyle: { color: '#F1F5F9', borderRadius: [0, 6, 6, 0] },
+        label: { show: true, position: 'right', color: CHART_COLORS.slate, fontSize: 10, fontFamily: MONO_FONT, formatter: p => fmtMoney(p.value) }
+      }]
+    }
+  )
 })
 
+const peakHour = computed(() => {
+  if (!hourly.value.length) return null
+  return hourly.value.reduce((best, h) => (h.orders > (best?.orders || -1) ? h : best), null)
+})
 const hourlyOption = computed(() => ({
   tooltip: { trigger: 'axis', ...BASE_TOOLTIP },
   grid: { left: 8, right: 8, bottom: 4, top: 16, containLabel: true },
   xAxis: { type: 'category', data: hourly.value.map(h => h.hour + '时'), axisLabel: { color: CHART_COLORS.slate, fontSize: 10, fontFamily: MONO_FONT, interval: 3, hideOverlap: true }, axisLine: { lineStyle: { color: CHART_COLORS.axisLine } } },
   yAxis: { type: 'value', axisLabel: { color: CHART_COLORS.slate, fontSize: 10, fontFamily: MONO_FONT }, splitLine: { lineStyle: { color: CHART_COLORS.gridLine } } },
   series: [{
-    type: 'bar', data: hourly.value.map(h => h.orders), barMaxWidth: 16,
-    itemStyle: { color: CHART_COLORS.primary, borderRadius: [2, 2, 0, 0] }
+    type: 'bar', barMaxWidth: 16, animationDelay: idx => idx * 20,
+    data: hourly.value.map(h => ({
+      value: h.orders,
+      itemStyle: {
+        color: peakHour.value && h.hour === peakHour.value.hour ? CHART_COLORS.primary : CHART_COLORS.slateLight,
+        borderRadius: [6, 6, 0, 0]
+      }
+    }))
   }]
 }))
 </script>
 
 <template>
-  <div class="page-stack">
+  <div class="analytics-page">
     <div v-if="statsError" class="error-banner">{{ statsError }}</div>
 
     <div v-if="overview" class="dash-meta-line">
@@ -201,91 +224,93 @@ const hourlyOption = computed(() => ({
       <span class="live-time">{{ overview.updated_at }}</span>
     </div>
 
-    <div v-if="overview" class="kpi-grid">
-      <div class="kpi-card">
-        <div class="kpi-top">
-          <div class="kpi-label-wrap"><Icon name="users" :size="15" /><span class="kpi-label">今日日活</span></div>
-          <span class="kpi-tag">DAU</span>
-        </div>
-        <div class="kpi-value">{{ fmtNum(overview.today.active_users) }}<span class="kpi-unit">人</span></div>
-        <div class="kpi-caption">今日去重下单用户</div>
+    <SkeletonBlock v-if="loading && !overview" preset="kpi" :count="4" />
+    <div v-else-if="overview" class="kpi-grid">
+      <KpiCard
+        label="今日日活" icon="users" badge="DAU" badge-tone="info"
+        :value="overview.today.active_users" unit="人" :stagger-index="0"
+        caption="今日去重下单用户"
+      >
         <div class="kpi-split"><span>订单 {{ fmtNum(overview.today.orders) }}</span><span>GMV ¥{{ fmtMoney(overview.today.gmv) }}</span></div>
-      </div>
-
-      <div class="kpi-card">
-        <div class="kpi-top">
-          <div class="kpi-label-wrap"><Icon name="chart" :size="15" /><span class="kpi-label">本月月活</span></div>
-          <span class="kpi-tag">MAU</span>
-        </div>
-        <div class="kpi-value">{{ fmtNum(overview.month.active_users) }}<span class="kpi-unit">人</span></div>
-        <div class="kpi-caption">本月去重下单用户</div>
+      </KpiCard>
+      <KpiCard
+        label="本月月活" icon="chart" badge="MAU" badge-tone="info"
+        :value="overview.month.active_users" unit="人" :stagger-index="1"
+        caption="本月去重下单用户"
+      >
         <div class="kpi-split"><span>订单 {{ fmtNum(overview.month.orders) }}</span><span>GMV ¥{{ fmtMoney(overview.month.gmv) }}</span></div>
-      </div>
-
-      <div class="kpi-card">
-        <div class="kpi-top">
-          <div class="kpi-label-wrap"><Icon name="receipt" :size="15" /><span class="kpi-label">累计订单</span></div>
-          <span class="kpi-tag">ALL</span>
-        </div>
-        <div class="kpi-value">{{ fmtNum(overview.total.orders) }}<span class="kpi-unit">笔</span></div>
-        <div class="kpi-caption kpi-caption-ellipsis" :title="`农行 ${fmtNum(overview.total.merchants_abc)} 家 · 连连 ${fmtNum(overview.total.merchants_llpay)} 家`">农行 {{ fmtNum(overview.total.merchants_abc) }} 家 · 连连 {{ fmtNum(overview.total.merchants_llpay) }} 家</div>
+      </KpiCard>
+      <KpiCard
+        label="累计订单" icon="receipt" badge="ALL" badge-tone="neutral"
+        :value="overview.total.orders" unit="笔" :stagger-index="2"
+        :caption="`农行 ${fmtNum(overview.total.merchants_abc)} 家 · 连连 ${fmtNum(overview.total.merchants_llpay)} 家`"
+      >
         <div class="kpi-split"><span>商户 {{ fmtNum(overview.total.merchants) }}</span><span>退款 {{ fmtNum(overview.refund.orders) }}</span></div>
-      </div>
-
-      <div class="kpi-card">
-        <div class="kpi-top">
-          <div class="kpi-label-wrap"><Icon name="wallet" :size="15" /><span class="kpi-label">累计 GMV</span></div>
-          <span class="kpi-tag">GMV</span>
-        </div>
-        <div class="kpi-value">¥{{ fmtMoney(overview.total.gmv) }}</div>
-        <div class="kpi-caption">历史成功交易总额</div>
+      </KpiCard>
+      <KpiCard
+        label="累计 GMV" icon="wallet" badge="GMV" badge-tone="info"
+        :value="gmvWan" prefix="¥" unit="万" :decimals="1" :stagger-index="3"
+        caption="历史成功交易总额"
+      >
         <div class="kpi-split"><span>用户 {{ fmtNum(overview.total.users) }}</span><span>退款 ¥{{ fmtMoney(overview.refund.amount) }}</span></div>
-      </div>
-    </div>
-    <div v-else-if="loading" class="kpi-grid">
-      <div v-for="i in 4" :key="i" class="kpi-card kpi-skeleton"></div>
+      </KpiCard>
     </div>
 
-    <div class="chart-grid">
-      <div class="card chart-card">
-        <div class="chart-head">
-          <div class="card-title"><Icon name="chart" :size="16" />订单与 GMV 趋势</div>
-          <div class="chart-controls">
-            <button
-              v-for="d in [7, 30, 90]" :key="d"
-              class="chip" :class="{ active: trendDays === d && trendUnit === 'day' }"
-              @click="trendDays = d; trendUnit = 'day'; onTrendChange()"
-            >{{ d }}天</button>
-            <button class="chip" :class="{ active: trendUnit === 'month' }" @click="trendUnit = 'month'; onTrendChange()">按月</button>
+    <template v-if="loading">
+      <SkeletonBlock preset="charts8_4" height="300px" />
+      <SkeletonBlock preset="charts2" height="320px" />
+    </template>
+    <template v-else>
+      <div v-if="trendError" class="error-banner">{{ trendError }}</div>
+      <div class="bento-grid">
+        <div class="card chart-card span-8">
+          <div class="chart-head">
+            <div>
+              <div class="card-title"><Icon name="chart" :size="16" />订单与 GMV 趋势</div>
+              <div class="card-desc">平滑渐隐面积 + 双轴柱折对比</div>
+            </div>
+            <div class="seg-track" role="group" aria-label="趋势周期">
+              <button
+                v-for="d in [7, 30, 90]" :key="d" type="button"
+                class="seg-btn" :class="{ active: trendDays === d && trendUnit === 'day' }"
+                @click="trendDays = d; trendUnit = 'day'; onTrendChange()"
+              >{{ d }}天</button>
+              <button type="button" class="seg-btn" :class="{ active: trendUnit === 'month' }"
+                @click="trendUnit = 'month'; onTrendChange()">按月</button>
+            </div>
           </div>
+          <EChart v-if="trend.length" :option="trendOption" :loading="trendLoading"
+            height="300px" mobile-height="230px" name="概览-订单趋势" />
+          <div v-else class="chart-empty">暂无趋势数据</div>
         </div>
-        <EChart v-if="trend.length" :option="trendOption" height="300px" mobile-height="230px" name="概览-订单趋势" />
-        <div v-else class="chart-empty">暂无趋势数据</div>
-      </div>
 
-      <div class="card chart-card">
-        <div class="card-title"><Icon name="layers" :size="16" />渠道订单占比</div>
-        <EChart v-if="channels.length" :option="channelOption" height="300px" mobile-height="220px" name="概览-渠道占比" />
-        <div v-else class="chart-empty">暂无渠道数据</div>
-      </div>
-    </div>
-
-    <div class="chart-grid">
-      <div class="card chart-card">
-        <div class="card-title">
-          <Icon name="wallet" :size="16" />商户交易排行 TOP 10<span class="meta">按 GMV 降序</span>
-          <button class="btn-more" @click="openMerchantDrawer">查看更多 <Icon name="chevron" :size="13" /></button>
+        <div class="card chart-card span-4">
+          <div class="chart-head"><div class="card-title"><Icon name="layers" :size="16" />渠道订单占比</div></div>
+          <EChart v-if="channels.length" :option="channelOption" height="300px" mobile-height="220px" name="概览-渠道占比" />
+          <div v-else class="chart-empty">暂无渠道数据</div>
         </div>
-        <EChart v-if="topMerchants.length" :option="merchantOption" height="320px" mobile-height="280px" name="概览-商户排行" />
-        <div v-else class="chart-empty">暂无商户数据</div>
       </div>
 
-      <div class="card chart-card">
-        <div class="card-title"><Icon name="clock" :size="16" />今日 24 小时订单分布</div>
-        <EChart v-if="hourly.length" :option="hourlyOption" height="320px" mobile-height="230px" name="概览-时段分布" />
-        <div v-else class="chart-empty">暂无小时数据</div>
+      <div class="bento-grid">
+        <div class="card chart-card span-7">
+          <div class="chart-head">
+            <div class="card-title"><Icon name="wallet" :size="16" />商户交易排行 TOP 10<span class="meta">按 GMV 降序</span></div>
+            <button class="btn-more" type="button" @click="openMerchantDrawer">查看更多 <Icon name="chevron" :size="13" /></button>
+          </div>
+          <EChart v-if="topMerchants.length" :option="merchantOption" height="320px" mobile-height="280px" name="概览-商户排行" />
+          <div v-else class="chart-empty">暂无商户数据</div>
+        </div>
+
+        <div class="card chart-card span-5">
+          <div class="chart-head">
+            <div class="card-title"><Icon name="clock" :size="16" />今日 24 小时订单分布</div>
+            <span v-if="peakHour" class="peak-badge">峰值 {{ String(peakHour.hour).padStart(2, '0') }}:00</span>
+          </div>
+          <EChart v-if="hourly.length" :option="hourlyOption" height="320px" mobile-height="230px" name="概览-时段分布" />
+          <div v-else class="chart-empty">暂无小时数据</div>
+        </div>
       </div>
-    </div>
+    </template>
 
     <DataDrawer
       :open="merchantDrawer.open"
@@ -319,9 +344,13 @@ const hourlyOption = computed(() => ({
 </template>
 
 <style scoped>
-.kpi-caption-ellipsis {
+.peak-badge {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--primary);
+  background: var(--primary-soft);
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 </style>

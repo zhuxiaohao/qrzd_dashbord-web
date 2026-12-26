@@ -6,24 +6,46 @@ import EChart from '../components/EChart.vue'
 import DataDrawer from '../components/DataDrawer.vue'
 import FollowupModal from '../components/FollowupModal.vue'
 import AnalyticsRange from '../components/AnalyticsRange.vue'
+import KpiCard from '../components/KpiCard.vue'
+import SkeletonBlock from '../components/SkeletonBlock.vue'
+import EmptyState from '../components/EmptyState.vue'
 import { useStore } from '../store'
+import { fmtNum, escapeHtml } from '../utils/format'
+import {
+  CHART_COLORS, MONO_FONT, BASE_TOOLTIP, categoryAxis, valueAxis, topLegend,
+  cartesianGrid, lineSeries
+} from '../utils/chartTheme'
+import { useAnalytics } from '../composables/useAnalytics'
 
 const { state } = useStore()
 const canFollowup = computed(() => ['admin', 'ops'].includes(state.user?.role))
 const followupMap = ref({})
 const followupModal = ref({ open: false, key: '', name: '', record: null })
 const FOLLOWUP_LABELS = { pending: '待跟进', following: '跟进中', recovered: '已恢复', churned: '确认流失' }
+const FOLLOWUP_FILTERS = [
+  { key: 'all', label: '全部' },
+  { key: 'pending', label: '待跟进' },
+  { key: 'following', label: '跟进中' },
+  { key: 'recovered', label: '已恢复' },
+  { key: 'churned', label: '确认流失' }
+]
+const followupFilter = ref('all')
+const followupError = ref('')
+
 function unrenewedKey(r) {
   return `${selectedMonth.value}:${r.school_name || ''}:${r.mobile || ''}`.slice(0, 128)
 }
 async function loadUnrenewedFollowups(rows) {
+  followupError.value = ''
   if (!canFollowup.value || !rows || !rows.length) { followupMap.value = {}; return }
   const keys = rows.map(unrenewedKey).filter(Boolean).slice(0, 200)
   if (!keys.length) return
   try {
     const res = await api.getFollowups('unrenewed_user', keys)
     followupMap.value = res.data || {}
-  } catch (_) {}
+  } catch (e) {
+    followupError.value = '跟进状态加载失败：' + (e.message || '未知错误')
+  }
 }
 function openUnrenewedFollowup(r) {
   const key = unrenewedKey(r)
@@ -37,17 +59,12 @@ function openUnrenewedFollowup(r) {
 function onFollowupSaved(rec) {
   followupMap.value = { ...followupMap.value, [rec.entity_key]: rec }
 }
-import { fmtNum, escapeHtml } from '../utils/format'
-import {
-  CHART_COLORS, MONO_FONT, BASE_TOOLTIP, categoryAxis, valueAxis, topLegend,
-  cartesianGrid, lineSeries
-} from '../utils/chartTheme'
-import { useAnalytics } from '../composables/useAnalytics'
 
 const monthOptions = computed(() => (data.value?.monthly || []).filter(m => m.expired_users > 0))
 const selectedMonth = ref('')
 const unrenewed = ref(null)
 const unrenewedLoading = ref(false)
+const unrenewedError = ref('')
 
 const schoolDrawer = ref({ open: false, loading: false, error: '', rows: [], total: 0, page: 1, pageSize: 20, q: '' })
 let schoolDrawerReqSeq = 0
@@ -131,12 +148,14 @@ const { range, data, loading, error, refresh, onRangeChange, exportExcel } = use
 async function loadUnrenewed() {
   if (!selectedMonth.value) return
   unrenewedLoading.value = true
+  unrenewedError.value = ''
   try {
     const res = await api.getUnrenewedAccounts(selectedMonth.value, 200)
     unrenewed.value = res.data
     loadUnrenewedFollowups(res.data?.rows || [])
   } catch (e) {
-    error.value = e.message || '未续订名单加载失败'
+    unrenewed.value = null
+    unrenewedError.value = e.message || '未续订名单加载失败'
   } finally {
     unrenewedLoading.value = false
   }
@@ -153,16 +172,17 @@ async function exportUnrenewed() {
 }
 
 const summary = computed(() => data.value?.summary || {})
+const immatureCount = computed(() => (data.value?.monthly || []).filter(m => !m.mature).length)
 
 const kpis = computed(() => {
   const s = summary.value
   return [
-    { label: '到期账号数', value: fmtNum(s.expired_users), unit: '户', sub: `共 ${(data.value?.monthly || []).length} 个到期批次` },
-    { label: '续订账号数', value: fmtNum(s.renewed_users), unit: '户', sub: '到期后 90 天内再下单' },
-    { label: '续订率（全部批次）', value: Number(s.renewal_rate || 0).toFixed(2), unit: '%', sub: '含窗口未走完的批次' },
-    { label: '已成熟批次续订率', value: Number(s.mature_renewal_rate || 0).toFixed(2), unit: '%', sub: `${s.mature_month_count || 0} 个批次已走完窗口` },
-    { label: '到期未续订账号', value: fmtNum((s.expired_users || 0) - (s.renewed_users || 0)), unit: '户', sub: `${s.immature_month_count || 0} 个批次窗口尚未走完` },
-    { label: '续订判定窗口', value: data.value?.window_days || 90, unit: '天', sub: '到期日后 90 天内再次下单' }
+    { label: '到期账号数', value: s.expired_users || 0, unit: '户', icon: 'clock', caption: `共 ${(data.value?.monthly || []).length} 个到期批次`, decimals: 0 },
+    { label: '续订账号数', value: s.renewed_users || 0, unit: '户', icon: 'users', caption: '到期后 90 天内再下单', decimals: 0 },
+    { label: '续订率（全部批次）', value: Number(s.renewal_rate || 0), unit: '%', icon: 'chart', caption: '含窗口未走完的批次', decimals: 2 },
+    { label: '已成熟批次续订率', value: Number(s.mature_renewal_rate || 0), unit: '%', icon: 'target', caption: `${s.mature_month_count || 0} 个批次已走完窗口`, decimals: 2 },
+    { label: '到期未续订账号', value: (s.expired_users || 0) - (s.renewed_users || 0), unit: '户', icon: 'alert', caption: `${s.immature_month_count || 0} 个批次窗口尚未走完`, decimals: 0 },
+    { label: '续订判定窗口', value: data.value?.window_days || 90, unit: '天', icon: 'calendar', caption: '到期日后 90 天内再次下单', decimals: 0 }
   ]
 })
 
@@ -189,8 +209,20 @@ const monthlyOption = computed(() => {
       valueAxis({ percent: true, splitLine: false, max: 100 })
     ],
     series: [
-      { name: '已续订', type: 'bar', stack: 'u', data: ms.map(m => m.renewed_users), barMaxWidth: 24, itemStyle: { color: CHART_COLORS.primary } },
-      { name: '未续订', type: 'bar', stack: 'u', data: ms.map(m => Math.max(0, m.expired_users - m.renewed_users)), barMaxWidth: 24, itemStyle: { color: CHART_COLORS.slateLight, borderRadius: [2, 2, 0, 0] } },
+      {
+        name: '已续订', type: 'bar', stack: 'u', barMaxWidth: 24,
+        data: ms.map(m => ({
+          value: m.renewed_users,
+          itemStyle: { color: m.mature ? CHART_COLORS.primary : CHART_COLORS.primaryMuted, borderRadius: [0, 0, 0, 0] }
+        }))
+      },
+      {
+        name: '未续订', type: 'bar', stack: 'u', barMaxWidth: 24,
+        data: ms.map(m => ({
+          value: Math.max(0, m.expired_users - m.renewed_users),
+          itemStyle: { color: m.mature ? CHART_COLORS.slateLight : '#E2E8F0', borderRadius: [3, 3, 0, 0] }
+        }))
+      },
       lineSeries('续订率', ms.map(m => m.renewal_rate), {
         color: CHART_COLORS.slateDark, yAxisIndex: 1, showSymbol: true, symbol: 'circle', symbolSize: 5,
         labelLayout: { hideOverlap: true },
@@ -224,7 +256,9 @@ const timingOption = computed(() => {
     },
     series: [{
       type: 'bar', data: ts.map(t => t.users), barMaxWidth: 16,
-      itemStyle: { color: CHART_COLORS.primary, borderRadius: [0, 2, 2, 0] },
+      showBackground: true,
+      backgroundStyle: { color: CHART_COLORS.gridLine, borderRadius: [0, 6, 6, 0] },
+      itemStyle: { color: CHART_COLORS.primary, borderRadius: [0, 6, 6, 0] },
       label: { show: true, position: 'right', fontSize: 10, fontFamily: MONO_FONT, color: CHART_COLORS.slate, formatter: (p) => `${fmtNum(p.value)}（${ts[p.dataIndex].share}%）` }
     }]
   }
@@ -236,7 +270,6 @@ const gradeOption = computed(() => {
     tooltip: {
       trigger: 'axis',
       axisPointer: { type: 'shadow' },
-      confine: true,
       ...BASE_TOOLTIP,
       formatter: (ps) => {
         if (!ps || !ps.length) return ''
@@ -254,10 +287,18 @@ const gradeOption = computed(() => {
     },
     series: [{
       type: 'bar', data: gs.map(g => g.renewal_rate), barMaxWidth: 16,
-      itemStyle: { color: CHART_COLORS.primary, borderRadius: [0, 2, 2, 0] },
+      showBackground: true,
+      backgroundStyle: { color: CHART_COLORS.gridLine, borderRadius: [0, 6, 6, 0] },
+      itemStyle: { color: CHART_COLORS.primary, borderRadius: [0, 6, 6, 0] },
       label: { show: true, position: 'right', formatter: '{c}%', fontSize: 10, fontFamily: MONO_FONT, color: CHART_COLORS.slate }
     }]
   }
+})
+
+const filteredUnrenewed = computed(() => {
+  const rows = unrenewed.value?.rows || []
+  if (!canFollowup.value || followupFilter.value === 'all') return rows
+  return rows.filter(r => (followupMap.value[unrenewedKey(r)]?.status || 'pending') === followupFilter.value)
 })
 </script>
 
@@ -271,37 +312,48 @@ const gradeOption = computed(() => {
       </template>
     </AnalyticsRange>
 
-    <div v-if="loading && !data" class="card" style="padding:24px;color:var(--text-muted)">加载中...</div>
-
-    <template v-if="data">
+    <SkeletonBlock v-if="!data && loading" preset="kpi" :count="6" />
+    <template v-else-if="data">
       <div class="kpi-grid six">
-        <div v-for="k in kpis" :key="k.label" class="kpi-card">
-          <div class="kpi-top"><span class="kpi-label">{{ k.label }}</span></div>
-          <div class="kpi-value">{{ k.value }}<span class="kpi-unit">{{ k.unit }}</span></div>
-          <div class="kpi-caption">{{ k.sub }}</div>
-        </div>
+        <KpiCard
+          v-for="(k, i) in kpis"
+          :key="k.label"
+          :label="k.label"
+          :value="k.value"
+          :unit="k.unit"
+          :decimals="k.decimals"
+          :icon="k.icon"
+          :caption="k.caption"
+          :stagger-index="i"
+        />
       </div>
 
       <div class="card chart-card">
-        <div class="card-title"><Icon name="chart" />月度续订率（到期账号 / 续订账号 / 续订率）</div>
-        <div class="kpi-caption" style="margin-bottom:8px">
-          口径：账号（uid）维度；到期 = 订阅服务期在当月结束；续订 = 到期前下单之后、且不晚于到期日 + 90 天内再次下单。
-          近 3 个月到期批次的窗口尚未走完，续订率仍会继续上升。
+        <div class="chart-head">
+          <div class="card-title"><Icon name="chart" />月度续订率（到期账号 / 续订账号 / 续订率）</div>
+          <span v-if="immatureCount" class="immature-hint">
+            <Icon name="info" :size="13" />近 {{ immatureCount }} 个月窗口未走完
+          </span>
         </div>
-        <EChart :option="monthlyOption" height="320px" mobile-height="240px" name="订阅续订-月度续订率" />
+        <div class="kpi-caption sub-note">
+          口径：账号（uid）维度；到期 = 订阅服务期在当月结束；续订 = 到期前下单之后、且不晚于到期日 + 90 天内再次下单。浅色柱表示窗口尚未走完的批次，续订率仍会继续上升。
+        </div>
+        <EChart :option="monthlyOption" :empty="!(data.monthly || []).length" height="320px" mobile-height="240px" name="订阅续订-月度续订率" />
       </div>
 
-      <div class="card chart-card" v-if="timingOption">
-        <div class="card-title"><Icon name="refresh" />续订时效分布（续订发生时间距到期日）</div>
-        <div class="kpi-caption" style="margin-bottom:8px">
-          口径：区间内全部续订账号按「下单时间相对服务期到期日」分桶。
+      <div v-if="timingOption" class="card chart-card">
+        <div class="chart-head">
+          <div class="card-title"><Icon name="refresh" />续订时效分布（续订发生时间距到期日）</div>
         </div>
+        <div class="kpi-caption sub-note">口径：区间内全部续订账号按「下单时间相对服务期到期日」分桶。</div>
         <EChart :option="timingOption" height="230px" mobile-height="210px" name="订阅续订-时效分布" />
       </div>
 
       <div class="chart-grid-2">
         <div class="card chart-card">
-          <div class="card-title"><Icon name="chart" />各年级续订率</div>
+          <div class="chart-head">
+            <div class="card-title"><Icon name="chart" />各年级续订率</div>
+          </div>
           <EChart
             v-if="(data.by_grade || []).length"
             :option="gradeOption"
@@ -310,14 +362,14 @@ const gradeOption = computed(() => {
             preserve-landscape-height
             name="订阅续订-年级续订率"
           />
-          <div v-else class="chart-empty">暂无数据</div>
+          <EmptyState v-else compact title="暂无年级续订数据" />
         </div>
         <div class="card chart-card">
-          <div class="card-title">
-            <Icon name="database" />到期账号 TOP15 学校
+          <div class="chart-head">
+            <div class="card-title"><Icon name="database" />到期账号 TOP15 学校</div>
             <button class="btn-more" @click="schoolDrawer.open = true; schoolDrawer.page = 1; loadSubSchoolDrawer()">查看更多 <Icon name="chevron" :size="13" /></button>
           </div>
-          <div class="table-scroll table-scroll-y table-sticky-first" style="--table-max-h:460px">
+          <div class="table-scroll table-scroll-y table-sticky-first sub-table">
             <table class="data-table">
               <thead>
                 <tr><th>学校</th><th>省 / 市</th><th class="num">到期账号</th><th class="num">续订账号</th><th class="num">续订率</th></tr>
@@ -330,7 +382,7 @@ const gradeOption = computed(() => {
                   <td class="num">{{ fmtNum(s.renewed_users) }}</td>
                   <td class="num"><b :class="s.renewal_rate >= 30 ? 'growth up' : 'growth down'">{{ Number(s.renewal_rate || 0).toFixed(2) }}%</b></td>
                 </tr>
-                <tr v-if="!data.by_school || !data.by_school.length"><td colspan="5" style="color:var(--text-muted)">暂无数据</td></tr>
+                <tr v-if="!data.by_school || !data.by_school.length"><td colspan="5" class="table-empty">暂无数据</td></tr>
               </tbody>
             </table>
           </div>
@@ -338,48 +390,75 @@ const gradeOption = computed(() => {
       </div>
 
       <div class="card">
-        <div class="card-title" style="flex-wrap:wrap">
-          <Icon name="receipt" />到期未续订名单
-          <select class="btn-mini sub-month-select" v-model="selectedMonth" @change="loadUnrenewed">
-            <option v-for="m in monthOptions" :key="m.month" :value="m.month">
-              {{ m.month }}（{{ m.term }}{{ m.mature ? '' : ' · 窗口未走完' }}）
-            </option>
-          </select>
+        <div class="chart-head">
+          <div class="card-title"><Icon name="receipt" />到期未续订名单</div>
           <div class="sub-head-actions">
+            <select class="btn-mini sub-month-select" v-model="selectedMonth" @change="loadUnrenewed">
+              <option v-for="m in monthOptions" :key="m.month" :value="m.month">
+                {{ m.month }}（{{ m.term }}{{ m.mature ? '' : ' · 窗口未走完' }}）
+              </option>
+            </select>
             <button class="btn-more" :disabled="!selectedMonth" @click="unrenewedDrawer.open = true; unrenewedDrawer.page = 1; loadUnrenewedDrawer()">查看更多 <Icon name="chevron" :size="13" /></button>
             <button class="btn-outline" @click="exportUnrenewed">导出名单 Excel</button>
           </div>
         </div>
-        <div class="kpi-caption" style="margin-bottom:10px">
-          展示按到期日排序的前 200 条（导出前 2000 条），手机号已脱敏。
+        <div class="kpi-caption sub-note">展示按到期日排序的前 200 条（导出前 2000 条），手机号已脱敏。</div>
+        <div v-if="canFollowup" class="seg-track followup-filters" role="group" aria-label="跟进状态筛选">
+          <button
+            v-for="f in FOLLOWUP_FILTERS"
+            :key="f.key"
+            type="button"
+            class="seg-btn"
+            :class="{ active: followupFilter === f.key }"
+            :aria-pressed="followupFilter === f.key"
+            @click="followupFilter = f.key"
+          >{{ f.label }}</button>
         </div>
-        <div v-if="unrenewedLoading" class="chart-empty" style="height:120px">加载中...</div>
-        <template v-else-if="unrenewed">
-          <div v-if="unrenewed.count === 0" class="chart-empty" style="height:120px">该批次暂无未续订账号</div>
-          <div v-else class="table-scroll table-scroll-y table-sticky-first" style="--table-max-h:440px">
-            <table class="data-table">
-              <thead>
-                <tr><th>学校</th><th>省 / 市</th><th>年级</th><th>到期日</th><th>手机号（脱敏）</th><th class="num">账号 UID</th><th v-if="canFollowup">跟进状态</th></tr>
-              </thead>
-              <tbody>
-                <tr v-for="r in unrenewed.rows" :key="r.uid">
-                  <td>{{ r.school_name }}</td>
-                  <td>{{ r.province_name }} {{ r.city_name }}</td>
-                  <td>{{ r.grade_name }}</td>
-                  <td class="mono">{{ r.expire_end }}</td>
-                  <td class="mono">{{ r.mobile }}</td>
-                  <td class="num">{{ r.uid }}</td>
-                  <td v-if="canFollowup" class="fu-cell">
-                    <span class="fu-badge" :class="'fu-' + (followupMap[unrenewedKey(r)]?.status || 'pending')">{{ FOLLOWUP_LABELS[followupMap[unrenewedKey(r)]?.status || 'pending'] }}</span>
-                    <button class="btn-mini" type="button" @click="openUnrenewedFollowup(r)">跟进</button>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </template>
+        <div v-if="followupError" class="error-banner">{{ followupError }}</div>
+
+        <SkeletonBlock v-if="unrenewedLoading" preset="lines" :count="6" />
+        <EmptyState
+          v-else-if="unrenewedError"
+          title="未续订名单加载失败"
+          :description="unrenewedError"
+          retry
+          @retry="loadUnrenewed"
+        />
+        <EmptyState
+          v-else-if="!unrenewed || unrenewed.count === 0"
+          compact
+          title="该批次暂无未续订账号"
+        />
+        <EmptyState
+          v-else-if="!filteredUnrenewed.length"
+          compact
+          title="当前筛选条件下暂无名单"
+          description="切换其他跟进状态查看"
+        />
+        <div v-else class="table-scroll table-scroll-y table-sticky-first sub-table">
+          <table class="data-table">
+            <thead>
+              <tr><th>学校</th><th>省 / 市</th><th>年级</th><th>到期日</th><th>手机号（脱敏）</th><th class="num">账号 UID</th><th v-if="canFollowup">跟进状态</th></tr>
+            </thead>
+            <tbody>
+              <tr v-for="r in filteredUnrenewed" :key="r.uid">
+                <td>{{ r.school_name }}</td>
+                <td>{{ r.province_name }} {{ r.city_name }}</td>
+                <td>{{ r.grade_name }}</td>
+                <td class="mono">{{ r.expire_end }}</td>
+                <td class="mono">{{ r.mobile }}</td>
+                <td class="num">{{ r.uid }}</td>
+                <td v-if="canFollowup" class="fu-cell">
+                  <span class="fu-badge" :class="'fu-' + (followupMap[unrenewedKey(r)]?.status || 'pending')">{{ FOLLOWUP_LABELS[followupMap[unrenewedKey(r)]?.status || 'pending'] }}</span>
+                  <button class="btn-mini" type="button" @click="openUnrenewedFollowup(r)">跟进</button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </div>
     </template>
+    <SkeletonBlock v-else preset="charts8_4" height="300px" />
 
     <DataDrawer
       :open="schoolDrawer.open"
@@ -435,19 +514,28 @@ const gradeOption = computed(() => {
 </template>
 
 <style scoped>
-.fu-cell { white-space: nowrap; }
-.fu-cell .btn-mini { margin-left: 6px; }
-.fu-badge { display: inline-block; padding: 2px 7px; border-radius: 10px; font-size: 11px; white-space: nowrap; }
-.fu-pending { background: var(--border-subtle); color: var(--text-muted); }
-.fu-following { background: var(--primary-soft); color: var(--primary); }
-.fu-recovered { background: var(--status-ok-bg); color: var(--status-ok); }
-.fu-churned { background: var(--status-err-bg); color: var(--status-err); }
+.sub-note { margin-bottom: 10px; line-height: 1.6; }
+.sub-table { --table-max-h: 460px; }
+.table-empty { text-align: center; color: var(--text-muted); padding: 24px 12px !important; }
+.immature-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--status-warn-bg);
+  color: var(--status-warn);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
 .sub-head-actions {
   display: flex;
   align-items: center;
   gap: 8px;
   margin-left: auto;
 }
+.followup-filters { margin: 0 0 12px; }
 @media (max-width: 768px) {
   .sub-month-select {
     width: 100%;
@@ -457,13 +545,9 @@ const gradeOption = computed(() => {
   .sub-head-actions {
     margin-left: 0;
     width: 100%;
+    flex-wrap: wrap;
   }
-  .sub-head-actions .btn-more {
-    margin-left: 0;
-  }
-  .sub-head-actions .btn-outline {
-    flex: 1 1 auto;
-    justify-content: center;
-  }
+  .sub-head-actions .btn-more { margin-left: 0; }
+  .sub-head-actions .btn-outline { flex: 1 1 auto; justify-content: center; }
 }
 </style>

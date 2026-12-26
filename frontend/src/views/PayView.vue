@@ -6,22 +6,43 @@ import EChart from '../components/EChart.vue'
 import DataDrawer from '../components/DataDrawer.vue'
 import FollowupModal from '../components/FollowupModal.vue'
 import AnalyticsRange from '../components/AnalyticsRange.vue'
+import KpiCard from '../components/KpiCard.vue'
+import SkeletonBlock from '../components/SkeletonBlock.vue'
+import EmptyState from '../components/EmptyState.vue'
 import { useStore } from '../store'
+import { fmtNum, fmtMoney, escapeHtml } from '../utils/format'
+import {
+  CHART_COLORS, MONO_FONT, BASE_TOOLTIP, categoryAxis, valueAxis, topLegend,
+  cartesianGrid, lineSeries, barSeries
+} from '../utils/chartTheme'
+import { useAnalytics } from '../composables/useAnalytics'
 
 const { state } = useStore()
 const canFollowup = computed(() => ['admin', 'ops'].includes(state.user?.role))
 const followupMap = ref({})
+const followupError = ref('')
 const followupModal = ref({ open: false, key: '', name: '', record: null })
 const FOLLOWUP_LABELS = { pending: '待跟进', following: '跟进中', recovered: '已恢复', churned: '确认流失' }
+const FOLLOWUP_FILTERS = [
+  { key: 'all', label: '全部' },
+  { key: 'pending', label: '待跟进' },
+  { key: 'following', label: '跟进中' },
+  { key: 'recovered', label: '已恢复' },
+  { key: 'churned', label: '确认流失' }
+]
+const followupFilter = ref('all')
 
 async function loadUnpaidFollowups(rows) {
+  followupError.value = ''
   if (!canFollowup.value || !rows || !rows.length) { followupMap.value = {}; return }
   const keys = rows.map(r => r.order_no).filter(Boolean).slice(0, 200)
   if (!keys.length) return
   try {
     const res = await api.getFollowups('unpaid_order', keys)
     followupMap.value = res.data || {}
-  } catch (_) {}
+  } catch (e) {
+    followupError.value = '跟进状态加载失败：' + (e.message || '未知错误')
+  }
 }
 function openUnpaidFollowup(r) {
   followupModal.value = {
@@ -34,14 +55,10 @@ function openUnpaidFollowup(r) {
 function onFollowupSaved(rec) {
   followupMap.value = { ...followupMap.value, [rec.entity_key]: rec }
 }
-import { fmtNum, fmtMoney, escapeHtml } from '../utils/format'
-import {
-  CHART_COLORS, MONO_FONT, BASE_TOOLTIP, categoryAxis, valueAxis, topLegend,
-  cartesianGrid, lineSeries, barSeries
-} from '../utils/chartTheme'
-import { useAnalytics } from '../composables/useAnalytics'
 
 const unpaid = ref(null)
+const unpaidLoading = ref(false)
+const unpaidError = ref('')
 
 const drawer = ref({ open: false, loading: false, error: '', rows: [], total: 0, page: 1, pageSize: 20, q: '' })
 let drawerReqSeq = 0
@@ -107,12 +124,12 @@ const summary = computed(() => data.value?.summary || {})
 const kpis = computed(() => {
   const s = summary.value
   return [
-    { label: '下单总数', value: fmtNum(s.orders_total), unit: '笔', sub: 'status=0 全部订单（含未支付）' },
-    { label: '已支付', value: fmtNum(s.orders_paid), unit: '笔', sub: 'pay_status = 2' },
-    { label: '未支付', value: fmtNum(s.orders_unpaid), unit: '笔', sub: 'pay_status = 1（可挽回）' },
-    { label: '支付转化率', value: Number(s.conv_rate || 0).toFixed(2), unit: '%', sub: '已支付 / 下单总数' },
-    { label: '已支付 GMV', value: '¥' + fmtMoney(s.gmv_paid), unit: '', sub: '按已支付订单统计' },
-    { label: '平均支付耗时', value: fmtAvgPay(s.avg_pay_minutes), unit: '', sub: '下单 → 支付成功' }
+    { label: '下单总数', value: s.orders_total || 0, unit: '笔', icon: 'receipt', caption: 'status=0 全部订单（含未支付）', decimals: 0 },
+    { label: '已支付', value: s.orders_paid || 0, unit: '笔', icon: 'check', caption: 'pay_status = 2', decimals: 0 },
+    { label: '未支付待挽回', value: s.orders_unpaid || 0, unit: '笔', icon: 'alert', caption: 'pay_status = 1（可挽回）', badge: '待跟进', badgeTone: 'warn', danger: true, decimals: 0 },
+    { label: '支付转化率', value: Number(s.conv_rate || 0), unit: '%', icon: 'target', caption: '已支付 / 下单总数', badge: '目标 95%', badgeTone: Number(s.conv_rate || 0) >= 95 ? 'ok' : 'info', decimals: 2 },
+    { label: '已支付 GMV', value: s.gmv_paid || 0, prefix: '¥', icon: 'wallet', caption: '按已支付订单统计', decimals: 0 },
+    { label: '平均支付耗时', value: fmtAvgPay(s.avg_pay_minutes), icon: 'clock', caption: '下单 → 支付成功', decimals: 0 }
   ]
 })
 
@@ -134,11 +151,34 @@ const trendOption = computed(() => {
     xAxis: categoryAxis(t.map(x => x.date.slice(5))),
     yAxis: [
       valueAxis({ name: '笔', nameGap: 10, nameTextStyle: { color: CHART_COLORS.slate, fontSize: 10 } }),
-      valueAxis({ percent: true, splitLine: false, min: 80, max: 100, name: '转化率', nameGap: 10, nameTextStyle: { color: CHART_COLORS.slate, fontSize: 10 } })
+      valueAxis({
+        percent: true,
+        splitLine: false,
+        min: v => Math.max(0, Math.floor(v.min - 5)),
+        max: 100,
+        name: '转化率',
+        nameGap: 10,
+        nameTextStyle: { color: CHART_COLORS.slate, fontSize: 10 }
+      })
     ],
     series: [
-      barSeries('未支付单量', t.map(x => x.orders_unpaid), { color: CHART_COLORS.dangerSoft, barMaxWidth: 12 }),
-      lineSeries('支付转化率', t.map(x => x.conv_rate), { yAxisIndex: 1, connectNulls: true })
+      barSeries('未支付单量', t.map(x => x.orders_unpaid), {
+        color: 'rgba(239,68,68,0.34)', barMaxWidth: 12
+      }),
+      lineSeries('支付转化率', t.map(x => x.conv_rate), {
+        yAxisIndex: 1,
+        connectNulls: true,
+        showSymbol: true,
+        symbol: 'circle',
+        symbolSize: 5,
+        markLine: {
+          silent: true,
+          symbol: 'none',
+          lineStyle: { color: '#F59E0B', type: 'dashed', width: 1.2 },
+          label: { formatter: '95% 达标线', position: 'insideEndTop', color: '#B45309', fontSize: 10 },
+          data: [{ yAxis: 95 }]
+        }
+      })
     ]
   }
 })
@@ -149,7 +189,6 @@ const channelOption = computed(() => {
     tooltip: {
       trigger: 'axis',
       axisPointer: { type: 'shadow' },
-      confine: true,
       ...BASE_TOOLTIP,
       formatter: (ps) => {
         if (!ps || !ps.length) return ''
@@ -170,11 +209,17 @@ const channelOption = computed(() => {
     series: [{
       name: '支付转化率', type: 'bar', data: ch.map(x => x.conv_rate), barMaxWidth: 20,
       showBackground: true,
-      backgroundStyle: { color: CHART_COLORS.gridLine, borderRadius: [0, 3, 3, 0] },
-      itemStyle: { color: CHART_COLORS.primary, borderRadius: [0, 3, 3, 0] },
+      backgroundStyle: { color: CHART_COLORS.gridLine, borderRadius: [0, 6, 6, 0] },
+      itemStyle: { color: CHART_COLORS.primary, borderRadius: [0, 6, 6, 0] },
       label: { show: true, position: 'right', color: CHART_COLORS.slateDark, fontSize: 11, fontFamily: MONO_FONT, formatter: '{c}%' }
     }]
   }
+})
+
+const filteredUnpaid = computed(() => {
+  const rows = unpaid.value?.rows || []
+  if (!canFollowup.value || followupFilter.value === 'all') return rows
+  return rows.filter(r => (followupMap.value[r.order_no]?.status || 'pending') === followupFilter.value)
 })
 </script>
 
@@ -188,28 +233,42 @@ const channelOption = computed(() => {
       </template>
     </AnalyticsRange>
 
-    <div v-if="loading && !data" class="card" style="padding:24px;color:var(--text-muted)">加载中...</div>
-
-    <template v-if="data">
+    <SkeletonBlock v-if="!data && loading" preset="kpi" :count="6" />
+    <template v-else-if="data">
       <div class="kpi-grid six">
-        <div v-for="k in kpis" :key="k.label" class="kpi-card">
-          <div class="kpi-top"><span class="kpi-label">{{ k.label }}</span></div>
-          <div class="kpi-value">{{ k.value }}<span class="kpi-unit">{{ k.unit }}</span></div>
-          <div class="kpi-caption">{{ k.sub }}</div>
-        </div>
+        <KpiCard
+          v-for="(k, i) in kpis"
+          :key="k.label"
+          :label="k.label"
+          :value="k.value"
+          :prefix="k.prefix"
+          :unit="k.unit"
+          :decimals="k.decimals"
+          :icon="k.icon"
+          :caption="k.caption"
+          :badge="k.badge"
+          :badge-tone="k.badgeTone"
+          :danger="k.danger"
+          :stagger-index="i"
+        />
       </div>
 
       <div class="card chart-card">
-        <div class="card-title"><Icon name="chart" />支付转化趋势（未支付单量 / 转化率）</div>
-        <div class="kpi-caption" style="margin-bottom:8px">
+        <div class="chart-head">
+          <div class="card-title"><Icon name="chart" />支付转化趋势（未支付单量 / 转化率）</div>
+          <span class="pay-axis-note">虚线为 95% 达标线</span>
+        </div>
+        <div class="kpi-caption sub-note">
           口径：下单口径（status=0 全部订单）；已支付 = pay_status 2，未支付 = pay_status 1。当日数据每 30 分钟刷新。
         </div>
-        <EChart :option="trendOption" height="300px" mobile-height="230px" name="支付转化-趋势" />
+        <EChart :option="trendOption" :empty="!(data.trend || []).length" height="300px" mobile-height="230px" name="支付转化-趋势" />
       </div>
 
       <div class="chart-grid-2">
         <div class="card chart-card">
-          <div class="card-title"><Icon name="wallet" />分渠道支付转化率</div>
+          <div class="chart-head">
+            <div class="card-title"><Icon name="wallet" />分渠道支付转化率</div>
+          </div>
           <EChart
             v-if="(data.channels || []).length"
             :option="channelOption"
@@ -217,14 +276,16 @@ const channelOption = computed(() => {
             :mobile-height="`${Math.max(190, (data.channels || []).length * 40 + 68)}px`"
             name="支付转化-渠道对比"
           />
-          <div v-else class="chart-empty">暂无数据</div>
+          <EmptyState v-else compact title="暂无渠道转化数据" />
         </div>
         <div class="card chart-card">
-          <div class="card-title"><Icon name="receipt" />渠道明细</div>
+          <div class="chart-head">
+            <div class="card-title"><Icon name="receipt" />渠道明细</div>
+          </div>
           <div class="table-scroll table-sticky-first">
             <table class="data-table">
               <thead>
-                <tr><th>渠道</th><th class="num">下单</th><th class="num">已支付</th><th class="num">未支付</th><th class="num">转化率</th><th class="num">已支付 GMV</th><th class="num">下单占比</th></tr>
+                <tr><th>渠道</th><th class="num">下单</th><th class="num">已支付</th><th class="num">未支付</th><th>转化率</th><th class="num">已支付 GMV</th><th class="num">下单占比</th></tr>
               </thead>
               <tbody>
                 <tr v-for="c in data.channels" :key="c.channel">
@@ -232,11 +293,16 @@ const channelOption = computed(() => {
                   <td class="num">{{ fmtNum(c.orders_total) }}</td>
                   <td class="num">{{ fmtNum(c.orders_paid) }}</td>
                   <td class="num">{{ fmtNum(c.orders_unpaid) }}</td>
-                  <td class="num"><b>{{ c.conv_rate }}%</b></td>
+                  <td>
+                    <div class="conv-cell">
+                      <div class="inline-bar-track"><div class="inline-bar-fill" :style="{ width: Math.min(100, Number(c.conv_rate || 0)) + '%' }"></div></div>
+                      <b class="mono">{{ c.conv_rate }}%</b>
+                    </div>
+                  </td>
                   <td class="num">¥{{ fmtMoney(c.gmv_paid) }}</td>
                   <td class="num">{{ c.share_orders }}%</td>
                 </tr>
-                <tr v-if="!data.channels || !data.channels.length"><td colspan="7" style="color:var(--text-muted)">暂无数据</td></tr>
+                <tr v-if="!data.channels || !data.channels.length"><td colspan="7" class="table-empty">暂无数据</td></tr>
               </tbody>
             </table>
           </div>
@@ -244,23 +310,47 @@ const channelOption = computed(() => {
       </div>
 
       <div class="card">
-        <div class="card-title" style="flex-wrap:wrap">
-          <Icon name="receipt" />未支付订单名单
+        <div class="chart-head">
+          <div class="card-title"><Icon name="receipt" />未支付订单名单</div>
           <div class="pay-head-actions">
             <button class="btn-more" @click="openUnpaidDrawer">查看更多 <Icon name="chevron" :size="13" /></button>
             <button class="btn-outline" @click="exportUnpaid">导出名单 Excel</button>
           </div>
         </div>
-        <div class="kpi-caption" style="margin-bottom:10px">
-          按时间倒序展示最近 20 条（导出前 2000 条），手机号已脱敏。
+        <div class="kpi-caption sub-note">按时间倒序展示最近 20 条（导出前 2000 条），手机号已脱敏。</div>
+        <div v-if="canFollowup" class="seg-track followup-filters" role="group" aria-label="跟进状态筛选">
+          <button
+            v-for="f in FOLLOWUP_FILTERS"
+            :key="f.key"
+            type="button"
+            class="seg-btn"
+            :class="{ active: followupFilter === f.key }"
+            :aria-pressed="followupFilter === f.key"
+            @click="followupFilter = f.key"
+          >{{ f.label }}</button>
         </div>
-        <div v-if="unpaid && unpaid.rows && unpaid.rows.length" class="table-scroll table-sticky-first">
+        <div v-if="followupError" class="error-banner">{{ followupError }}</div>
+
+        <SkeletonBlock v-if="unpaidLoading" preset="table" :count="5" />
+        <EmptyState
+          v-else-if="unpaidError"
+          title="未支付名单加载失败"
+          :description="unpaidError"
+          retry
+          @retry="refresh"
+        />
+        <EmptyState
+          v-else-if="!filteredUnpaid.length"
+          compact
+          title="当前区间暂无符合条件的未支付订单"
+        />
+        <div v-else class="table-scroll table-sticky-first">
           <table class="data-table">
             <thead>
               <tr><th>下单时间</th><th>订单号</th><th class="num num-pad">金额</th><th>渠道</th><th>学校</th><th>年级</th><th>套餐</th><th>手机号（脱敏）</th><th v-if="canFollowup">跟进状态</th></tr>
             </thead>
             <tbody>
-              <tr v-for="r in unpaid.rows" :key="r.order_no">
+              <tr v-for="r in filteredUnpaid" :key="r.order_no">
                 <td class="mono">{{ r.created_at }}</td>
                 <td class="mono col-ellipsis" :title="r.order_no">{{ r.order_no }}</td>
                 <td class="num num-pad">¥{{ r.amount }}</td>
@@ -277,9 +367,9 @@ const channelOption = computed(() => {
             </tbody>
           </table>
         </div>
-        <div v-else class="chart-empty" style="height:120px">当前区间暂无未支付订单</div>
       </div>
     </template>
+    <SkeletonBlock v-else preset="charts8_4" height="300px" />
 
     <DataDrawer
       :open="drawer.open"
@@ -317,15 +407,15 @@ const channelOption = computed(() => {
 </template>
 
 <style scoped>
-.fu-cell { white-space: nowrap; }
-.fu-cell .btn-mini { margin-left: 6px; }
-.fu-badge { display: inline-block; padding: 2px 7px; border-radius: 10px; font-size: 11px; white-space: nowrap; }
-.fu-pending { background: var(--border-subtle); color: var(--text-muted); }
-.fu-following { background: var(--primary-soft); color: var(--primary); }
-.fu-recovered { background: var(--status-ok-bg); color: var(--status-ok); }
-.fu-churned { background: var(--status-err-bg); color: var(--status-err); }
+.sub-note { margin-bottom: 10px; line-height: 1.6; }
+.pay-axis-note { font-size: 11px; color: var(--text-muted); }
+.conv-cell { display: flex; align-items: center; gap: 8px; min-width: 110px; }
+.conv-cell .inline-bar-track { flex: 1; }
+.conv-cell b { font-size: 11px; color: var(--text-main); font-weight: 600; }
+.table-empty { text-align: center; color: var(--text-muted); padding: 24px 12px !important; }
 .col-ellipsis { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pay-head-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.followup-filters { margin: 0 0 12px; }
 @media (max-width: 768px) {
   .col-ellipsis { max-width: 140px; }
   .pay-head-actions { margin-left: 0; width: 100%; }

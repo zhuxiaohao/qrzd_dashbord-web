@@ -1,4 +1,8 @@
-// 统一图表色板与字体规范：仅保留一个主色（Cobalt Blue）+ 中性灰阶
+import echarts from './echartsCore'
+
+const { graphic } = echarts
+
+// 统一图表色板与字体规范：品牌主色 + 8 色专业序列色板
 export const CHART_COLORS = {
   primary: '#2563EB',
   primarySoft: 'rgba(37, 99, 235, 0.10)',
@@ -9,7 +13,7 @@ export const CHART_COLORS = {
   slateMid: '#94A3B8',
   slateDark: '#334155',
   gridLine: '#F1F5F9',
-  axisLine: '#E5E7EB',
+  axisLine: '#E2E8F0',
   // 语义告警/退款（仅用于退款、异常、负向指标）
   danger: '#DC2626',
   dangerSoft: 'rgba(220, 38, 38, 0.25)',
@@ -21,14 +25,28 @@ export const CHART_COLORS = {
   darkNeutral: '#475569'
 }
 
+export const SERIES_PALETTE = [
+  '#2563EB', '#0EA5E9', '#6366F1', '#10B981',
+  '#F59E0B', '#EC4899', '#8B5CF6', '#64748B'
+]
+
 export const MONO_FONT = '"JetBrains Mono", "SFMono-Regular", ui-monospace, Menlo, Monaco, Consolas, monospace'
 export const SANS_FONT = '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif'
 
+export function verticalGradient(topColor, bottomColor) {
+  return new graphic.LinearGradient(0, 0, 0, 1, [
+    { offset: 0, color: topColor },
+    { offset: 1, color: bottomColor }
+  ])
+}
+
 export const BASE_TOOLTIP = {
   confine: true,
-  backgroundColor: '#111827',
+  backgroundColor: 'rgba(15, 23, 42, 0.92)',
   borderWidth: 0,
-  textStyle: { color: '#F9FAFB', fontSize: 12, fontFamily: SANS_FONT }
+  padding: 0,
+  textStyle: { color: '#F9FAFB', fontSize: 12, fontFamily: SANS_FONT },
+  extraCssText: 'backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border-radius: 10px; box-shadow: 0 10px 28px rgba(15,23,42,0.22); padding: 10px 14px;'
 }
 
 // ============================================================================
@@ -84,55 +102,93 @@ export function cartesianGrid(top = 28, right = 16) {
   return { left: 8, right, bottom: 8, top, containLabel: true }
 }
 
-/** 折线系列：统一 2px 线宽、无裁剪符号、可选面积填充 */
+/** 折线系列：统一平滑曲线、2px 线宽、渐变面积与系列聚焦 */
 export function lineSeries(name, data, opts = {}) {
-  const { color = CHART_COLORS.primary, area = false, dashed = false, ...rest } = opts
+  const {
+    color = CHART_COLORS.primary,
+    area = false,
+    areaColor = verticalGradient('rgba(37,99,235,0.22)', 'rgba(37,99,235,0.01)'),
+    dashed = false,
+    ...rest
+  } = opts
   return {
-    name, type: 'line', smooth: false, data,
+    name, type: 'line', smooth: 0.34, data,
     ...(rest.showSymbol === undefined ? { showSymbol: false } : {}),
     lineStyle: { width: 2, color, ...(dashed ? { type: 'dashed' } : {}) },
     itemStyle: { color },
-    ...(area ? { areaStyle: { color: CHART_COLORS.primarySoft } } : {}),
+    emphasis: { focus: 'series' },
+    ...(area ? { areaStyle: { color: areaColor } } : {}),
     ...rest
   }
 }
 
-/** 柱状系列：默认圆角 [2,2,0,0]、统一主色，可指定最大柱宽 */
+/** 柱状系列：默认圆角 [6,6,0,0] + 逐柱入场延迟 */
 export function barSeries(name, data, opts = {}) {
-  const { color = CHART_COLORS.primary, barMaxWidth = 24, ...rest } = opts
+  const {
+    color = CHART_COLORS.primary,
+    barMaxWidth = 24,
+    animationDelay = idx => idx * 30,
+    ...rest
+  } = opts
   return {
-    name, type: 'bar', data, barMaxWidth,
-    itemStyle: { color, borderRadius: [2, 2, 0, 0] },
+    name, type: 'bar', data, barMaxWidth, animationDelay,
+    itemStyle: { color, borderRadius: [6, 6, 0, 0] },
     ...rest
   }
 }
 
-/** 环形饼图：统一内外半径 / 居中 / 标签隐藏 / 白色描边，避免底部与图例重叠 */
+/** 环形饼图：统一内外半径 / 居中 / 圆角描边 / 可选中心总计 */
 export function donutOption(items, opts = {}) {
   const {
-    radius = ['44%', '62%'], center = ['50%', '44%'],
-    colors = [CHART_COLORS.primary, CHART_COLORS.slateLight],
-    tooltipFormatter = '{b}: {c} ({d}%)', legend = true, ...rest
+    radius = ['44%', '62%'],
+    center = ['50%', '44%'],
+    colors = SERIES_PALETTE,
+    tooltipFormatter = '{b}: {c} ({d}%)',
+    legend = true,
+    centerTitle = '',
+    centerValue = '',
+    ...rest
   } = opts
+  const hasCenter = centerValue !== '' || centerTitle !== ''
+  const topPct = Math.max(0, (parseFloat(center[1]) || 44) - 10)
   return {
     tooltip: { trigger: 'item', formatter: tooltipFormatter, ...BASE_TOOLTIP },
     ...(legend ? { legend: { bottom: 0, type: 'scroll', textStyle: { color: CHART_COLORS.slate, fontSize: 11 } } } : {}),
+    ...(hasCenter ? {
+      title: {
+        text: centerValue === '' ? '' : String(centerValue),
+        subtext: centerTitle === '' ? '' : String(centerTitle),
+        left: 'center',
+        top: `${topPct}%`,
+        textAlign: 'center',
+        itemGap: 2,
+        textStyle: { color: CHART_COLORS.slateDark, fontSize: 20, fontWeight: 600, fontFamily: MONO_FONT },
+        subtextStyle: { color: CHART_COLORS.slate, fontSize: 11, fontFamily: SANS_FONT }
+      }
+    } : {}),
     color: colors,
     series: [{
       type: 'pie', radius, center,
-      avoidLabelOverlap: true, label: { show: false },
-      itemStyle: { borderColor: '#FFFFFF', borderWidth: 2 },
+      padAngle: 2,
+      avoidLabelOverlap: true,
+      label: { show: false },
+      itemStyle: { borderColor: '#FFFFFF', borderWidth: 2, borderRadius: 6 },
+      emphasis: { scale: true, scaleSize: 6 },
       data: items,
       ...rest
     }]
   }
 }
 
-/** 横向条形排行：预留顶部与右侧空间，避免数值标签被裁切或与工具箱重叠 */
+/** 横向条形排行：轨道背景 + 圆角条 + 前 3 名蓝色加粗序号 */
 export function hbarRankOption(items, opts = {}) {
   const {
-    seriesName = '数值', color = CHART_COLORS.primary, valueFmt = v => v,
-    maxLabelLen = 14, rightPad = 72, ...rest
+    seriesName = '数值',
+    color = CHART_COLORS.primary,
+    valueFmt = v => v,
+    maxLabelLen = 14,
+    rightPad = 72,
+    ...rest
   } = opts
   const arr = [...(items || [])].reverse()
   return {
@@ -145,12 +201,27 @@ export function hbarRankOption(items, opts = {}) {
         const n = String(x.name || '')
         return n.length > maxLabelLen ? n.slice(0, maxLabelLen) + '…' : n
       }),
-      axisLabel: { color: CHART_COLORS.slateDark, fontSize: 11, overflow: 'truncate', width: 120 },
+      axisLabel: {
+        color: CHART_COLORS.slateDark, fontSize: 11, overflow: 'truncate', width: 120,
+        formatter: (value, idx) => {
+          const rank = arr.length - idx
+          return rank <= 3
+            ? `{rank|${rank}.} {name|${value}}`
+            : value
+        },
+        rich: {
+          rank: { color: '#2563EB', fontWeight: 700, fontFamily: MONO_FONT },
+          name: { color: CHART_COLORS.slateDark, fontWeight: 600 }
+        }
+      },
       axisLine: { show: false }, axisTick: { show: false }
     },
     series: [{
-      name: seriesName, type: 'bar', data: arr.map(x => x.value), barWidth: '54%',
-      itemStyle: { color, borderRadius: [0, 2, 2, 0] },
+      name: seriesName, type: 'bar', data: arr.map(x => x.value),
+      barWidth: '54%', animationDelay: idx => idx * 30,
+      showBackground: true,
+      backgroundStyle: { color: '#F1F5F9', borderRadius: [0, 6, 6, 0] },
+      itemStyle: { color, borderRadius: [0, 6, 6, 0] },
       label: {
         show: true, position: 'right', color: CHART_COLORS.slate,
         fontSize: 10, fontFamily: MONO_FONT, formatter: p => valueFmt(p.value)
@@ -163,9 +234,17 @@ export function hbarRankOption(items, opts = {}) {
 /** 纵向柱状图：单系列快速构造（默认顶部数值标签） */
 export function columnOption(labels, values, opts = {}) {
   const {
-    seriesName = '订单数', color = CHART_COLORS.primary, valueFmt = v => v,
-    barMaxWidth = 32, labelPosition = 'top', top = 20, legend = null,
-    showLabel = true, xFontSize = 11, xInterval, yFormatter,
+    seriesName = '订单数',
+    color = CHART_COLORS.primary,
+    valueFmt = v => v,
+    barMaxWidth = 32,
+    labelPosition = 'top',
+    top = 20,
+    legend = null,
+    showLabel = true,
+    xFontSize = 11,
+    xInterval,
+    yFormatter,
     ...rest
   } = opts
   return {
@@ -179,7 +258,8 @@ export function columnOption(labels, values, opts = {}) {
     yAxis: valueAxis({ formatter: yFormatter }),
     series: [{
       name: seriesName, type: 'bar', data: values, barMaxWidth,
-      itemStyle: { color, borderRadius: [2, 2, 0, 0] },
+      animationDelay: idx => idx * 30,
+      itemStyle: { color, borderRadius: [6, 6, 0, 0] },
       labelLayout: { hideOverlap: true },
       ...(showLabel ? {
         label: {
