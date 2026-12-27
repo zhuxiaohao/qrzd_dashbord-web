@@ -140,7 +140,7 @@ export function barSeries(name, data, opts = {}) {
 /** 环形饼图：统一内外半径 / 居中 / 圆角描边 / 可选中心总计 */
 export function donutOption(items, opts = {}) {
   const {
-    radius = ['44%', '62%'],
+    radius = ['52%', '72%'],
     center = ['50%', '44%'],
     colors = SERIES_PALETTE,
     tooltipFormatter = '{b}: {c} ({d}%)',
@@ -150,20 +150,26 @@ export function donutOption(items, opts = {}) {
     ...rest
   } = opts
   const hasCenter = centerValue !== '' || centerTitle !== ''
-  const topPct = Math.max(0, (parseFloat(center[1]) || 44) - 10)
+  const safeVal = String(centerValue ?? '').replace(/[{|}]/g, ' ')
+  const safeTitle = String(centerTitle ?? '').replace(/[{|}]/g, ' ')
+  const valFontSize = safeVal.length >= 9 ? 16 : (safeVal.length >= 7 ? 18 : 20)
+  const centerText = [safeVal ? `{val|${safeVal}}` : '', safeTitle ? `{lbl|${safeTitle}}` : ''].filter(Boolean).join('\n')
   return {
     tooltip: { trigger: 'item', formatter: tooltipFormatter, ...BASE_TOOLTIP },
-    ...(legend ? { legend: { bottom: 0, type: 'scroll', textStyle: { color: CHART_COLORS.slate, fontSize: 11 } } } : {}),
+    ...(legend ? { legend: { bottom: 0, type: 'scroll', itemWidth: 14, itemHeight: 10, itemGap: 10, pageButtonGap: 6, textStyle: { color: CHART_COLORS.slate, fontSize: 11 } } } : {}),
     ...(hasCenter ? {
       title: {
-        text: centerValue === '' ? '' : String(centerValue),
-        subtext: centerTitle === '' ? '' : String(centerTitle),
+        text: centerText,
         left: 'center',
-        top: `${topPct}%`,
-        textAlign: 'center',
-        itemGap: 2,
-        textStyle: { color: CHART_COLORS.slateDark, fontSize: 20, fontWeight: 600, fontFamily: MONO_FONT },
-        subtextStyle: { color: CHART_COLORS.slate, fontSize: 11, fontFamily: SANS_FONT }
+        top: center[1],
+        padding: 0,
+        textVerticalAlign: 'middle',
+        textStyle: {
+          rich: {
+            val: { color: CHART_COLORS.slateDark, fontSize: valFontSize, fontWeight: 600, fontFamily: MONO_FONT, lineHeight: valFontSize + 6, align: 'center' },
+            lbl: { color: CHART_COLORS.slate, fontSize: 11, fontFamily: SANS_FONT, lineHeight: 16, align: 'center' }
+          }
+        }
       }
     } : {}),
     color: colors,

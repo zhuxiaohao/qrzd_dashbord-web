@@ -79,10 +79,12 @@ const heatTip = ref(null)
 function showHeatTip(e, y, m) {
   const r = heat.value.map[`${y}-${m}`]
   const rect = e.currentTarget?.getBoundingClientRect?.()
-  const x = e.clientX !== undefined ? e.clientX + 12 : (rect ? rect.left : 16)
-  const yPos = e.clientY !== undefined ? e.clientY - 56 : (rect ? rect.top - 48 : 16)
+  const estW = 240
+  const baseX = rect ? rect.left + rect.width / 2 - estW / 2 : (e.clientX !== undefined ? e.clientX + 12 : 16)
+  const clampedX = Math.max(8, Math.min(baseX, window.innerWidth - estW - 12))
+  const yPos = rect ? rect.top - 42 : (e.clientY !== undefined ? e.clientY - 56 : 16)
   heatTip.value = {
-    x: Math.min(x, window.innerWidth - 230),
+    x: clampedX,
     y: Math.max(8, yPos),
     text: r ? `${y}年${m}月：${fmtNum(r.orders)} 单 / ¥${fmtMoney(r.gmv)}` : `${y}年${m}月：无数据`
   }

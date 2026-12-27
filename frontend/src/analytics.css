@@ -76,8 +76,8 @@
 .growth.flat { color: var(--text-muted); }
 
 /* 月度热力图 */
-.heatmap { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; overflow-x: auto; padding-bottom: 4px; }
-.hm-row { display: grid; grid-template-columns: 44px repeat(12, minmax(36px, 1fr)); gap: 3px; align-items: center; min-width: max-content; }
+.heatmap { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; padding: 4px 6px 6px; overflow-x: auto; overflow-y: hidden; }
+.hm-row { display: grid; grid-template-columns: 44px repeat(12, minmax(0, 1fr)); gap: 4px; align-items: center; }
 .hm-head .hm-col { font-size: 11px; color: var(--text-muted); text-align: center; }
 .hm-label {
   font-family: var(--font-mono);
@@ -364,7 +364,7 @@ select.btn-mini {
   .range-custom-bar input[type="date"] { flex: 1 1 calc(50% - 16px); min-width: 120px; height: 36px; }
   .range-custom-bar .btn-mini { flex: 1 1 calc(50% - 4px); justify-content: center; min-height: 34px; }
   .stat-strip { gap: 10px 16px; padding: 10px 14px; }
-  .hm-row { grid-template-columns: 40px repeat(12, minmax(52px, 1fr)); gap: 4px; }
+  .hm-row { grid-template-columns: 40px repeat(12, minmax(52px, 1fr)); gap: 4px; min-width: max-content; }
   .heatmap { overflow-x: auto; padding-bottom: 4px; -webkit-overflow-scrolling: touch; }
   .hm-cell { font-size: 10px; }
   .hm-head .hm-col { font-size: 11px; }
@@ -467,12 +467,11 @@ select.btn-mini {
 }
 .hm-cell:hover,
 .hm-cell:focus-visible {
-  transform: scale(1.08);
-  box-shadow: var(--shadow-card-hover);
-  z-index: 1;
+  transform: scale(1.04);
+  box-shadow: 0 0 0 2px var(--primary), var(--shadow-card-hover);
+  z-index: 2;
   position: relative;
-  outline: 2px solid var(--primary);
-  outline-offset: 1px;
+  outline: none;
 }
 .hm-tooltip {
   position: fixed;

@@ -30,7 +30,7 @@ const gmvDonutOption = computed(() => donutOption(
   {
     tooltipFormatter: p => `${escapeHtml(p.name)}: ¥${fmtMoney(p.value)} (${p.percent}%)`,
     colors: SERIES_PALETTE,
-    radius: ['42%', '60%'],
+    radius: ['52%', '72%'],
     center: ['50%', '44%'],
     centerTitle: '总销售额',
     centerValue: '¥' + fmtMoney(data.value?.total?.gmv || 0)

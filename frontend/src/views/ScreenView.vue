@@ -106,19 +106,24 @@ const trendOption = computed(() => {
 const channelOption = computed(() => {
   const ch = data.value?.channels || []
   const total = ch.reduce((a, b) => a + (b.orders || 0), 0)
+  const valStr = fmtNum(total)
+  const valFontSize = valStr.length >= 9 ? 16 : (valStr.length >= 7 ? 18 : 20)
   return {
     tooltip: { trigger: 'item', ...DARK_TOOLTIP, formatter: '{b}: {c} 单 ({d}%)' },
     legend: { bottom: 0, textStyle: { color: darkText, fontSize: 12 } },
     color: [CYAN, INDIGO],
     title: {
-      text: fmtNum(total),
-      subtext: '渠道总订单',
+      text: `{val|${valStr}}\n{lbl|渠道总订单}`,
       left: 'center',
-      top: '34%',
-      textAlign: 'center',
-      itemGap: 2,
-      textStyle: { color: '#F8FAFC', fontSize: 20, fontWeight: 600, fontFamily: MONO_FONT },
-      subtextStyle: { color: darkText, fontSize: 11 }
+      top: '44%',
+      padding: 0,
+      textVerticalAlign: 'middle',
+      textStyle: {
+        rich: {
+          val: { color: '#F8FAFC', fontSize: valFontSize, fontWeight: 600, fontFamily: MONO_FONT, lineHeight: valFontSize + 6, align: 'center' },
+          lbl: { color: darkText, fontSize: 11, lineHeight: 16, align: 'center' }
+        }
+      }
     },
     series: [{
       type: 'pie', radius: ['52%', '72%'], center: ['50%', '44%'],
