@@ -948,6 +948,35 @@ textarea:focus-visible {
   z-index: var(--z-pop-mask);
 }
 
+.ipt {
+  height: 36px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--card-bg);
+  color: var(--text-main);
+  padding: 0 12px;
+  font-size: 13px;
+  line-height: 1.4;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+.ipt:hover { border-color: var(--primary-border); }
+.ipt::placeholder { color: var(--text-muted); }
+select.ipt {
+  cursor: pointer;
+  padding-right: 10px;
+}
+.ipt-small {
+  height: 28px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--card-bg);
+  color: var(--text-main);
+  padding: 0 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.ipt-small:hover { border-color: var(--primary-border); }
+
 .btn-mini {
   border: 1px solid var(--border);
   background: var(--card-bg);

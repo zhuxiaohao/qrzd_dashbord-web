@@ -75,11 +75,11 @@ const rangeText = computed(() => {
   if (active.value === 'custom' && customRange.value) {
     const s = parseLocalDate(customRange.value.start)
     const e = parseLocalDate(customRange.value.end)
-    return `统计周期：${customRange.value.start} ~ ${customRange.value.end}（共 ${diffDays(s, e)} 天）`
+    return `${customRange.value.start} ~ ${customRange.value.end}（共 ${diffDays(s, e)} 天）`
   }
   const e = today()
   const s = addDays(e, -(days.value - 1))
-  return `统计周期：${fmtDate(s)} ~ ${fmtDate(e)}（共 ${days.value} 天）`
+  return `${fmtDate(s)} ~ ${fmtDate(e)}（共 ${days.value} 天）`
 })
 
 function choose(key) {
@@ -213,20 +213,24 @@ watch(routeQuery, (q) => {
 
 <template>
   <div class="card range-bar">
-    <span class="rl">统计周期</span>
-    <div class="seg-track" role="group" aria-label="统计周期预设">
-      <button
-        v-for="p in presets"
-        :key="p.key"
-        type="button"
-        class="seg-btn"
-        :class="{ active: active === p.key }"
-        :aria-pressed="active === p.key"
-        @click="choose(p.key)"
-      >{{ p.label }}</button>
+    <div class="range-left">
+      <span class="rl">统计周期</span>
+      <div class="seg-track" role="group" aria-label="统计周期预设">
+        <button
+          v-for="p in presets"
+          :key="p.key"
+          type="button"
+          class="seg-btn"
+          :class="{ active: active === p.key }"
+          :aria-pressed="active === p.key"
+          @click="choose(p.key)"
+        >{{ p.label }}</button>
+      </div>
     </div>
-    <span class="range-period">{{ rangeText }}</span>
-    <span v-if="freshnessText" class="freshness-pill mono" :title="`底层宽表数据截至 ${dataAsOf}`">{{ freshnessText }}</span>
+    <div class="range-meta">
+      <span class="range-period">{{ rangeText }}</span>
+      <span v-if="freshnessText" class="freshness-pill mono" :title="`底层宽表数据截至 ${dataAsOf}`">{{ freshnessText }}</span>
+    </div>
     <div class="range-actions">
       <button class="btn-outline" type="button" title="刷新当前数据" :disabled="loading" @click="emit('refresh')">
         <Icon name="refresh" :size="13" :class="{ 'spin-icon': loading }" />刷新

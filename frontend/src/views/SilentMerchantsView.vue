@@ -217,21 +217,21 @@ onMounted(() => {
     <div v-if="error" class="error-banner">{{ error }}</div>
 
     <div class="card">
-      <div class="chart-head">
-        <div class="card-title"><Icon name="alert" />沉默商户监控</div>
+      <div class="chart-head silent-head">
+        <div class="silent-title-group">
+          <div class="card-title"><Icon name="alert" />沉默商户监控</div>
+          <button class="season-pill" type="button" :aria-expanded="seasonTipOpen" @click="seasonTipOpen = !seasonTipOpen">
+            <Icon name="info" :size="13" />
+            寒暑假 / 非征订季说明
+            <Icon name="chevron" :size="12" :class="{ 'chevron-open': seasonTipOpen }" />
+          </button>
+        </div>
         <button class="btn-outline export-btn" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中...' : (hasFilter ? '导出筛选 Excel' : '导出全部 Excel') }}</button>
       </div>
-      <div class="season-tip-wrap">
-        <button class="season-pill" type="button" :aria-expanded="seasonTipOpen" @click="seasonTipOpen = !seasonTipOpen">
-          <Icon name="info" :size="13" />
-          寒暑假 / 非征订季说明
-          <Icon name="chevron" :size="12" :class="{ 'chevron-open': seasonTipOpen }" />
-        </button>
-        <p v-if="seasonTipOpen" class="desc">
-          商户长期无订单可能被渠道暂停交易。按最后有订单日期分级：提醒 30-59 天、重点关注 60-89 天、高风险 ≥90 天。
-          杂志按学期征订，寒暑假及非征订季（1–2 月、7–8 月）订单自然回落，建议优先关注「高风险 ≥90 天」或「跨学期 ≥180 天」无订单商户。
-        </p>
-      </div>
+      <p v-if="seasonTipOpen" class="desc season-desc">
+        商户长期无订单可能被渠道暂停交易。按最后有订单日期分级：提醒 30-59 天、重点关注 60-89 天、高风险 ≥90 天。
+        杂志按学期征订，寒暑假及非征订季（1–2 月、7–8 月）订单自然回落，建议优先关注「高风险 ≥90 天」或「跨学期 ≥180 天」无订单商户。
+      </p>
       <div class="filters">
         <div class="ipt-clear-wrap">
           <input v-model="q" class="ipt" placeholder="搜索商户名称 / 商户号" @keyup.enter="onFilter" />
@@ -364,27 +364,32 @@ onMounted(() => {
 
 <style scoped>
 .triage-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.season-tip-wrap { margin: 8px 0 14px; }
+.silent-head { margin-bottom: 12px; gap: 10px; align-items: center; }
+.silent-title-group { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.silent-title-group .card-title { margin-bottom: 0; }
 .season-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 12px;
+  gap: 5px;
+  padding: 4px 10px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--border);
   background: var(--surface-subtle);
   color: var(--text-sub);
   font-size: 11px;
   cursor: pointer;
+  white-space: nowrap;
   transition: border-color 150ms, color 150ms;
 }
 .season-pill:hover { border-color: var(--primary-border); color: var(--primary); }
 .chevron-open { transform: rotate(90deg); }
-.desc { font-size: 12px; color: var(--text-muted); margin: 10px 0 0; line-height: 1.6; }
-.filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.filters .ipt { min-width: 140px; }
-.ipt-clear-wrap { position: relative; display: inline-flex; align-items: center; }
-.ipt-clear-wrap .ipt { padding-right: 28px; }
+.season-desc { margin: 0 0 12px; padding: 8px 12px; background: var(--surface-subtle); border-radius: var(--radius-control); border: 1px solid var(--border-subtle); }
+.desc { font-size: 12px; color: var(--text-muted); line-height: 1.6; }
+.filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.filters .ipt { min-width: 148px; }
+.filters .btn-primary { height: 36px; padding: 0 18px; }
+.ipt-clear-wrap { position: relative; display: inline-flex; align-items: center; flex: 0 1 240px; min-width: 180px; }
+.ipt-clear-wrap .ipt { width: 100%; padding-right: 30px; }
 .ipt-clear-btn {
   position: absolute;
   right: 6px;
@@ -433,6 +438,7 @@ onMounted(() => {
   .merchant-col { max-width: 148px; }
   .export-btn { margin-left: 0; width: 100%; justify-content: center; }
   .filters .ipt { flex: 1 1 45%; min-width: 0; }
+  .ipt-clear-wrap { flex: 1 1 100%; min-width: 0; }
   .pager { justify-content: center; }
 }
 @media (max-width: 480px) {
@@ -440,7 +446,6 @@ onMounted(() => {
   .pager-compact { display: inline-block; }
 }
 @media (max-width: 420px) {
-  .filters input.ipt { flex: 1 1 100%; }
   .filters .btn-primary { width: 100%; justify-content: center; }
 }
 </style>
