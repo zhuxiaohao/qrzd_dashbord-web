@@ -89,19 +89,35 @@ def recent(limit=100):
     return out
 
 
-def page(page_num=1, page_size=20, q=""):
-    """操作审计日志分页查询（支持按用户/路径/参数筛选）。"""
+def page(page_num=1, page_size=20, q="", method="", status_min=None, start=None, end=None):
+    """操作审计日志分页查询（支持按用户/路径/参数/方法/状态码/日期筛选）。"""
     import stats_service
     page_num = max(1, int(page_num or 1))
     page_size = max(1, min(int(page_size or 20), 200))
     offset = (page_num - 1) * page_size
-    kw = (q or "").strip()
-    where_sql = ""
+    clauses = []
     params = []
+    kw = (q or "").strip()
     if kw:
-        where_sql = "WHERE username LIKE %s OR path LIKE %s OR query LIKE %s"
+        clauses.append("(username LIKE %s OR path LIKE %s OR query LIKE %s)")
         like = f"%{kw}%"
         params.extend([like, like, like])
+    m = (method or "").strip().upper()
+    if m == "WRITE":
+        clauses.append("method NOT IN ('GET', 'HEAD', 'OPTIONS')")
+    elif m in ("GET", "POST", "PUT", "PATCH", "DELETE"):
+        clauses.append("method = %s")
+        params.append(m)
+    if status_min is not None and str(status_min) != "":
+        clauses.append("status_code >= %s")
+        params.append(int(status_min))
+    if start:
+        clauses.append("created_at >= %s")
+        params.append(f"{str(start)[:10]} 00:00:00")
+    if end:
+        clauses.append("created_at <= %s")
+        params.append(f"{str(end)[:10]} 23:59:59")
+    where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
     tot = stats_service._one(f"SELECT COUNT(*) AS c FROM qrzd_audit_log {where_sql}", tuple(params))
     rows = stats_service._query(
         f"SELECT id, created_at, username, role, method, path, query, status_code, ip "

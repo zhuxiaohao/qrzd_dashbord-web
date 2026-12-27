@@ -7,6 +7,7 @@
   - 推送通道（邮件/企微）需另行配置，当前落盘到 backend/reports/ 供下载
 """
 import os
+import tempfile
 from datetime import date, datetime, timedelta
 
 from openpyxl import Workbook
@@ -113,17 +114,20 @@ def generate(kind="weekly"):
 
     os.makedirs(REPORT_DIR, exist_ok=True)
     path = os.path.join(REPORT_DIR, fname)
-    tmp_path = path + ".part"
+    tmp_path = None
     try:
+        fd, tmp_path = tempfile.mkstemp(dir=REPORT_DIR, suffix=".part")
+        os.close(fd)
         wb.save(tmp_path)
         os.replace(tmp_path, path)
-    except Exception:
-        try:
-            if os.path.exists(tmp_path):
-                os.remove(tmp_path)
-        except OSError:
-            pass
-        raise
+        tmp_path = None
+    finally:
+        if tmp_path:
+            try:
+                if os.path.exists(tmp_path):
+                    os.remove(tmp_path)
+            except OSError:
+                pass
     return {
         "kind": kind,
         "file": fname,

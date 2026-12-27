@@ -64,6 +64,7 @@ const { state, bootstrap, logout } = useStore()
 const { routeView, navigateTo, syncFromHash, buildHash } = useRouteState()
 const current = routeView
 const mobileMenuOpen = ref(false)
+const isMobile = ref(typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(max-width: 768px)').matches : false)
 
 // 侧栏默认展开；769px~1024px 平板自动收起，手动切换后尊重用户选择
 const sidebarCollapsed = ref(false)
@@ -80,6 +81,7 @@ function syncTabletSidebar(e) {
   sidebarCollapsed.value = Boolean(e.matches)
 }
 function syncDesktopMenu(e) {
+  isMobile.value = !e.matches
   if (e.matches && mobileMenuOpen.value) mobileMenuOpen.value = false
 }
 function toggleSidebar() {
@@ -215,15 +217,20 @@ watch(() => state.running, (running) => {
 watch(() => state.lastLaunchSeq, (seq) => {
   if (seq > 0) runPanelOpen.value = true
 })
-watch(current, () => {
-  if (!state.running) runPanelOpen.value = false
+watch(current, (v) => {
+  if (v === 'screen') {
+    mobileMenuOpen.value = false
+    runPanelOpen.value = false
+  } else if (!state.running) {
+    runPanelOpen.value = false
+  }
 })
 
 let prefetchTimer = null
 function onNavPrefetch(key) {
   if (prefetchTimer) clearTimeout(prefetchTimer)
   prefetchTimer = setTimeout(() => {
-    if (viewLoaders[key]) viewLoaders[key]()
+    if (viewLoaders[key]) viewLoaders[key]().catch(() => {})
     if (key === 'product') {
       prefetchAnalytics('product', 90, (d, s, e) => api.getProductAnalytics(d, 10, s, e))
     }
@@ -258,7 +265,11 @@ function onUnauthorized() {
 
 watch(() => state.user, (u) => {
   if (u) syncView()
-  else current.value = 'dashboard'
+  else {
+    current.value = 'dashboard'
+    mobileMenuOpen.value = false
+    runPanelOpen.value = false
+  }
 })
 
 onMounted(() => {
@@ -266,7 +277,7 @@ onMounted(() => {
   window.addEventListener('hashchange', onHashChange)
   window.addEventListener('qrzd:unauthorized', onUnauthorized)
   if (typeof window !== 'undefined' && window.matchMedia) {
-    tabletMq = window.matchMedia('(max-width: 1024px)')
+    tabletMq = window.matchMedia('(min-width: 769px) and (max-width: 1024px)')
     if (!isMobileViewport() && tabletMq.matches) sidebarCollapsed.value = true
     tabletMq.addEventListener?.('change', syncTabletSidebar)
     desktopMq = window.matchMedia('(min-width: 769px)')
@@ -307,7 +318,7 @@ function avatarText() {
     <Transition name="fade">
       <div v-if="mobileMenuOpen" class="sidebar-mask" @click="closeMobileMenu"></div>
     </Transition>
-    <aside class="sidebar" :class="{ open: mobileMenuOpen }" @click="onSidebarClick">
+    <aside class="sidebar" :class="{ open: mobileMenuOpen }" :inert="isMobile && !mobileMenuOpen" @click="onSidebarClick">
       <div class="brand">
         <div class="brand-logo" aria-hidden="true">
           <Icon name="chart" :size="17" />

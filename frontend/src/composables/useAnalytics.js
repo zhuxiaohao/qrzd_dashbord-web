@@ -118,7 +118,10 @@ export function useAnalytics(topic, fetcher, options = {}) {
         error.value = ''
         data.value = entry.data
         loading.value = false
-        if (onLoaded) await onLoaded(entry.data)
+        if (onLoaded) {
+          try { await onLoaded(entry.data, { ...range.value }) }
+          catch (cbErr) { error.value = cbErr?.message || '关联数据加载失败' }
+        }
         return
       }
       analyticsCache.delete(key)
@@ -136,7 +139,10 @@ export function useAnalytics(topic, fetcher, options = {}) {
       if (entry && Date.now() - entry.ts < CACHE_TTL_MS) {
         data.value = entry.data
         loading.value = false
-        if (onLoaded) await onLoaded(entry.data)
+        if (onLoaded) {
+          try { await onLoaded(entry.data, { ...range.value }) }
+          catch (cbErr) { error.value = cbErr?.message || '关联数据加载失败' }
+        }
         return
       }
     }
@@ -162,7 +168,7 @@ export function useAnalytics(topic, fetcher, options = {}) {
         }
       }
       data.value = res.data
-      if (onLoaded) await onLoaded(res.data)
+      if (onLoaded) await onLoaded(res.data, { ...range.value })
     } catch (e) {
       if (mySeq !== reqSeq) return
       error.value = e.message || '加载失败'

@@ -14,7 +14,7 @@ import {
 } from '../utils/chartTheme'
 import { useAnalytics } from '../composables/useAnalytics'
 
-const { data, loading, error, refresh, onRangeChange, exportExcel } = useAnalytics(
+const { data, loading, exporting, error, refresh, onRangeChange, exportExcel } = useAnalytics(
   'user',
   (days, start, end) => api.getUserAnalytics(days, 8, start, end)
 )
@@ -193,7 +193,7 @@ const semesterRetentionOption = computed(() => {
 
     <AnalyticsRange :initial-days="365" initial-key="365d" :loading="loading" @change="onRangeChange" @refresh="refresh">
       <template #actions>
-        <button class="btn-outline" @click="exportExcel">导出明细 Excel</button>
+        <button class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中...' : '导出明细 Excel' }}</button>
       </template>
     </AnalyticsRange>
 

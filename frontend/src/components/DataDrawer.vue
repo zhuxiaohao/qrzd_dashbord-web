@@ -1,8 +1,8 @@
 <script setup>
-import { ref, watch, onUnmounted } from 'vue'
+import { ref, watch, onUnmounted, nextTick } from 'vue'
 import Icon from './Icon.vue'
 import EmptyState from './EmptyState.vue'
-import { lockBodyScroll } from '../composables/useScrollLock'
+import { lockBodyScroll, registerEscHandler } from '../composables/useScrollLock'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -24,22 +24,25 @@ const props = defineProps({
 const emit = defineEmits(['close', 'update:page', 'update:pageSize', 'search', 'rowClick'])
 
 const query = ref('')
+const closeBtnRef = ref(null)
 let timer = null
 let unlockScroll = null
-
-function onKeydown(e) {
-  if (e.key === 'Escape' && props.open) {
-    emit('close')
-  }
-}
+let unregisterEsc = null
+let prevFocusEl = null
 
 function lockScroll(locked) {
   if (locked) {
     if (!unlockScroll) unlockScroll = lockBodyScroll()
-    window.addEventListener('keydown', onKeydown)
+    if (!unregisterEsc) unregisterEsc = registerEscHandler(() => emit('close'))
+    prevFocusEl = typeof document !== 'undefined' ? document.activeElement : null
+    nextTick(() => closeBtnRef.value?.focus())
   } else {
+    if (unregisterEsc) { unregisterEsc(); unregisterEsc = null }
     if (unlockScroll) { unlockScroll(); unlockScroll = null }
-    window.removeEventListener('keydown', onKeydown)
+    if (prevFocusEl && typeof prevFocusEl.focus === 'function') {
+      try { prevFocusEl.focus() } catch (_) {}
+      prevFocusEl = null
+    }
   }
 }
 
@@ -117,7 +120,7 @@ function cellText(col, row) {
               <h3>{{ title }}</h3>
               <p v-if="subtitle">{{ subtitle }}</p>
             </div>
-            <button class="icon-btn" type="button" title="关闭" @click="emit('close')">
+            <button ref="closeBtnRef" class="icon-btn" type="button" title="关闭" aria-label="关闭" @click="emit('close')">
               <Icon name="close" :size="16" />
             </button>
           </header>
@@ -131,7 +134,7 @@ function cellText(col, row) {
               @input="onSearchInput"
               @keyup.enter="submitSearch"
             />
-            <button v-if="query" class="drawer-clear" @click="clearSearch">清空</button>
+            <button v-if="query" type="button" class="drawer-clear" @click="clearSearch">清空</button>
           </div>
           <div class="drawer-tools-right">
             <slot name="tools" />
@@ -192,9 +195,9 @@ function cellText(col, row) {
               <option :value="50">50 / 页</option>
               <option :value="100">100 / 页</option>
             </select>
-            <button class="btn-mini" :disabled="page <= 1 || loading" @click="goPage(page - 1)">上一页</button>
+            <button type="button" class="btn-mini" :disabled="page <= 1 || loading" @click="goPage(page - 1)">上一页</button>
             <span class="mono drawer-page-info">{{ page }} / {{ totalPages() }}</span>
-            <button class="btn-mini" :disabled="page >= totalPages() || loading" @click="goPage(page + 1)">下一页</button>
+            <button type="button" class="btn-mini" :disabled="page >= totalPages() || loading" @click="goPage(page + 1)">下一页</button>
           </div>
         </footer>
         </aside>

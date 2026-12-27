@@ -135,6 +135,8 @@ function onTogglePackages() {
 onMounted(refresh)
 watch(() => props.category, () => {
   channelDetailsOpen.value = false
+  drawerPage.value = 1
+  drawerQuery.value = ''
   refresh()
 })
 watch(() => state.running, (running, prev) => {
@@ -168,7 +170,10 @@ watch(() => state.running, (running, prev) => {
       </div>
     </div>
 
-    <div v-if="err" class="error-banner files-err-banner">{{ err }}</div>
+    <div v-if="err" class="error-banner files-err-banner">
+      <span>{{ err }}</span>
+      <button class="btn-mini" type="button" @click="refresh">重试</button>
+    </div>
 
     <template v-if="isTax">
       <div class="tax-top-zone">
@@ -180,7 +185,7 @@ watch(() => state.running, (running, prev) => {
           <div class="skeleton-shimmer sk-bar"></div>
           <div class="skeleton-shimmer sk-bar"></div>
         </div>
-        <div v-else-if="!finalTaxFiles.length" class="file-empty compact-empty">暂无最终报送文件，点击左侧生成按钮后将自动展示</div>
+        <div v-else-if="!err && !finalTaxFiles.length" class="file-empty compact-empty">暂无最终报送文件，点击左侧生成按钮后将自动展示</div>
         <div v-else class="final-file-list">
           <div v-for="f in finalTaxFiles" :key="f.category + f.rel_path" class="final-file-item">
             <Icon name="file" :size="16" />
@@ -310,7 +315,7 @@ watch(() => state.running, (running, prev) => {
               本次任务打包<span v-if="latestPkg.file_count != null"> · {{ latestPkg.file_count }} 个文件</span> · {{ fmtSize(latestPkg.size) }} · {{ latestPkg.mtime }}
             </span>
           </div>
-          <button type="button" class="pkg-link" @click="onDownloadPackage(latestPkg)">
+          <button type="button" class="pkg-link" :disabled="!!pkgBusy" @click="onDownloadPackage(latestPkg)">
             {{ pkgBusy === latestPkg.rel_path ? '打包中...' : '下载' }}
           </button>
           <button
@@ -327,7 +332,7 @@ watch(() => state.running, (running, prev) => {
           <div v-for="p in packages" :key="p.rel_path" class="pkg-history-item">
             <span class="pkg-hname" :title="p.name">{{ p.name }}</span>
             <span class="pkg-hmeta">{{ p.file_count != null ? p.file_count + ' 个文件 · ' : '' }}{{ fmtSize(p.size) }} · {{ p.mtime }}</span>
-            <button type="button" class="pkg-link" @click="onDownloadPackage(p)">
+            <button type="button" class="pkg-link" :disabled="!!pkgBusy" @click="onDownloadPackage(p)">
               {{ pkgBusy === p.rel_path ? '下载中...' : '下载' }}
             </button>
           </div>
@@ -338,7 +343,7 @@ watch(() => state.running, (running, prev) => {
         <div class="skeleton-shimmer sk-bar"></div>
         <div class="skeleton-shimmer sk-bar"></div>
       </div>
-      <div v-else-if="!recent.length" class="file-empty">暂无输出文件，执行任务后将自动刷新</div>
+      <div v-else-if="!err && !recent.length" class="file-empty">暂无输出文件，执行任务后将自动刷新</div>
       <div v-else class="file-list detail-file-list">
         <div v-for="f in recent" :key="f.category + f.rel_path" class="file-item">
           <Icon :name="(f.name || '').endsWith('.csv') ? 'file' : 'receipt'" :size="15" />
@@ -360,6 +365,8 @@ watch(() => state.running, (running, prev) => {
       :total="filteredFiles.length"
       :page="drawerPage"
       :page-size="drawerPageSize"
+      :loading="loading"
+      :error="err"
       search-placeholder="搜索文件名"
       row-clickable
       @close="drawerOpen = false"
@@ -773,10 +780,11 @@ watch(() => state.running, (running, prev) => {
 }
 .files-err-banner {
   margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
-</style>
-
-<style scoped>
 .panel-skeleton { display: flex; flex-direction: column; gap: 8px; padding: 8px 0; }
 .sk-bar { height: 28px; width: 100%; }
 </style>

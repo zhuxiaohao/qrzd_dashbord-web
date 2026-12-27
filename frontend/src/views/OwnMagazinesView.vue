@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import * as api from '../api'
 import Icon from '../components/Icon.vue'
 import KpiCard from '../components/KpiCard.vue'
@@ -15,7 +15,7 @@ import {
 } from '../utils/chartTheme'
 import { useAnalytics } from '../composables/useAnalytics'
 
-const { range, data, loading, error, refresh, onRangeChange, exportExcel } = useAnalytics(
+const { range, data, loading, exporting, error, refresh, onRangeChange, exportExcel } = useAnalytics(
   'own_magazines',
   (days, start, end) => api.getOwnMagazinesAnalytics(days, start, end)
 )
@@ -96,6 +96,15 @@ function openNames(group) {
   drawer.value.open = true
   reloadDrawer()
 }
+watch(data, (d) => {
+  if (!drawer.value.open) return
+  if (!(d?.items || []).some(x => x.key === drawer.value.group)) {
+    drawer.value.open = false
+    return
+  }
+  drawer.value.page = 1
+  reloadDrawer()
+})
 </script>
 
 <template>
@@ -104,7 +113,7 @@ function openNames(group) {
 
     <AnalyticsRange :initial-days="90" initial-key="90d" :loading="loading" @change="onRangeChange" @refresh="refresh">
       <template #actions>
-        <button class="btn-outline" @click="exportExcel">导出 Excel</button>
+        <button class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中...' : '导出 Excel' }}</button>
       </template>
     </AnalyticsRange>
 

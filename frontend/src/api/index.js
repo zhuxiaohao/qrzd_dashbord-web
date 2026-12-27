@@ -460,8 +460,16 @@ export function getUnrenewedAccountsPage(month, page = 1, pageSize = 20, q = '')
   return request(`/api/analytics/unrenewed/page?month=${encodeURIComponent(month)}&${pageQS(page, pageSize, q)}`)
 }
 
-export function getAuditLogsPage(page = 1, pageSize = 20, q = '') {
-  return request(`/api/audit/page?${pageQS(page, pageSize, q)}`)
+export function getAuditLogsPage(page = 1, pageSize = 20, q = '', extra = {}) {
+  const parts = []
+  if (extra.method) parts.push(`method=${encodeURIComponent(extra.method)}`)
+  if (extra.status_min !== undefined && extra.status_min !== null && extra.status_min !== '') {
+    parts.push(`status_min=${encodeURIComponent(extra.status_min)}`)
+  }
+  if (extra.start) parts.push(`start=${encodeURIComponent(extra.start)}`)
+  if (extra.end) parts.push(`end=${encodeURIComponent(extra.end)}`)
+  const tail = parts.length ? `&${parts.join('&')}` : ''
+  return request(`/api/audit/page?${pageQS(page, pageSize, q)}${tail}`)
 }
 
 // ===== P1 / P2（目标管理 / 预警中心 / 销量预测 / RFM 分层） =====

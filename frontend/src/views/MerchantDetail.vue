@@ -12,15 +12,23 @@ const splitByMonth = ref(true)
 const launching = ref(false)
 const refreshing = ref(false)
 
-/** 根据 URL 中的 merchant 参数自动匹配并预填商户选项 */
+/** 根据 URL 中的 merchant 参数自动匹配并预填商户选项（不覆盖用户手动切换） */
+let appliedQueryMerchant = null
 function applyMerchantFromQuery() {
   const target = String(routeQuery.value.merchant || '').trim()
-  if (!target || !state.merchants.length) return
+  if (!target) {
+    appliedQueryMerchant = null
+    return
+  }
+  if (!state.merchants.length || appliedQueryMerchant === target) return
   const exact = state.merchants.find(m => m === target)
   const both = state.merchants.find(m => m.includes(target) && m.includes('农行+连连'))
   const partial = state.merchants.find(m => m.includes(target))
   const picked = exact || both || partial
-  if (picked) state.merchantSelection = picked
+  if (picked) {
+    state.merchantSelection = picked
+    appliedQueryMerchant = target
+  }
 }
 watch([() => state.merchants, () => routeQuery.value.merchant], applyMerchantFromQuery, { immediate: true })
 

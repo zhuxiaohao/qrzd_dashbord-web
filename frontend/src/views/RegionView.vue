@@ -97,7 +97,7 @@ async function ensureMap() {
   }
 }
 
-const { range, data, loading, error, load, refresh, onRangeChange, exportExcel } = useAnalytics(
+const { range, data, loading, exporting, error, load, refresh, onRangeChange, exportExcel } = useAnalytics(
   'region',
   (days, start, end) => api.getRegionAnalytics(days, start, end),
   { autoLoad: false }
@@ -105,6 +105,8 @@ const { range, data, loading, error, load, refresh, onRangeChange, exportExcel }
 
 // 切换时间范围时清空下钻状态
 function onRegionRangeChange(r) {
+  ++cityReqSeq
+  cityLoading.value = false
   range.value = r
   selectedProvince.value = null
   cityRows.value = []
@@ -302,7 +304,7 @@ function onProvinceBarClick(params) {
 
     <AnalyticsRange :initial-days="90" initial-key="90d" :loading="loading" @change="onRegionRangeChange" @refresh="refresh">
       <template #actions>
-        <button class="btn-outline" @click="exportExcel">导出明细 Excel</button>
+        <button class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中...' : '导出明细 Excel' }}</button>
       </template>
     </AnalyticsRange>
 

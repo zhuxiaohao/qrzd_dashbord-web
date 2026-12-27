@@ -6,7 +6,7 @@ import KpiCard from '../components/KpiCard.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 import EChart from '../components/EChart.vue'
 import DataDrawer from '../components/DataDrawer.vue'
-import { fmtNum, fmtMoney, escapeHtml } from '../utils/format'
+import { fmtNum, fmtMoney, escapeHtml, formatTrendLabels } from '../utils/format'
 import {
   CHART_COLORS, MONO_FONT, BASE_TOOLTIP, SERIES_PALETTE,
   lineSeries, barSeries, donutOption, hbarRankOption
@@ -33,6 +33,7 @@ const trendLoading = ref(false)
 const trendError = ref('')
 const statsError = ref('')
 let trendReqSeq = 0
+let statsReqSeq = 0
 
 // 「查看更多」商户全量排行抽屉
 const merchantDrawer = ref({ open: false, loading: false, error: '', rows: [], total: 0, page: 1, pageSize: 20, q: '', channel: '' })
@@ -64,12 +65,15 @@ async function loadMerchantDrawer() {
   }
 }
 function openMerchantDrawer() {
+  merchantDrawer.value.q = ''
+  merchantDrawer.value.channel = ''
   merchantDrawer.value.open = true
   merchantDrawer.value.page = 1
   loadMerchantDrawer()
 }
 
 async function loadStats() {
+  const mySeq = ++statsReqSeq
   loading.value = true
   statsError.value = ''
   try {
@@ -80,15 +84,17 @@ async function loadStats() {
       api.getStatsTopMerchants(10),
       api.getStatsHourly()
     ])
+    if (mySeq !== statsReqSeq) return
     overview.value = ov.data
     trend.value = tr.data
     channels.value = ch.data
     topMerchants.value = tm.data
     hourly.value = hr.data
   } catch (e) {
+    if (mySeq !== statsReqSeq) return
     statsError.value = '运营数据加载失败：' + (e.message || '未知错误')
   } finally {
-    loading.value = false
+    if (mySeq === statsReqSeq) loading.value = false
   }
 }
 
@@ -120,7 +126,7 @@ const trendOption = computed(() => ({
   grid: { left: 8, right: 16, bottom: 8, top: 40, containLabel: true },
   xAxis: {
     type: 'category',
-    data: trend.value.map(d => trendUnit.value === 'month' ? d.label : d.label.slice(5)),
+    data: trendUnit.value === 'month' ? trend.value.map(d => d.label) : formatTrendLabels(trend.value.map(d => d.label)),
     axisLine: { lineStyle: { color: CHART_COLORS.axisLine } },
     axisLabel: { color: CHART_COLORS.slate, fontSize: 11, fontFamily: MONO_FONT, hideOverlap: true }
   },
@@ -218,7 +224,10 @@ const hourlyOption = computed(() => ({
 
 <template>
   <div class="analytics-page">
-    <div v-if="statsError" class="error-banner">{{ statsError }}</div>
+    <div v-if="statsError" class="error-banner dash-error-banner">
+      <span>{{ statsError }}</span>
+      <button class="btn-mini" type="button" @click="loadStats">重试</button>
+    </div>
 
     <div v-if="overview" class="dash-meta-line">
       <span class="live-dot"></span>
@@ -345,6 +354,12 @@ const hourlyOption = computed(() => ({
 </template>
 
 <style scoped>
+.dash-error-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
 .peak-badge {
   font-size: 11px;
   font-weight: 500;

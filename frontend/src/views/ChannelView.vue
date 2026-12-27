@@ -16,7 +16,7 @@ import { useAnalytics } from '../composables/useAnalytics'
 
 const REFUND_ALERT = 2.5
 
-const { data, loading, error, refresh, onRangeChange, exportExcel } = useAnalytics(
+const { data, loading, exporting, error, refresh, onRangeChange, exportExcel } = useAnalytics(
   'channel',
   (days, start, end) => api.getChannelAnalytics(days, start, end)
 )
@@ -125,7 +125,7 @@ const channelBarOption = computed(() => {
 
     <AnalyticsRange :initial-days="90" initial-key="90d" :loading="loading" @change="onRangeChange" @refresh="refresh">
       <template #actions>
-        <button class="btn-outline" @click="exportExcel">导出明细 Excel</button>
+        <button class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中...' : '导出明细 Excel' }}</button>
       </template>
     </AnalyticsRange>
 

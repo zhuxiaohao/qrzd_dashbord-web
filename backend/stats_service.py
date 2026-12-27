@@ -1389,7 +1389,7 @@ def _compute_product_analytics_live(start, end, span, limit, exact_grade_users=F
             "quantity": round(v["quantity"]),
             "gmv": round(v["gmv"], 2),
         } for press, v in sorted(pub_agg.items(), key=lambda kv: -kv[1]["quantity"])[:limit]]
-        return mags, pubs
+        return mags, pubs, len(pub_agg)
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         f_packs = pool.submit(_pack_ranking, start, end, limit)
@@ -1397,7 +1397,7 @@ def _compute_product_analytics_live(start, end, span, limit, exact_grade_users=F
         f_grades = pool.submit(_grade_agg, start, end, exact_grade_users)
         f_refund = pool.submit(lambda: _item_refund_agg(start, end)[:limit])
         packs = f_packs.result()
-        magazines, publishers = f_sales.result()
+        magazines, publishers, total_publishers = f_sales.result()
         grades = f_grades.result()
         refund_top = f_refund.result()
 
@@ -1406,6 +1406,7 @@ def _compute_product_analytics_live(start, end, span, limit, exact_grade_users=F
         "packs": packs,
         "magazines": magazines,
         "publishers": publishers,
+        "total_publishers": total_publishers,
         "grades": grades,
         "refund_top": refund_top,
         "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
@@ -2025,6 +2026,7 @@ def get_region_analytics(days=90, start=None, end=None):
         "provinces": provinces,
         "top_cities": _cache(f"top_cities:{start}:{end}", TTL_HISTORY, top_cities),
         "province_count": len(provinces),
+        "data_as_of": (date.today() - timedelta(days=1)).isoformat(),
         "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
     }
 
@@ -2125,6 +2127,7 @@ def get_channel_analytics(days=90, start=None, end=None):
         "channels": _cache(f"channel_compare:{start}:{end}", TTL_HISTORY, channels),
         "refund_trend": _cache(f"refund_trend:{start}:{end}", TTL_HISTORY, refund_trend),
         "refund_summary": _cache(f"refund_summary:{start}:{end}", TTL_HISTORY, refund_summary),
+        "data_as_of": (date.today() - timedelta(days=1)).isoformat(),
         "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
     }
 
@@ -2287,7 +2290,7 @@ def get_subscription_analytics(days=365, start=None, end=None):
         } for r in tm_rows], key=lambda x: x["bucket"])
 
         return {
-            "period": {"days": days, "start": start.isoformat(), "end": end.isoformat()},
+            "period": {"days": (end - start).days + 1, "start": start.isoformat(), "end": end.isoformat()},
             "window_days": SUB_RENEW_WINDOW_DAYS,
             "summary": {
                 "expired_users": total_ex,
@@ -2303,6 +2306,7 @@ def get_subscription_analytics(days=365, start=None, end=None):
             "by_grade": by_grade,
             "by_school": by_school,
             "timing": timing,
+            "data_as_of": (date.today() - timedelta(days=1)).isoformat(),
             "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         }
 
@@ -2439,7 +2443,7 @@ def get_pay_analytics(days=90, start=None, end=None):
         channels.sort(key=lambda x: x["orders_total"], reverse=True)
 
         return {
-            "period": {"days": days, "start": start.isoformat(), "end": end.isoformat()},
+            "period": {"days": (end - start).days + 1, "start": start.isoformat(), "end": end.isoformat()},
             "summary": {
                 "orders_total": tot,
                 "orders_paid": paid,
@@ -2450,6 +2454,7 @@ def get_pay_analytics(days=90, start=None, end=None):
             },
             "channels": channels,
             "trend": trend,
+            "data_as_of": (date.today() - timedelta(days=1)).isoformat(),
             "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         }
 
@@ -2551,7 +2556,7 @@ def get_school_analytics(days=90, start=None, end=None, limit=20):
         schools_total_n = _num(tot.get("schools_with_orders"))
         orders = _num(tot.get("orders"))
         return {
-            "period": {"days": days, "start": start.isoformat(), "end": end.isoformat()},
+            "period": {"days": (end - start).days + 1, "start": start.isoformat(), "end": end.isoformat()},
             "summary": {
                 "schools_with_orders": schools_total_n,
                 "total_schools": total_schools,
@@ -2563,6 +2568,7 @@ def get_school_analytics(days=90, start=None, end=None, limit=20):
                 "refund_rate": _rate(_num(tot.get("refund_orders")), orders),
             },
             "schools": schools,
+            "data_as_of": (date.today() - timedelta(days=1)).isoformat(),
             "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         }
 
@@ -2642,7 +2648,7 @@ def get_school_detail(school_id, days=90, start=None, end=None):
                 "region_name": info["region_name"] or "",
                 "promotion_type": info["promotion_type"] or "",
             },
-            "period": {"days": days, "start": start.isoformat(), "end": end.isoformat()},
+            "period": {"days": (end - start).days + 1, "start": start.isoformat(), "end": end.isoformat()},
             "summary": {
                 "orders": orders,
                 "gmv": round(gmv, 2),
@@ -3421,8 +3427,8 @@ def get_own_magazines_analytics(days=90, start=None, end=None):
                 FROM {OWN_MAGAZINE_DAILY_TABLE}
                 WHERE stat_date BETWEEN %s AND %s
             """, (s, hist_end)))
-        # 当日走订单明细实时查询（当天数据量小，保证不延迟）
-        if e >= today:
+        # 当日走订单明细实时查询（当天数据量小，保证不延迟；纯未来区间不混入当日数据）
+        if s <= today <= e:
             day_start = today.strftime("%Y-%m-%d 00:00:00")
             day_end = (today + timedelta(days=1)).strftime("%Y-%m-%d 00:00:00")
             like_sql = " OR ".join(["d.name LIKE %s"] * len(OWN_MAGAZINE_LIKE))
@@ -3508,6 +3514,7 @@ def get_own_magazines_analytics(days=90, start=None, end=None):
             b["gmv"] = round(b["gmv"], 2)
 
         return {
+            "period": {"start": str(s), "end": str(e), "days": (e - s).days + 1},
             "range": {"start": str(s), "end": str(e), "days": (e - s).days + 1},
             "total": {
                 "orders": round(total_orders),
@@ -3666,20 +3673,77 @@ def get_unpaid_orders_page(days=90, start=None, end=None, page=1, page_size=20, 
 
 
 def get_unrenewed_accounts_page(month, page=1, page_size=20, q=""):
-    """到期未续订名单分页查询（手机号脱敏，支持学校/年级/UID 搜索）。"""
-    data = get_unrenewed_accounts(month, limit=5000)
-    rows = data.get("rows", [])
-    kw = (q or "").strip().lower()
+    """到期未续订名单分页查询（SQL 级 COUNT / 搜索 / LIMIT OFFSET，无 5000 行内存截断）。"""
+    try:
+        m0 = date.fromisoformat(str(month)[:7] + "-01")
+    except Exception:
+        raise ValueError("month 参数格式应为 YYYY-MM")
+    m_str = m0.strftime("%Y-%m")
+    page = max(1, int(page or 1))
+    page_size = max(1, min(int(page_size or 20), 200))
+    offset = (page - 1) * page_size
+    nxt = date(m0.year + 1, 1, 1) if m0.month == 12 else date(m0.year, m0.month + 1, 1)
+    kw = (q or "").strip()
+    kw_sql = ""
+    kw_args = ()
     if kw:
-        rows = [
-            r for r in rows
-            if kw in str(r.get("school_name", "")).lower()
-            or kw in str(r.get("grade_name", "")).lower()
-            or kw in str(r.get("uid", "")).lower()
-        ]
-    paged = _paginate_list(rows, page, page_size)
-    paged["month"] = data.get("month")
-    return paged
+        like = f"%{kw}%"
+        kw_sql = " AND (COALESCE(s.name, '') LIKE %s OR e.grade_name LIKE %s OR CAST(e.uid AS CHAR) LIKE %s)"
+        kw_args = (like, like, like)
+
+    base_sql = f"""
+        FROM (
+          SELECT uid,
+                 MAX(provide_end_time)         AS expire_end,
+                 MAX(created_at)               AS last_created,
+                 MAX(school_id)                AS school_id,
+                 COALESCE(MAX(grade_name), '') AS grade_name,
+                 MAX(child_mobile)             AS mobile
+          FROM qrzd_trade
+          WHERE status = 0
+            AND trade_status IN {STATUS_SQL}
+            AND provide_end_time IS NOT NULL
+            AND uid IS NOT NULL
+            AND provide_end_time >= %s
+            AND provide_end_time <  %s
+          GROUP BY uid
+        ) e
+        LEFT JOIN qrzd_school s ON s.id = e.school_id
+        WHERE NOT EXISTS (
+          SELECT 1 FROM qrzd_trade r
+          WHERE r.uid = e.uid
+            AND r.status = 0
+            AND r.trade_status IN {STATUS_SQL}
+            AND r.created_at > e.last_created
+            AND r.created_at <= DATE_ADD(e.expire_end, INTERVAL {SUB_RENEW_WINDOW_DAYS} DAY)
+        )
+        {kw_sql}
+    """
+    base_args = (m0.isoformat(), nxt.isoformat()) + kw_args
+    tot_row = _one(f"SELECT COUNT(*) AS c {base_sql}", base_args)
+    rows = _query(
+        f"SELECT e.uid, e.school_id, e.grade_name, e.expire_end, e.mobile, "
+        f"s.name AS school_name, s.province_name, s.city_name "
+        f"{base_sql} ORDER BY e.expire_end ASC, e.uid ASC LIMIT %s OFFSET %s",
+        base_args + (page_size, offset),
+    )
+    out = [{
+        "uid": r["uid"],
+        "school_id": r["school_id"],
+        "school_name": r["school_name"] or f"学校#{r['school_id']}",
+        "province_name": r["province_name"] or "",
+        "city_name": r["city_name"] or "",
+        "grade_name": r["grade_name"] or "",
+        "expire_end": r["expire_end"].strftime("%Y-%m-%d") if hasattr(r["expire_end"], "strftime") else str(r["expire_end"])[:10],
+        "mobile": _mask_mobile(r["mobile"]),
+    } for r in rows]
+    return {
+        "month": m_str,
+        "rows": out,
+        "total": _num(tot_row.get("c")) if tot_row else 0,
+        "page": page,
+        "page_size": page_size,
+    }
 
 
 
@@ -3703,14 +3767,14 @@ def _silent_level(days):
     return ("", "") if days < 30 else ("danger", "高风险")
 
 
-def get_silent_merchants(page=1, page_size=20, q="", channel="", level="", min_days=30):
-    """沉默商户列表：按最后有订单日期算沉默天数，支持分级/渠道/名称筛选与分页。"""
+def _load_silent_merchants_filtered(q="", channel="", level="", min_days=30):
+    """加载并过滤全部沉默商户（不走 200 行分页上限，供列表与导出复用）。"""
     min_days = max(1, min(int(min_days), 3650))
 
     def load_all():
         today = date.today()
-        # 每个商户的最后有订单日期 + 近 90 天订单/GMV
-        cutoff90 = today - timedelta(days=90)
+        # 近 90 天窗口（含当日共 90 天：today - 89 ~ today）
+        cutoff90 = today - timedelta(days=89)
         rows = _query("""
             SELECT merchant_no,
                    COALESCE(MAX(merchant_name), merchant_no) AS name,
@@ -3727,6 +3791,13 @@ def get_silent_merchants(page=1, page_size=20, q="", channel="", level="", min_d
             last = r["last_date"]
             if not last:
                 continue
+            if isinstance(last, datetime):
+                last = last.date()
+            elif isinstance(last, str):
+                try:
+                    last = date.fromisoformat(last[:10])
+                except ValueError:
+                    continue
             days = (today - last).days
             if days < min_days:
                 continue
@@ -3767,6 +3838,18 @@ def get_silent_merchants(page=1, page_size=20, q="", channel="", level="", min_d
         "danger": sum(1 for r in rows if r["level"] == "danger"),
         "max_days": max((r["silent_days"] for r in rows), default=0),
     }
+    return rows, summary
+
+
+def get_silent_merchants_all(q="", channel="", level="", min_days=30):
+    """沉默商户全量导出查询（绕过 _paginate_list 的 200 行硬限制）。"""
+    rows, summary = _load_silent_merchants_filtered(q=q, channel=channel, level=level, min_days=min_days)
+    return {"rows": rows, "total": len(rows), "summary": summary}
+
+
+def get_silent_merchants(page=1, page_size=20, q="", channel="", level="", min_days=30):
+    """沉默商户列表：按最后有订单日期算沉默天数，支持分级/渠道/名称筛选与分页。"""
+    rows, summary = _load_silent_merchants_filtered(q=q, channel=channel, level=level, min_days=min_days)
     paged = _paginate_list(rows, page, page_size)
     paged["summary"] = summary
     return paged

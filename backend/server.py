@@ -604,6 +604,7 @@ def api_login(req: LoginRequest, request: Request):
             raise HTTPException(status_code=503, detail="认证服务暂时不可用，请稍后重试")
         raise HTTPException(status_code=401, detail="账号或密码错误")
     token = auth_service.create_token(user)
+    request.state.user = {"username": user.get("username", ""), "role": user.get("role", "")}
     return {"ok": True, "token": token, "user": auth_service.sanitize_public_user(user)}
 
 
@@ -640,6 +641,8 @@ def api_refresh(request: Request):
     if not new_token:
         raise HTTPException(status_code=401, detail="登录已过期，请重新登录")
     user = auth_service.verify_token(new_token)
+    if user:
+        request.state.user = {"username": user.get("username", ""), "role": user.get("role", "")}
     return {
         "ok": True,
         "token": new_token,
@@ -996,9 +999,22 @@ def api_analytics_unrenewed_page(
 # 明细 Excel 导出（经营/商品/用户/区域/渠道 + 订阅/支付/未支付/学校/未续订）
 # ==============================================================================
 @app.get("/api/export/{topic}")
-def api_export(topic: str, days: int = Query(90, ge=1, le=1095), start: Optional[str] = Query(None), end: Optional[str] = Query(None), month: Optional[str] = Query(None)):
+def api_export(
+    topic: str,
+    days: int = Query(90, ge=1, le=1095),
+    start: Optional[str] = Query(None),
+    end: Optional[str] = Query(None),
+    month: Optional[str] = Query(None),
+    q: Optional[str] = Query(""),
+    channel: Optional[str] = Query(""),
+    level: Optional[str] = Query(""),
+    min_days: int = Query(30, ge=1, le=3650),
+):
     try:
-        content, filename = export_service.build_export(topic, days=days, start=start, end=end, month=month)
+        content, filename = export_service.build_export(
+            topic, days=days, start=start, end=end, month=month,
+            q=q or "", channel=channel or "", level=level or "", min_days=min_days,
+        )
     except ValueError as ex:
         raise HTTPException(status_code=400, detail=str(ex))
     except RuntimeError as ex:
@@ -1090,9 +1106,16 @@ def api_audit_page(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=200),
     q: Optional[str] = Query(""),
+    method: Optional[str] = Query(""),
+    status_min: Optional[int] = Query(None, ge=100, le=599),
+    start: Optional[str] = Query(None),
+    end: Optional[str] = Query(None),
 ):
     """审计日志分页查询（仅管理员）"""
-    return {"ok": True, "data": audit_service.page(page_num=page, page_size=page_size, q=q)}
+    return {"ok": True, "data": audit_service.page(
+        page_num=page, page_size=page_size, q=q,
+        method=method or "", status_min=status_min, start=start, end=end,
+    )}
 
 
 # ==============================================================================
@@ -1391,6 +1414,17 @@ def api_task_detail(req: TaskRequest):
 # ---- 模块三：财务对账导出 ---------------------------------------------------
 @app.post("/api/task/finance")
 def api_task_finance(req: TaskRequest):
+    selected = (req.finance_selection or "").strip()
+    selected_name = None
+    if selected and "全部" not in selected:
+        for m in core_service.FINANCE_FIXED_MERCHANTS:
+            mname = m.get("merchant_name", "")
+            if mname and (mname in selected or selected in mname):
+                selected_name = mname
+                break
+        if not selected_name:
+            raise HTTPException(status_code=400, detail=f"未识别的财务商户选项：{selected}")
+
     def job():
         _task_log("=" * 60)
         _task_log(
@@ -1400,15 +1434,6 @@ def api_task_finance(req: TaskRequest):
         ok = False
         before = _snapshot_output_files(DETAIL_OUTPUT_DIR)
         try:
-            selected = (req.finance_selection or "").strip()
-            selected_name = None
-            if selected and "全部" not in selected:
-                for m in core_service.FINANCE_FIXED_MERCHANTS:
-                    mname = m.get("merchant_name", "")
-                    if mname and (mname in selected or selected in mname):
-                        selected_name = mname
-                        break
-
             core_service.export_finance_fixed_merchants(
                 start_date=req.start_date,
                 end_date=req.end_date,

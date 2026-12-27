@@ -849,7 +849,9 @@ def merge_merchant_channel_excels(generated_files, output_dir=DETAIL_OUTPUT_DIR,
                     dst_ws = out_wb.create_sheet(_safe_sheet_title(f"{label}-{src_ws.title}"))
                     _copy_worksheet(src_ws, dst_ws)
 
-            out_wb.save(out_file)
+            tmp_file = f"{out_file}.part.xlsx"
+            out_wb.save(tmp_file)
+            os.replace(tmp_file, out_file)
             merged_files.append(out_file)
             log(f"  [+] 商户 {safe_name} 双渠道对账表已合并: {os.path.basename(out_file)} "
                 f"({len(out_wb.sheetnames)} 个工作表)")
@@ -1129,9 +1131,9 @@ def export_finance_fixed_merchants(start_date, end_date, db_config=DB_CONFIG, ou
                             draw_rows = cur.fetchall()
 
                         if refund_rows:
-                            pd.DataFrame(refund_rows).to_excel(writer, sheet_name="退款明细", index=False)
+                            ca._sanitize_df_cells(pd.DataFrame(refund_rows)).to_excel(writer, sheet_name="退款明细", index=False)
                         else:
-                            pd.DataFrame([{'说明': '本期间内该商户提款单关联订单无退款记录'}]).to_excel(
+                            ca._sanitize_df_cells(pd.DataFrame([{'说明': '本期间内该商户提款单关联订单无退款记录'}])).to_excel(
                                 writer, sheet_name="退款明细", index=False)
 
                         if draw_rows:
@@ -1147,32 +1149,36 @@ def export_finance_fixed_merchants(start_date, end_date, db_config=DB_CONFIG, ou
                             recon_rows = []
                             for _, r in df_draw.iterrows():
                                 bill = r['提款单号']
-                                draw_amt = float(r['提款单金额'] or 0)
-                                reply_amt = float(r['实际打款金额'] or 0)
-                                report_amt = round(float(merchant_by_bill.get(bill, 0)), 2)
-                                full_refund_amt = round(float(full_refund_by_bill.get(bill, 0)), 2)
-                                diff_amt = round(draw_amt - report_amt, 2)
+                                draw_d = Decimal(str(r['提款单金额'] or 0)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+                                reply_d = Decimal(str(r['实际打款金额'] or 0)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+                                report_d = Decimal(str(merchant_by_bill.get(bill, 0))).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+                                full_refund_d = Decimal(str(full_refund_by_bill.get(bill, 0))).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+                                diff_d = (draw_d - report_d).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
                                 # 提款单金额按 99% 折算后的净额，与当前报表净额的差额，
                                 # 扣掉全额退款订单金额后，剩余即为提款后新增的退款（推算值）
-                                after_refund = round(diff_amt / 0.99 - full_refund_amt, 2) if draw_amt else 0.0
+                                after_refund_d = ((diff_d / Decimal('0.99')) - full_refund_d).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP) if draw_d else Decimal('0.00')
+                                pay_diff_d = (draw_d - reply_d).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
                                 recon_rows.append({
                                     '提款单号': bill,
                                     '提款单时间': r['提款单时间'],
-                                    '提款单金额': draw_amt,
-                                    '实际打款金额': reply_amt,
-                                    '报表商户金额': report_amt,
-                                    '金额差额': diff_amt,
-                                    '全额退款订单金额(未计入报表)': full_refund_amt,
-                                    '提款后新增退款(推算)': after_refund,
-                                    '打款差额(提款单-实际打款)': round(draw_amt - reply_amt, 2)
+                                    '提款单金额': float(draw_d),
+                                    '实际打款金额': float(reply_d),
+                                    '报表商户金额': float(report_d),
+                                    '金额差额': float(diff_d),
+                                    '全额退款订单金额(未计入报表)': float(full_refund_d),
+                                    '提款后新增退款(推算)': float(after_refund_d),
+                                    '打款差额(提款单-实际打款)': float(pay_diff_d),
                                 })
 
                             num_cols = ['提款单金额', '实际打款金额', '报表商户金额', '金额差额',
                                         '全额退款订单金额(未计入报表)', '提款后新增退款(推算)',
                                         '打款差额(提款单-实际打款)']
                             total_row = {'提款单号': '总计', '提款单时间': ''}
-                            total_row.update({c: round(sum(x[c] for x in recon_rows), 2) for c in num_cols})
-                            pd.DataFrame(recon_rows + [total_row]).to_excel(writer, sheet_name="提款金额对账", index=False)
+                            total_row.update({
+                                c: float(sum((Decimal(str(x[c])) for x in recon_rows), Decimal('0.00')).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))
+                                for c in num_cols
+                            })
+                            ca._sanitize_df_cells(pd.DataFrame(recon_rows + [total_row])).to_excel(writer, sheet_name="提款金额对账", index=False)
                     except Exception as ex:
                         log(f"    [!] [连连] {_name} 生成退款明细/对账附表失败: {ex}")
 

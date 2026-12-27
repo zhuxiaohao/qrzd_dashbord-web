@@ -29,6 +29,9 @@ const state = reactive({
   lastSuccess: null,
   /** 任务手动触发序号 */
   lastLaunchSeq: 0,
+  /** 涉税流水线当前模式与日志基线（切页保留） */
+  activeTaskMode: '',
+  runStartLogId: 0,
 
   // 日志
   logs: [],
@@ -51,6 +54,7 @@ const state = reactive({
 let pollTimer = null
 let pollInFlight = false
 let visibilityBound = false
+let sessionEpoch = 0
 let toastSeq = 0
 const toastTimers = new Map()
 const TOAST_MAX = 4
@@ -127,20 +131,27 @@ function resetBusinessState() {
 }
 
 function logout() {
+  sessionEpoch += 1
   api.logout()
   api.clearToken()
   clearAnalyticsCache()
   stopPolling()
+  for (const timer of toastTimers.values()) clearTimeout(timer)
+  toastTimers.clear()
+  state.toasts.splice(0, state.toasts.length)
   state.user = null
   state.logs = []
   state.lastLogId = 0
   state.lastSuccess = null
   state.lastLaunchSeq = 0
+  state.activeTaskMode = ''
+  state.runStartLogId = 0
   state.running = false
   resetBusinessState()
 }
 
 async function init() {
+  const epoch = sessionEpoch
   const isFinance = ['admin', 'finance'].includes(state.user?.role)
   try {
     const [periodRes, merchantRes, configRes] = await Promise.all([
@@ -148,6 +159,7 @@ async function init() {
       api.getMerchants(false),
       isFinance ? api.getConfig().catch(() => ({})) : Promise.resolve({})
     ])
+    if (!state.user || epoch !== sessionEpoch) return
     state.periods = periodRes.periods || []
     const def = state.periods.find(p => p.default) || state.periods[0]
     if (def) applyPeriod(def)
@@ -162,10 +174,11 @@ async function init() {
       state.merchantStatus = '商户加载失败 (网络异常)'
     }
   } catch (e) {
+    if (!state.user || epoch !== sessionEpoch) return
     state.merchantStatus = '商户加载失败 (网络异常)'
     state.error = '连接后端服务失败，请确认 API 服务已启动'
   }
-  if (isFinance) startPolling()
+  if (isFinance && state.user && epoch === sessionEpoch) startPolling()
 }
 
 function applyPeriod(period) {
@@ -234,14 +247,16 @@ function scheduleNextPoll(delay) {
 }
 
 async function pollOnce() {
-  pollTimer = null
+  stopPolling()
   // 未登录 / 页面切到后台 / 上一次请求尚未返回时不发新请求，避免请求堆积
-  if (!state.user) return
+  if (!state.user || !['admin', 'finance'].includes(state.user?.role)) return
   if (typeof document !== 'undefined' && document.hidden) { scheduleNextPoll(); return }
   if (pollInFlight) { scheduleNextPoll(POLL_FAST_MS); return }
+  const epoch = sessionEpoch
   pollInFlight = true
   try {
     const snap = await api.getTaskStatus(state.lastLogId)
+    if (!state.user || epoch !== sessionEpoch) return
     if (snap.logs && snap.logs.length) {
       state.logs.push(...snap.logs)
       state.lastLogId = snap.logs[snap.logs.length - 1].id
@@ -258,7 +273,9 @@ async function pollOnce() {
     // 401 已由 api 层清理登录态并停止轮询；其它错误下次按节奏重试
   } finally {
     pollInFlight = false
-    if (state.user) scheduleNextPoll()
+    if (state.user && epoch === sessionEpoch && ['admin', 'finance'].includes(state.user?.role)) {
+      scheduleNextPoll()
+    }
   }
 }
 
@@ -267,7 +284,7 @@ function startPolling() {
     visibilityBound = true
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) stopPolling()
-      else if (state.user) startPolling()
+      else if (state.user && ['admin', 'finance'].includes(state.user?.role)) startPolling()
     })
   }
   stopPolling()
@@ -275,9 +292,13 @@ function startPolling() {
 }
 
 async function clearLogs() {
-  await api.clearLogs()
-  state.logs = []
-  state.lastLogId = 0
+  try {
+    await api.clearLogs()
+    state.logs = []
+    state.lastLogId = 0
+  } catch (e) {
+    showToast(e.message || '清空日志失败', 'error')
+  }
 }
 
 function basePayload() {
@@ -287,11 +308,20 @@ function basePayload() {
 async function launch(kind, extra) {
   if (state.running) return false
   state.error = ''
+  const prevLogId = state.logs.length ? (state.logs[state.logs.length - 1].id || 0) : state.lastLogId
   try {
     const payload = { ...basePayload(), ...extra }
-    if (kind === 'tax') await api.startTax(payload)
-    else if (kind === 'detail') await api.startDetail(payload)
-    else if (kind === 'finance') await api.startFinance(payload)
+    if (kind === 'tax') {
+      await api.startTax(payload)
+      state.activeTaskMode = extra?.mode || ''
+      state.runStartLogId = prevLogId
+    } else if (kind === 'detail') {
+      await api.startDetail(payload)
+      state.activeTaskMode = ''
+    } else if (kind === 'finance') {
+      await api.startFinance(payload)
+      state.activeTaskMode = ''
+    }
     state.lastLaunchSeq += 1
     // 任务启动后立即取一次状态，随后自动进入 1 秒快轮询
     pollOnce()

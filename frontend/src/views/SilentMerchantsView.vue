@@ -49,6 +49,7 @@ function onFollowupSaved(rec) {
 }
 
 const loading = ref(false)
+const exporting = ref(false)
 const error = ref('')
 const data = ref(null)
 const baselineSummary = ref(null)
@@ -73,6 +74,21 @@ const channelOptions = [
 ]
 
 let reqSeq = 0
+let baselineReqSeq = 0
+
+async function loadBaselineSummary(daysVal) {
+  const mySeq = ++baselineReqSeq
+  try {
+    const r = await api.getSilentMerchants(1, 1, '', '', '', daysVal)
+    if (mySeq !== baselineReqSeq) return
+    if (r.data?.summary) {
+      baselineSummary.value = r.data.summary
+      baselineMinDays.value = daysVal
+    }
+  } catch (_) {
+    // 基线汇总补拉失败时保留当前 summary 回退展示
+  }
+}
 
 async function load() {
   const mySeq = ++reqSeq
@@ -83,8 +99,11 @@ async function load() {
     if (mySeq !== reqSeq) return
     data.value = r.data
     if (!level.value && !q.value && !channel.value) {
+      ++baselineReqSeq
       baselineSummary.value = r.data?.summary || null
       baselineMinDays.value = minDays.value
+    } else if (baselineSummary.value === null || baselineMinDays.value !== minDays.value) {
+      loadBaselineSummary(minDays.value)
     }
     loadFollowups(r.data?.rows || [])
   } catch (e) {
@@ -120,12 +139,22 @@ function selectTriage(nextLevel) {
   onFilter()
 }
 
+const hasFilter = computed(() => Boolean(q.value.trim() || channel.value || level.value || minDays.value !== 30))
+
 async function exportExcel() {
+  if (exporting.value) return
+  exporting.value = true
   try {
-    await api.downloadExport('silent_merchants', 90)
-    showToast('已导出全部沉默商户（≥30 天）明细，不含当前筛选与分页条件', 'info', 3600)
+    const parts = [`min_days=${encodeURIComponent(minDays.value)}`]
+    if (q.value.trim()) parts.push(`q=${encodeURIComponent(q.value.trim())}`)
+    if (channel.value) parts.push(`channel=${encodeURIComponent(channel.value)}`)
+    if (level.value) parts.push(`level=${encodeURIComponent(level.value)}`)
+    await api.downloadExport('silent_merchants', 90, null, null, '&' + parts.join('&'))
+    showToast(hasFilter.value ? '已按当前筛选条件导出沉默商户明细' : `已导出全部沉默商户（≥${minDays.value} 天）明细`, 'success')
   } catch (e) {
     error.value = e.message || '导出失败'
+  } finally {
+    exporting.value = false
   }
 }
 
@@ -177,7 +206,7 @@ onMounted(() => {
     <div class="card">
       <div class="chart-head">
         <div class="card-title"><Icon name="alert" />沉默商户监控</div>
-        <button class="btn-outline export-btn" @click="exportExcel">导出全部 Excel</button>
+        <button class="btn-outline export-btn" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中...' : (hasFilter ? '导出筛选 Excel' : '导出全部 Excel') }}</button>
       </div>
       <div class="season-tip-wrap">
         <button class="season-pill" type="button" :aria-expanded="seasonTipOpen" @click="seasonTipOpen = !seasonTipOpen">

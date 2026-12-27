@@ -73,6 +73,7 @@ function openEditModal() {
   if (!releaseScroll) releaseScroll = lockBodyScroll()
 }
 function closeEditModal() {
+  if (saving.value) return
   editOpen.value = false
   if (releaseScroll) { releaseScroll(); releaseScroll = null }
 }
@@ -185,13 +186,15 @@ const forecastOption = computed(() => {
       barSeries('订单数(预测)', fcOrders, { color: CHART_COLORS.primaryMuted, barMaxWidth: 20, itemStyle: { borderRadius: [6, 6, 0, 0] } }),
       lineSeries('GMV(预测)', fcGmv, {
         yAxisIndex: 1, smooth: false, showSymbol: true, symbolSize: 5, dashed: true, color: CHART_COLORS.slateMid,
-        ...(fc.length ? {
+        ...(fc.length >= 2 ? {
           markArea: {
             silent: true,
             itemStyle: { color: 'rgba(37, 99, 235, 0.05)' },
             label: { show: true, position: 'insideTop', color: CHART_COLORS.slate, fontSize: 10, formatter: '预测区间' },
             data: [[{ xAxis: months[splitIndex] }, { xAxis: months[months.length - 1] }]]
-          },
+          }
+        } : {}),
+        ...(fc.length >= 1 ? {
           markLine: {
             silent: true,
             symbol: 'none',
@@ -324,6 +327,7 @@ function jumpToAlert(alert) {
         <EChart :option="forecastOption" height="300px" mobile-height="240px" name="目标预警-销量预测" />
       </div>
     </template>
+    <EmptyState v-else tone="error" title="目标与预警数据加载失败" :description="error || '请检查网络后重试'" retry @retry="loadAll" />
 
     <Teleport to="body">
       <Transition name="modal-scale">
@@ -331,7 +335,7 @@ function jumpToAlert(alert) {
           <div class="tm-dialog card modal-panel" role="dialog" aria-modal="true" aria-label="调整月度目标">
             <div class="chart-head">
               <div class="card-title"><Icon name="target" :size="16" />调整月度目标</div>
-              <button class="btn-mini" type="button" aria-label="关闭" @click="closeEditModal">关闭</button>
+              <button class="btn-mini" type="button" aria-label="关闭" :disabled="saving" @click="closeEditModal">关闭</button>
             </div>
             <div v-if="modalError" class="error-banner">{{ modalError }}</div>
             <div class="tm-form">
@@ -351,7 +355,7 @@ function jumpToAlert(alert) {
             <div class="tm-foot">
               <span class="kpi-caption">至少填写一项正数目标，保存后留审计记录</span>
               <div class="tm-actions">
-                <button class="btn-outline" @click="closeEditModal">取消</button>
+                <button class="btn-outline" type="button" :disabled="saving" @click="closeEditModal">取消</button>
                 <button class="btn-primary" :disabled="saving" @click="saveTarget">
                   <Icon v-if="saving" name="spin" :size="14" class="spin-icon" />
                   {{ saving ? '保存中...' : '保存目标' }}

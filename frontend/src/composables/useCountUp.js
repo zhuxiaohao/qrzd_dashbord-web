@@ -27,6 +27,7 @@ export function useCountUp(sourceGetter, options = {}) {
       const eased = 1 - Math.pow(1 - t, 3)
       display.value = Number((startVal + (target - startVal) * eased).toFixed(dec))
       if (t < 1) rafId = requestAnimationFrame(tick)
+      else rafId = 0
     }
     rafId = requestAnimationFrame(tick)
   }

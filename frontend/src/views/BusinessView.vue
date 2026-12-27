@@ -14,7 +14,7 @@ import {
 } from '../utils/chartTheme'
 import { useAnalytics } from '../composables/useAnalytics'
 
-const { range, data, loading, error, refresh, onRangeChange, exportExcel } = useAnalytics(
+const { range, data, loading, exporting, error, refresh, onRangeChange, exportExcel } = useAnalytics(
   'business',
   (days, start, end) => api.getBusinessAnalytics(days, start, end)
 )
@@ -123,7 +123,7 @@ const hourlyOption = computed(() => {
       @change="onRangeChange" @refresh="refresh"
     >
       <template #actions>
-        <button class="btn-outline" @click="exportExcel">导出明细 Excel</button>
+        <button class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中...' : '导出明细 Excel' }}</button>
       </template>
     </AnalyticsRange>
 
@@ -165,19 +165,20 @@ const hourlyOption = computed(() => {
             <span>高</span>
           </div>
         </div>
-        <div class="heatmap">
-          <div class="hm-row hm-head">
+        <div class="heatmap" role="grid" aria-label="月度销售热力图">
+          <div class="hm-row hm-head" role="row">
             <span class="hm-label"></span>
-            <span v-for="m in 12" :key="m" class="hm-col">{{ m }}月</span>
+            <span v-for="m in 12" :key="m" class="hm-col" role="columnheader">{{ m }}月</span>
           </div>
-          <div v-for="y in heat.years" :key="y" class="hm-row">
-            <span class="hm-label">{{ y }}</span>
+          <div v-for="y in heat.years" :key="y" class="hm-row" role="row">
+            <span class="hm-label" role="rowheader">{{ y }}</span>
             <span
               v-for="m in 12" :key="m" class="hm-cell"
               :style="heatStyle(y, m)"
               tabindex="0"
               role="gridcell"
               :aria-label="heat.map[`${y}-${m}`] ? `${y}年${m}月 ${fmtNum(heat.map[`${y}-${m}`].orders)}单 GMV ¥${fmtMoney(heat.map[`${y}-${m}`].gmv)}` : `${y}年${m}月 无数据`"
+              @click="showHeatTip($event, y, m)"
               @mouseenter="showHeatTip($event, y, m)"
               @mousemove="showHeatTip($event, y, m)"
               @mouseleave="hideHeatTip"

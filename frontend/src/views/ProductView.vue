@@ -12,7 +12,7 @@ import { fmtNum, fmtMoney, fmtCompactNum } from '../utils/format'
 import { CHART_COLORS, hbarRankOption, columnOption } from '../utils/chartTheme'
 import { useAnalytics } from '../composables/useAnalytics'
 
-const { range, data, loading, error, refresh, onRangeChange, exportExcel } = useAnalytics(
+const { range, data, loading, exporting, error, refresh, onRangeChange, exportExcel } = useAnalytics(
   'product',
   (days, start, end) => api.getProductAnalytics(days, 10, start, end)
 )
@@ -24,7 +24,8 @@ const summary = computed(() => {
   return {
     packOrders: sum(d.packs, 'orders'),
     magazineQty: sum(d.magazines, 'quantity'),
-    publisherCount: (d.publishers || []).length,
+    publisherCount: d.total_publishers ?? (d.publishers || []).length,
+    hasTotalPublishers: d.total_publishers != null,
     refundAmount: sum(d.refund_top, 'refund_amount')
   }
 })
@@ -100,7 +101,7 @@ function openRankDrawer(dim) {
 
     <AnalyticsRange :initial-days="90" initial-key="90d" :loading="loading" @change="onRangeChange" @refresh="refresh">
       <template #actions>
-        <button class="btn-outline" @click="exportExcel">导出明细 Excel</button>
+        <button class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中...' : '导出明细 Excel' }}</button>
       </template>
     </AnalyticsRange>
 
@@ -113,7 +114,7 @@ function openRankDrawer(dim) {
       <div v-if="summary" class="kpi-grid">
         <KpiCard label="TOP10 套餐订单" icon="box" badge="TOP10" :value="summary.packOrders" unit="笔" caption="套餐排行 TOP10 订单汇总" :stagger-index="0" />
         <KpiCard label="TOP10 杂志册数" icon="book" badge="TOP10" :value="summary.magazineQty" unit="册" caption="杂志排行 TOP10 销量汇总" :stagger-index="1" />
-        <KpiCard label="上榜出版社" icon="layers" badge="TOP10" :value="summary.publisherCount" unit="家" caption="排行 TOP10 出版社数量（上限 10 家）" :stagger-index="2" />
+        <KpiCard :label="summary.hasTotalPublishers ? '活跃出版社' : '上榜出版社'" icon="layers" :badge="summary.hasTotalPublishers ? '全量' : 'TOP10'" :value="summary.publisherCount" unit="家" :caption="summary.hasTotalPublishers ? '区间内有销量的出版社（TOP10 榜单展示）' : '排行 TOP10 出版社数量（上限 10 家）'" :stagger-index="2" />
         <KpiCard label="TOP10 退款额" icon="receipt" badge="警示" badge-tone="warn" :value="summary.refundAmount" prefix="¥" caption="退款商品 TOP10 金额汇总" :stagger-index="3" />
       </div>
       <div class="chart-grid-2">

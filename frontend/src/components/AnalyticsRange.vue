@@ -110,7 +110,15 @@ function choose(key) {
 function cancelCustom() {
   showCustom.value = false
   customError.value = ''
-  if (!customRange.value) active.value = prevActive.value
+  if (customRange.value) {
+    customStart.value = customRange.value.start
+    customEnd.value = customRange.value.end
+  } else {
+    active.value = prevActive.value
+    const t = today()
+    customEnd.value = fmtDate(t)
+    customStart.value = fmtDate(addDays(t, -29))
+  }
 }
 
 function applyCustom() {

@@ -613,7 +613,7 @@ onUnmounted(() => {
   --screen-canvas: #050B18;
   --screen-text: #F8FAFC;
   --screen-text-muted: #94A3B8;
-  --screen-text-faint: #64748B;
+  --screen-text-faint: #94A3B8;
   --screen-brand: #60A5FA;
   --screen-brand-rgb: 96, 165, 250;
   --screen-line-rgb: 148, 163, 184;

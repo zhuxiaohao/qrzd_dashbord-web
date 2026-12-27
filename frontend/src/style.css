@@ -20,7 +20,7 @@
   --text-main: #0F172A;
   --text-sub: #334155;
   --text-muted: #64748B;
-  --text-faint: #94A3B8;
+  --text-faint: #64748B;
 
   /* 语义状态色（仅用于数据状态、涨跌与告警，不作装饰） */
   --status-ok: #059669;
@@ -447,7 +447,11 @@ button, input, select { font-family: inherit; }
   gap: var(--gap-md);
 }
 
-/* 全局 z-index 层级表：topbar 20 -> sidebar 30 -> screen 100 -> popover 120 -> drawer 1000 -> modal 1100 -> toast 1300 */
+/* 全局 z-index 层级表：topbar 20 -> sidebar 30 -> mask 49 -> screen 100 -> popover 120 -> drawer 1000 -> modal 1100 -> toast 1300 */
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
 /* 报表与导出双栏工作台 */
 .report-layout {
   display: grid;
@@ -876,6 +880,9 @@ button, input, select { font-family: inherit; }
   font-variant-numeric: tabular-nums;
   border-radius: var(--radius-control);
   cursor: pointer;
+  border: none;
+  background: transparent;
+  color: inherit;
 }
 .date-grid .day:hover { background: var(--primary-soft); color: var(--primary); }
 .date-grid .day.empty { cursor: default; }
@@ -892,7 +899,10 @@ button, input, select { font-family: inherit; }
   font-family: var(--font-mono);
 }
 .date-pop-mask {
-  display: none;
+  position: fixed;
+  inset: 0;
+  background: transparent;
+  z-index: 49;
 }
 
 .btn-mini {

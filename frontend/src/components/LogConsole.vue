@@ -1,5 +1,5 @@
 <script setup>
-import { ref, watch, nextTick } from 'vue'
+import { ref, watch, nextTick, onMounted } from 'vue'
 import { useStore } from '../store'
 import Icon from './Icon.vue'
 
@@ -30,9 +30,16 @@ function levelClass(level) {
   return 'log-info'
 }
 
-watch(() => state.logs.length, async () => {
+onMounted(async () => {
   await nextTick()
   if (bodyRef.value) bodyRef.value.scrollTop = bodyRef.value.scrollHeight
+})
+
+watch(() => state.lastLogId, async () => {
+  const el = bodyRef.value
+  const nearBottom = !el || (el.scrollHeight - el.scrollTop - el.clientHeight < 40)
+  await nextTick()
+  if (bodyRef.value && nearBottom) bodyRef.value.scrollTop = bodyRef.value.scrollHeight
 })
 </script>
 
@@ -76,7 +83,7 @@ watch(() => state.logs.length, async () => {
 .console-actions { display: flex; align-items: center; gap: 6px; }
 .console-body { background: #0B1220; }
 .console-body::-webkit-scrollbar-thumb { background: #334155; }
-.console-body .console-empty { color: #64748B; }
+.console-body .console-empty { color: #94A3B8; }
 .console-body .log-line {
   display: flex;
   gap: 8px;
@@ -86,7 +93,7 @@ watch(() => state.logs.length, async () => {
   line-height: 1.7;
   padding: 1px 0;
 }
-.log-time { color: #64748B; flex-shrink: 0; }
+.log-time { color: #94A3B8; flex-shrink: 0; }
 .log-level { font-weight: 600; flex-shrink: 0; min-width: 62px; }
 .log-success :deep(.log-level), .log-success .log-level { color: #10B981; }
 .log-error :deep(.log-level), .log-error .log-level { color: #F87171; }

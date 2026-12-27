@@ -187,8 +187,8 @@ function handleResize() {
   if (w <= 0) return
   const isNarrow = w < 520
   const isShort = h > 0 && h <= 215
-  const narrowChanged = lastNarrow !== null && isNarrow !== lastNarrow
-  const shortChanged = h > 0 && lastShort !== null && isShort !== lastShort
+  const narrowChanged = lastNarrow === null || isNarrow !== lastNarrow
+  const shortChanged = h > 0 && (lastShort === null || isShort !== lastShort)
   if (narrowChanged || shortChanged) {
     render()
   }
@@ -206,7 +206,7 @@ onMounted(async () => {
   resizeObserver.observe(el.value)
 })
 
-watch(() => props.option, () => render(), { deep: true })
+watch(() => [props.option, props.dark], () => render(), { deep: true })
 watch(() => [props.loading, props.empty], () => {
   if (!props.loading && !props.empty) nextTick(render)
 })

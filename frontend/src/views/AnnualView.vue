@@ -14,25 +14,34 @@ import {
 
 const data = ref(null)
 const loading = ref(false)
+const exporting = ref(false)
 const error = ref('')
+let reqSeq = 0
 
 async function load() {
+  const mySeq = ++reqSeq
   loading.value = true
   error.value = ''
   try {
     const r = await api.getAnnualAnalytics()
+    if (mySeq !== reqSeq) return
     data.value = r.data
   } catch (e) {
+    if (mySeq !== reqSeq) return
     error.value = e.message || '加载失败'
   } finally {
-    loading.value = false
+    if (mySeq === reqSeq) loading.value = false
   }
 }
 async function exportExcel() {
+  if (exporting.value) return
+  exporting.value = true
   try {
     await api.downloadExport('annual')
   } catch (e) {
     error.value = e.message || '导出失败'
+  } finally {
+    exporting.value = false
   }
 }
 onMounted(load)
@@ -190,6 +199,7 @@ const yearProgress = computed(() => {
   const y = data.value?.ytd?.year
   if (!y || !data.value?.as_of) return ''
   const asOf = new Date(String(data.value.as_of).slice(0, 10) + 'T12:00:00')
+  if (Number.isNaN(asOf.getTime())) return ''
   const start = new Date(y, 0, 1, 0, 0, 0)
   const end = new Date(y, 11, 31, 23, 59, 59)
   const pct = Math.max(0, Math.min(100, Math.round(((asOf - start) / (end - start)) * 100)))
@@ -233,7 +243,7 @@ const monthlyRows = computed(() => {
         <button class="btn-outline" :disabled="loading" @click="load">
           <Icon name="refresh" :size="13" :class="{ 'spin-icon': loading }" />{{ loading ? '刷新中...' : '刷新' }}
         </button>
-        <button class="btn-outline" @click="exportExcel">导出 Excel</button>
+        <button class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中...' : '导出 Excel' }}</button>
       </div>
     </div>
 

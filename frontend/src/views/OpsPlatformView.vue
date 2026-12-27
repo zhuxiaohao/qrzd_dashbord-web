@@ -52,7 +52,11 @@ async function loadAuditDrawer() {
   auditDrawer.value.loading = true
   auditDrawer.value.error = ''
   try {
-    const r = await api.getAuditLogsPage(auditDrawer.value.page, auditDrawer.value.pageSize, auditDrawer.value.q)
+    const extra = {
+      method: auditFilter.value === 'write' ? 'WRITE' : '',
+      status_min: auditFilter.value === 'error' ? 400 : null
+    }
+    const r = await api.getAuditLogsPage(auditDrawer.value.page, auditDrawer.value.pageSize, auditDrawer.value.q, extra)
     if (mySeq !== auditDrawerReqSeq) return
     auditDrawer.value.rows = r.data.rows || []
     auditDrawer.value.total = r.data.total || 0
@@ -65,6 +69,17 @@ async function loadAuditDrawer() {
     if (mySeq === auditDrawerReqSeq) auditDrawer.value.loading = false
   }
 }
+function openAuditDrawer() {
+  auditDrawer.value.q = ''
+  auditDrawer.value.page = 1
+  auditDrawer.value.open = true
+  loadAuditDrawer()
+}
+const auditDrawerSubtitle = computed(() => {
+  if (auditFilter.value === 'write') return '按时间倒序排列 · 仅写操作'
+  if (auditFilter.value === 'error') return '按时间倒序排列 · 仅 4xx/5xx 异常'
+  return '按时间倒序排列'
+})
 
 async function loadSched() {
   if (!isAdmin.value) return
@@ -197,14 +212,14 @@ const healthKpis = computed(() => {
     },
     {
       label: '24h 异常审计',
-      value: abnormal,
-      unit: '次',
+      value: isAdmin.value ? abnormal : '—',
+      unit: isAdmin.value ? '次' : '',
       icon: 'alert',
-      danger: abnormal > 0,
-      pulse: abnormal > 0,
-      badge: abnormal > 0 ? '需排查' : '无异常',
-      badgeTone: abnormal > 0 ? 'err' : 'ok',
-      caption: '近 100 条审计中 4xx/5xx',
+      danger: isAdmin.value && abnormal > 0,
+      pulse: isAdmin.value && abnormal > 0,
+      badge: isAdmin.value ? (abnormal > 0 ? '需排查' : '无异常') : '无权限',
+      badgeTone: isAdmin.value ? (abnormal > 0 ? 'err' : 'ok') : 'neutral',
+      caption: isAdmin.value ? '近 100 条审计中 4xx/5xx' : '仅管理员可见',
       decimals: 0
     }
   ]
@@ -415,7 +430,7 @@ onMounted(loadAll)
     <section v-if="isAdmin" class="card">
       <div class="chart-head">
         <div class="card-title"><Icon name="receipt" :size="16" />操作审计日志</div>
-        <button class="btn-more" @click="auditDrawer.open = true; auditDrawer.page = 1; loadAuditDrawer()">查看更多 <Icon name="chevron" :size="13" /></button>
+        <button class="btn-more" type="button" @click="openAuditDrawer">查看更多 <Icon name="chevron" :size="13" /></button>
       </div>
       <div class="seg-track audit-filters" role="group" aria-label="审计日志筛选">
         <button
@@ -466,7 +481,7 @@ onMounted(loadAll)
     <DataDrawer
       :open="auditDrawer.open"
       title="操作审计日志（全量）"
-      subtitle="按时间倒序排列"
+      :subtitle="auditDrawerSubtitle"
       width="980px"
       :columns="auditCols"
       :rows="auditDrawer.rows"

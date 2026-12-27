@@ -165,6 +165,8 @@ def _record(name, group="refresh"):
                     "detail": None if isinstance(n, int) else n,
                 }
                 if partial_errors:
+                    entry["ok"] = False
+                    entry["status"] = "partial"
                     entry["partial_errors"] = partial_errors
                     entry["error"] = "; ".join(partial_errors)[:500]
                 _status[name] = entry

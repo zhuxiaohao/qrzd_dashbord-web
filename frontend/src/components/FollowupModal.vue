@@ -1,8 +1,8 @@
 <script setup>
-import { ref, watch, onUnmounted } from 'vue'
+import { ref, watch, onUnmounted, nextTick } from 'vue'
 import * as api from '../api'
 import { useStore } from '../store'
-import { lockBodyScroll } from '../composables/useScrollLock'
+import { lockBodyScroll, registerEscHandler } from '../composables/useScrollLock'
 import Icon from './Icon.vue'
 
 const props = defineProps({
@@ -31,12 +31,11 @@ const error = ref('')
 const history = ref([])
 const historyLoading = ref(false)
 const historyError = ref('')
+const assigneeInputRef = ref(null)
 let unlockScroll = null
+let unregisterEsc = null
+let prevFocusEl = null
 let historyReqSeq = 0
-
-function onKeydown(e) {
-  if (e.key === 'Escape' && props.open) emit('close')
-}
 
 async function loadHistory() {
   const mySeq = ++historyReqSeq
@@ -57,25 +56,39 @@ async function loadHistory() {
 }
 
 watch(() => props.open, (isOpen) => {
-  if (typeof window !== 'undefined') {
-    if (isOpen) window.addEventListener('keydown', onKeydown)
-    else window.removeEventListener('keydown', onKeydown)
-  }
   if (isOpen) {
     if (!unlockScroll) unlockScroll = lockBodyScroll()
+    if (!unregisterEsc) unregisterEsc = registerEscHandler(() => emit('close'))
+    prevFocusEl = typeof document !== 'undefined' ? document.activeElement : null
     error.value = ''
     status.value = props.initialRecord?.status || 'pending'
     assignee.value = props.initialRecord?.assignee || state.user?.display || state.user?.username || ''
     note.value = props.initialRecord?.note || ''
     loadHistory()
-  } else if (unlockScroll) {
-    unlockScroll()
-    unlockScroll = null
+    nextTick(() => assigneeInputRef.value?.focus())
+  } else {
+    ++historyReqSeq
+    if (unregisterEsc) { unregisterEsc(); unregisterEsc = null }
+    if (unlockScroll) { unlockScroll(); unlockScroll = null }
+    if (prevFocusEl && typeof prevFocusEl.focus === 'function') {
+      try { prevFocusEl.focus() } catch (_) {}
+      prevFocusEl = null
+    }
   }
 }, { immediate: true })
 
+watch(() => props.entityKey, () => {
+  if (props.open) {
+    status.value = props.initialRecord?.status || 'pending'
+    assignee.value = props.initialRecord?.assignee || state.user?.display || state.user?.username || ''
+    note.value = props.initialRecord?.note || ''
+    loadHistory()
+  }
+})
+
 onUnmounted(() => {
-  if (typeof window !== 'undefined') window.removeEventListener('keydown', onKeydown)
+  ++historyReqSeq
+  if (unregisterEsc) { unregisterEsc(); unregisterEsc = null }
   if (unlockScroll) { unlockScroll(); unlockScroll = null }
 })
 
@@ -141,7 +154,7 @@ async function submit() {
 
             <label class="fu-field">
               <span>负责人</span>
-              <input v-model="assignee" class="fu-input" maxlength="64" placeholder="输入负责人姓名" />
+              <input ref="assigneeInputRef" v-model="assignee" class="fu-input" maxlength="64" placeholder="输入负责人姓名" />
             </label>
 
             <label class="fu-field">

@@ -29,25 +29,28 @@ const clockText = computed(() => {
 const countdownWidth = computed(() => Math.max(0, Math.min(100, countdown.value / 60 * 100)) + '%')
 
 const loadInFlight = ref(false)
+let unmounted = false
 async function load(manual = false) {
   if (loadInFlight.value) return
   loadInFlight.value = true
   if (manual) syncWarning.value = ''
   try {
     const res = await api.getScreenData()
+    if (unmounted) return
     data.value = res.data
     error.value = ''
     syncWarning.value = ''
     lastRefreshAt = Date.now()
     countdown.value = 60
   } catch (e) {
+    if (unmounted) return
     if (!data.value) {
       error.value = e.message || '大屏数据加载失败'
     } else {
       syncWarning.value = '数据同步延迟：' + (e.message || '轮询失败，保留上次数据')
     }
   } finally {
-    loadInFlight.value = false
+    if (!unmounted) loadInFlight.value = false
   }
 }
 
@@ -260,6 +263,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  unmounted = true
   if (dataTimer) clearInterval(dataTimer)
   if (clockTimer) clearInterval(clockTimer)
   if (tickTimer) clearInterval(tickTimer)
@@ -293,7 +297,11 @@ onUnmounted(() => {
           <div class="countdown-fill" :style="{ width: countdownWidth }"></div>
         </div>
       </div>
-      <div v-if="syncWarning" class="sync-warning-bar" role="status"><Icon name="alert" :size="13" />{{ syncWarning }}</div>
+      <div v-if="syncWarning" class="sync-warning-bar" role="status">
+        <Icon name="alert" :size="13" />
+        <span>{{ syncWarning }}</span>
+        <button type="button" class="sync-close" aria-label="关闭同步提示" @click="syncWarning = ''">×</button>
+      </div>
 
       <template v-if="data">
         <div class="screen-kpi-row">
@@ -425,6 +433,16 @@ onUnmounted(() => {
   border: 1px solid rgba(245, 158, 11, 0.36);
   color: #FCD34D;
   font-size: 12px;
+}
+.sync-close {
+  margin-left: auto;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 15px;
+  line-height: 1;
+  padding: 0 4px;
+  cursor: pointer;
 }
 .screen-exit {
   display: inline-flex;

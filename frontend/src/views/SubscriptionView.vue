@@ -33,6 +33,9 @@ const followupFilter = ref('all')
 const followupError = ref('')
 
 function unrenewedKey(r) {
+  if (r && r.uid != null && String(r.uid).trim() !== '') {
+    return `${selectedMonth.value}:${String(r.uid).trim()}`.slice(0, 128)
+  }
   return `${selectedMonth.value}:${r.school_name || ''}:${r.mobile || ''}`.slice(0, 128)
 }
 async function loadUnrenewedFollowups(rows) {
@@ -132,7 +135,7 @@ async function loadUnrenewedDrawer() {
   }
 }
 
-const { range, data, loading, error, refresh, onRangeChange, exportExcel } = useAnalytics('subscription',
+const { range, data, loading, exporting, error, refresh, onRangeChange, exportExcel } = useAnalytics('subscription',
   (days, start, end) => api.getSubscriptionAnalytics(days, start, end),
   {
     days: 365,
@@ -149,6 +152,31 @@ const { range, data, loading, error, refresh, onRangeChange, exportExcel } = use
       }
     }
   })
+
+const exportingUnrenewed = ref(false)
+
+function openSchoolDrawer() {
+  schoolDrawer.value.q = ''
+  schoolDrawer.value.page = 1
+  schoolDrawer.value.open = true
+  loadSubSchoolDrawer()
+}
+
+function openUnrenewedDrawer() {
+  unrenewedDrawer.value.q = ''
+  unrenewedDrawer.value.page = 1
+  unrenewedDrawer.value.open = true
+  loadUnrenewedDrawer()
+}
+
+function onMonthChange() {
+  followupFilter.value = 'all'
+  loadUnrenewed()
+  if (unrenewedDrawer.value.open) {
+    unrenewedDrawer.value.page = 1
+    loadUnrenewedDrawer()
+  }
+}
 
 async function loadUnrenewed() {
   if (!selectedMonth.value) return
@@ -171,12 +199,15 @@ async function loadUnrenewed() {
 }
 
 async function exportUnrenewed() {
-  if (!selectedMonth.value) return
+  if (!selectedMonth.value || exportingUnrenewed.value) return
+  exportingUnrenewed.value = true
   try {
     await api.downloadExport('unrenewed', range.value.days, range.value.start, range.value.end,
       '&month=' + encodeURIComponent(selectedMonth.value))
   } catch (e) {
     error.value = e.message || '导出失败'
+  } finally {
+    exportingUnrenewed.value = false
   }
 }
 
@@ -317,7 +348,7 @@ const filteredUnrenewed = computed(() => {
 
     <AnalyticsRange :initial-days="365" initial-key="365d" :loading="loading" @change="onRangeChange" @refresh="refresh">
       <template #actions>
-        <button class="btn-outline" @click="exportExcel">导出续订分析 Excel</button>
+        <button class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中...' : '导出续订分析 Excel' }}</button>
       </template>
     </AnalyticsRange>
 
@@ -377,7 +408,7 @@ const filteredUnrenewed = computed(() => {
         <div class="card chart-card">
           <div class="chart-head">
             <div class="card-title"><Icon name="database" />期满用户 TOP15 学校</div>
-            <button class="btn-more" @click="schoolDrawer.open = true; schoolDrawer.page = 1; loadSubSchoolDrawer()">查看更多 <Icon name="chevron" :size="13" /></button>
+            <button class="btn-more" type="button" @click="openSchoolDrawer">查看更多 <Icon name="chevron" :size="13" /></button>
           </div>
           <div class="table-scroll table-scroll-y table-sticky-first sub-table">
             <table class="data-table">
@@ -403,13 +434,13 @@ const filteredUnrenewed = computed(() => {
         <div class="chart-head">
           <div class="card-title"><Icon name="receipt" />期满未续订名单</div>
           <div class="sub-head-actions">
-            <select class="btn-mini sub-month-select" v-model="selectedMonth" @change="loadUnrenewed">
+            <select class="btn-mini sub-month-select" v-model="selectedMonth" @change="onMonthChange">
               <option v-for="m in monthOptions" :key="m.month" :value="m.month">
                 {{ m.month }}（{{ m.term }}{{ m.mature ? '' : ' · 观察期未满' }}）
               </option>
             </select>
-            <button class="btn-more" :disabled="!selectedMonth" @click="unrenewedDrawer.open = true; unrenewedDrawer.page = 1; loadUnrenewedDrawer()">查看更多 <Icon name="chevron" :size="13" /></button>
-            <button class="btn-outline" :disabled="!selectedMonth" @click="exportUnrenewed">导出名单 Excel</button>
+            <button class="btn-more" type="button" :disabled="!selectedMonth" @click="openUnrenewedDrawer">查看更多 <Icon name="chevron" :size="13" /></button>
+            <button class="btn-outline" :disabled="!selectedMonth || exportingUnrenewed" @click="exportUnrenewed">{{ exportingUnrenewed ? '导出中...' : '导出名单 Excel' }}</button>
           </div>
         </div>
         <div class="kpi-caption sub-note">展示按期满日排序的前 200 条（导出前 2000 条），手机号已脱敏。</div>
@@ -492,7 +523,7 @@ const filteredUnrenewed = computed(() => {
     <DataDrawer
       :open="unrenewedDrawer.open"
       :title="`期满未续订名单 · ${selectedMonth}`"
-      subtitle="最多检索前 5000 条，手机号已脱敏"
+      subtitle="全量检索，手机号已脱敏"
       width="920px"
       :columns="unrenewedDrawerCols"
       :rows="unrenewedDrawer.rows"
@@ -508,7 +539,7 @@ const filteredUnrenewed = computed(() => {
       @search="kw => { unrenewedDrawer.q = kw; unrenewedDrawer.page = 1; loadUnrenewedDrawer() }"
     >
       <template #tools>
-        <button class="btn-mini" @click="exportUnrenewed">导出 Excel</button>
+        <button class="btn-mini" :disabled="!selectedMonth || exportingUnrenewed" @click="exportUnrenewed">{{ exportingUnrenewed ? '导出中...' : '导出 Excel' }}</button>
       </template>
     </DataDrawer>
 

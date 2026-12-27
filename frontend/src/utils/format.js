@@ -1,43 +1,53 @@
 // 数字/金额/增长率格式化工具
 export function fmtNum(n) {
-  if (n === null || n === undefined || Number.isNaN(Number(n))) return '0'
-  return Number(n).toLocaleString('zh-CN')
+  const v = Number(n)
+  if (n === null || n === undefined || n === '' || !Number.isFinite(v)) return '0'
+  return v.toLocaleString('zh-CN')
+}
+
+export function fmtCompactNum(n) {
+  const v = Number(n)
+  if (!Number.isFinite(v)) return '0'
+  const abs = Math.abs(v)
+  if (abs >= 1e8) return (v / 1e8).toFixed(2) + '亿'
+  if (abs >= 1e4) return (v / 1e4).toFixed(1) + '万'
+  return v.toLocaleString('zh-CN', { maximumFractionDigits: 0 })
 }
 
 export function fmtMoney(n) {
-  const v = Number(n || 0)
-  const abs = Math.abs(v)
-  if (abs >= 1e8) return (v / 1e8).toFixed(2) + '亿'
-  if (abs >= 1e4) return (v / 1e4).toFixed(1) + '万'
-  return v.toLocaleString('zh-CN', { maximumFractionDigits: 0 })
+  return fmtCompactNum(n)
 }
 
 export function fmtMoneyFull(n) {
-  return '¥' + Number(n || 0).toLocaleString('zh-CN', { maximumFractionDigits: 2 })
+  const v = Number(n)
+  return '¥' + (Number.isFinite(v) ? v : 0).toLocaleString('zh-CN', { maximumFractionDigits: 2 })
 }
 
 export function fmtGmv(n) {
-  const v = Number(n || 0)
-  const abs = Math.abs(v)
-  if (abs >= 1e8) return (v / 1e8).toFixed(2) + '亿'
-  if (abs >= 1e4) return (v / 1e4).toFixed(1) + '万'
-  return v.toLocaleString('zh-CN', { maximumFractionDigits: 0 })
+  return fmtCompactNum(n)
 }
 
 export function fmtPct(n) {
-  if (n === null || n === undefined) return '—'
-  return Number(n).toFixed(2) + '%'
+  if (n === null || n === undefined || n === '') return '—'
+  const v = Number(n)
+  if (!Number.isFinite(v)) return '—'
+  return v.toFixed(2) + '%'
 }
 
 export function fmtGrowth(n) {
-  if (n === null || n === undefined) return '—'
+  if (n === null || n === undefined || n === '') return '—'
   const v = Number(n)
-  return (v > 0 ? '+' : '') + v.toFixed(1) + '%'
+  if (!Number.isFinite(v)) return '—'
+  const rounded = Number(v.toFixed(1))
+  if (rounded === 0) return '0.0%'
+  return (rounded > 0 ? '+' : '') + rounded.toFixed(1) + '%'
 }
 
 export function growthClass(n) {
-  if (n === null || n === undefined || Number(n) === 0) return 'flat'
-  return Number(n) > 0 ? 'up' : 'down'
+  if (n === null || n === undefined || n === '') return 'flat'
+  const v = Number(n)
+  if (!Number.isFinite(v) || Number(v.toFixed(1)) === 0) return 'flat'
+  return v > 0 ? 'up' : 'down'
 }
 
 export function escapeHtml(str) {
@@ -49,24 +59,19 @@ export function escapeHtml(str) {
     .replace(/'/g, '&#39;')
 }
 
-// 紧凑数量格式化（用于订单数/销量等非货币指标，避免误用 fmtMoney）
-export function fmtCompactNum(n) {
-  const v = Number(n || 0)
-  const abs = Math.abs(v)
-  if (abs >= 1e8) return (v / 1e8).toFixed(2) + '亿'
-  if (abs >= 1e4) return (v / 1e4).toFixed(1) + '万'
-  return v.toLocaleString('zh-CN', { maximumFractionDigits: 0 })
-}
-
-// 趋势 X 轴标签：同年份返回 MM-DD，跨年自动保留 YY-MM-DD
+// 趋势 X 轴标签：同年份返回 MM-DD，跨年自动保留 YY-MM-DD；非 ISO 标签原样返回
 export function formatTrendLabels(dates) {
   const list = Array.isArray(dates) ? dates : []
   if (!list.length) return []
-  const firstYear = String(list[0] || '').slice(0, 4)
-  const lastYear = String(list[list.length - 1] || '').slice(0, 4)
-  const crossYear = firstYear && lastYear && firstYear !== lastYear
+  const isoRe = /^\d{4}-\d{2}/
+  const isoDates = list.filter(d => isoRe.test(String(d || '')))
+  if (!isoDates.length) return list.map(d => String(d ?? ''))
+  const firstYear = String(isoDates[0]).slice(0, 4)
+  const lastYear = String(isoDates[isoDates.length - 1]).slice(0, 4)
+  const crossYear = firstYear !== lastYear
   return list.map(d => {
-    const s = String(d || '')
+    const s = String(d ?? '')
+    if (!isoRe.test(s)) return s
     return crossYear ? s.slice(2) : s.slice(5)
   })
 }

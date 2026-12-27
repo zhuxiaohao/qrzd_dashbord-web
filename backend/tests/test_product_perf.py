@@ -56,8 +56,9 @@ class TestProductAnalyticsPerf(unittest.TestCase):
         self.assertEqual(mock_sales.call_count, 1)
         self.assertEqual(
             set(res.keys()),
-            {"period", "packs", "magazines", "publishers", "grades", "refund_top", "updated_at"},
+            {"period", "packs", "magazines", "publishers", "total_publishers", "grades", "refund_top", "updated_at"},
         )
+        self.assertEqual(res["total_publishers"], 2)
         self.assertEqual(res["magazines"][0]["name"], "刊物B")
         self.assertEqual(res["publishers"][0]["press"], "社1")
         self.assertAlmostEqual(

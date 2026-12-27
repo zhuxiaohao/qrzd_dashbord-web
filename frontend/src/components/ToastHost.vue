@@ -13,7 +13,7 @@ const { state, dismissToast } = useStore()
         :key="t.id"
         class="toast-item"
         :class="'toast-' + t.type"
-        role="status"
+        :role="t.type === 'error' ? 'alert' : 'status'"
       >
         <Icon :name="t.type === 'error' || t.type === 'warn' ? 'alert' : (t.type === 'info' ? 'info' : 'check')" :size="15" />
         <span>{{ t.message }}</span>
@@ -54,7 +54,8 @@ const { state, dismissToast } = useStore()
 }
 .toast-item :deep(svg) { flex-shrink: 0; }
 .toast-success :deep(svg) { color: #34D399; }
-.toast-error :deep(svg), .toast-warn :deep(svg) { color: #FBBF24; }
+.toast-error :deep(svg) { color: #F87171; }
+.toast-warn :deep(svg) { color: #FBBF24; }
 .toast-info :deep(svg) { color: #60A5FA; }
 .toast-close {
   margin-left: auto;

@@ -64,6 +64,13 @@ function select(val) {
   nextTick(() => triggerRef.value && triggerRef.value.focus())
 }
 
+function onTriggerKeydown(e) {
+  if (!open.value && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+    e.preventDefault()
+    toggle()
+  }
+}
+
 function onKeydown(e) {
   if (!open.value) return
   if (e.key === 'Escape') {
@@ -99,7 +106,10 @@ onUnmounted(() => document.removeEventListener('pointerdown', onDocClick))
       type="button"
       class="ss-trigger"
       :class="{ open, 'has-clear': Boolean(modelValue) }"
+      aria-haspopup="listbox"
+      :aria-expanded="open"
       @click="toggle"
+      @keydown="onTriggerKeydown"
     >
       <span class="ss-text" :title="displayText">{{ displayText }}</span>
       <Icon name="chevron" :size="14" class="ss-arrow" :class="{ open }" />
@@ -159,7 +169,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', onDocClick))
   border-radius: var(--radius-control);
   background: var(--card-bg);
   color: var(--text-main);
-  padding: 0 10px 0 12px;
+  padding: 0 32px 0 12px;
   font-size: 13px;
   display: flex;
   align-items: center;
@@ -173,7 +183,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', onDocClick))
   border-color: var(--primary);
 }
 .ss-trigger.has-clear {
-  padding-right: 48px;
+  padding-right: 56px;
 }
 .ss-text {
   flex: 1;
@@ -185,10 +195,10 @@ onUnmounted(() => document.removeEventListener('pointerdown', onDocClick))
 .ss-clear {
   position: absolute;
   top: 50%;
-  right: 26px;
+  right: 28px;
   transform: translateY(-50%);
-  width: 18px;
-  height: 18px;
+  width: 24px;
+  height: 24px;
   border: none;
   background: transparent;
   border-radius: 50%;
@@ -208,10 +218,15 @@ onUnmounted(() => document.removeEventListener('pointerdown', onDocClick))
   color: var(--text-main);
 }
 .ss-arrow {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  margin-top: -7px;
   color: var(--text-muted);
   transform: rotate(90deg);
   transition: transform 0.15s;
   flex-shrink: 0;
+  pointer-events: none;
 }
 .ss-arrow.open {
   transform: rotate(-90deg);

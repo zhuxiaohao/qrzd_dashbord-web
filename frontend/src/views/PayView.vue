@@ -97,17 +97,20 @@ async function loadUnpaidDrawer() {
   }
 }
 function openUnpaidDrawer() {
+  drawer.value.q = ''
   drawer.value.open = true
   drawer.value.page = 1
   loadUnpaidDrawer()
 }
 
-async function loadUnpaid() {
+async function loadUnpaid(r = range.value) {
   const mySeq = ++unpaidReqSeq
+  unpaid.value = null
   unpaidLoading.value = true
   unpaidError.value = ''
   try {
-    const un = await api.getUnpaidOrders(range.value.days, range.value.start, range.value.end, 20)
+    const targetRange = r || range.value
+    const un = await api.getUnpaidOrders(targetRange.days, targetRange.start, targetRange.end, 20)
     if (mySeq !== unpaidReqSeq) return
     unpaid.value = un.data
     loadUnpaidFollowups(un.data?.rows || [])
@@ -121,9 +124,15 @@ async function loadUnpaid() {
   }
 }
 
-const { range, data, loading, error, refresh, onRangeChange, exportExcel } = useAnalytics('pay',
+const { range, data, loading, exporting, error, refresh, onRangeChange, exportExcel } = useAnalytics('pay',
   (days, start, end) => api.getPayAnalytics(days, start, end),
-  { onLoaded: () => loadUnpaid() })
+  { onLoaded: (_d, r) => loadUnpaid(r) })
+
+function onPayRangeChange(r) {
+  unpaid.value = null
+  followupMap.value = {}
+  onRangeChange(r)
+}
 
 async function exportUnpaid() {
   if (exportingUnpaid.value) return
@@ -252,9 +261,9 @@ const filteredUnpaid = computed(() => {
   <div class="analytics-page">
     <div v-if="error" class="error-banner">{{ error }}</div>
 
-    <AnalyticsRange :initial-days="90" initial-key="90d" :loading="loading" @change="onRangeChange" @refresh="refresh">
+    <AnalyticsRange :initial-days="90" initial-key="90d" :loading="loading" @change="onPayRangeChange" @refresh="refresh">
       <template #actions>
-        <button class="btn-outline" @click="exportExcel">导出支付转化 Excel</button>
+        <button class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中...' : '导出支付转化 Excel' }}</button>
       </template>
     </AnalyticsRange>
 

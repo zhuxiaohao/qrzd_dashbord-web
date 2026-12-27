@@ -5,7 +5,7 @@ import time
 
 import pymysql
 
-from core_service import DB_CONFIG
+from core_service import DB_CONFIG, get_db_connection
 
 
 def statements(path):
@@ -20,8 +20,9 @@ def main(argv=None):
     ap.add_argument("files", nargs="+", help="SQL 文件路径")
     args = ap.parse_args(argv)
 
-    conn = pymysql.connect(**DB_CONFIG, connect_timeout=20, autocommit=args.autocommit)
+    conn = get_db_connection(DB_CONFIG, pooled=False)
     try:
+        conn.autocommit(args.autocommit)
         cur = conn.cursor()
         for f in args.files:
             stmts = statements(f)

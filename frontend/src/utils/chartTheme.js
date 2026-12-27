@@ -205,8 +205,9 @@ export function hbarRankOption(items, opts = {}) {
         color: CHART_COLORS.slateDark, fontSize: 11, overflow: 'truncate', width: 120,
         formatter: (value, idx) => {
           const rank = arr.length - idx
+          const safe = String(value ?? '').replace(/[{|}]/g, ' ')
           return rank <= 3
-            ? `{rank|${rank}.} {name|${value}}`
+            ? `{rank|${rank}.} {name|${safe}}`
             : value
         },
         rich: {

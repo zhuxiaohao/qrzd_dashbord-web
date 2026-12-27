@@ -56,12 +56,13 @@ async function loadSchoolDrawer() {
   }
 }
 function openSchoolDrawer() {
+  drawer.value.q = ''
   drawer.value.open = true
   drawer.value.page = 1
   loadSchoolDrawer()
 }
 
-const { range, data, loading, error, load, refresh, exportExcel } = useAnalytics(
+const { range, data, loading, exporting, error, load, refresh, exportExcel } = useAnalytics(
   'school',
   (days, start, end) => api.getSchoolAnalytics(days, 20, start, end),
   { autoLoad: false }
@@ -171,6 +172,7 @@ const rankOption = computed(() => {
       backgroundStyle: { color: CHART_COLORS.gridLine, borderRadius: [0, 6, 6, 0] },
       data: list.map(s => ({
         value: s.gmv,
+        school_id: s.school_id,
         itemStyle: {
           color: activeSchoolId.value
             ? (s.school_id === activeSchoolId.value ? CHART_COLORS.primary : CHART_COLORS.primaryMuted)
@@ -244,7 +246,8 @@ const detailGradeOption = computed(() => {
 
 function onRankBarClick(params) {
   if (params.componentType !== 'series') return
-  const s = (data.value?.schools || []).find(x => x.school_name === params.name)
+  const sid = params.data?.school_id
+  const s = (data.value?.schools || []).find(x => sid != null ? x.school_id === sid : x.school_name === params.name)
   if (s) openDetail(s)
 }
 
@@ -259,12 +262,13 @@ function rankClass(n) {
 
     <AnalyticsRange :initial-days="90" initial-key="90d" :loading="loading" @change="onSchoolRangeChange" @refresh="refresh">
       <template #actions>
-        <button class="btn-outline" @click="exportExcel">导出学校分析 Excel</button>
+        <button class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中...' : '导出学校分析 Excel' }}</button>
       </template>
     </AnalyticsRange>
 
     <SkeletonBlock v-if="!data && loading" preset="kpi" :count="6" />
     <template v-else-if="data">
+      <div class="analytics-body" :class="{ 'is-refetching': loading }">
       <div class="kpi-grid six">
         <KpiCard
           v-for="(k, i) in kpis"
@@ -398,8 +402,9 @@ function rankClass(n) {
           </div>
         </Transition>
       </div>
+      </div>
     </template>
-    <SkeletonBlock v-else preset="charts8_4" height="340px" />
+    <EmptyState v-else tone="error" title="学校数据加载失败" :description="error || '请检查网络后重试'" retry @retry="load" />
 
     <DataDrawer
       :open="drawer.open"

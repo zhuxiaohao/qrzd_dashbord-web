@@ -30,7 +30,9 @@ const animated = useCountUp(
 )
 
 const displayValue = computed(() => {
-  if (typeof props.value !== 'number') return `${props.prefix}${props.value ?? '-'}${props.unit}`
+  if (typeof props.value !== 'number' || !Number.isFinite(props.value)) {
+    return `${props.prefix}${typeof props.value === 'string' && props.value !== '' ? props.value : '-'}${props.unit}`
+  }
   const n = Number(animated.value)
   const text = Number.isFinite(n)
     ? n.toLocaleString('zh-CN', {
@@ -54,11 +56,16 @@ const deltaInfo = computed(() => {
     text = `${direction > 0 ? '+' : direction < 0 ? '-' : ''}${Number.isInteger(rounded) ? rounded : rounded.toFixed(1)}%`
   } else {
     text = String(props.delta)
-    const parsed = parseFloat(text.replace(/[^0-9.+-]/g, ''))
-    if (Number.isFinite(parsed) && Number(Math.abs(parsed).toFixed(1)) === 0) direction = 0
-    else if (/^[+-]/.test(text)) direction = text[0] === '+' ? 1 : -1
-    else if (/下降|减少|降低|跌|流失/.test(text)) direction = -1
-    else if (/上升|增加|增长|涨|恢复/.test(text)) direction = 1
+    const signMatch = text.match(/([+-])\s*(\d+(?:\.\d+)?)\s*%?/)
+    if (signMatch) {
+      const mag = Number(Math.abs(parseFloat(signMatch[2])).toFixed(1))
+      direction = mag === 0 ? 0 : (signMatch[1] === '+' ? 1 : -1)
+    } else {
+      const parsed = parseFloat(text.replace(/[^0-9.+-]/g, ''))
+      if (Number.isFinite(parsed) && Number(Math.abs(parsed).toFixed(1)) === 0) direction = 0
+      else if (/下降|减少|降低|跌|流失/.test(text)) direction = -1
+      else if (/上升|增加|增长|涨|恢复/.test(text)) direction = 1
+    }
   }
   // 默认上升为好（绿），下降为差（红）；invertDelta 用于退款率等指标反转极性
   const good = props.invertDelta ? direction <= 0 : direction >= 0
@@ -150,7 +157,7 @@ const deltaInfo = computed(() => {
   white-space: nowrap;
 }
 .kpi-delta.up { color: var(--status-ok); }
-.kpi-delta.down { color: #EF4444; }
+.kpi-delta.down { color: var(--status-err); }
 .kpi-delta.flat { color: var(--text-muted); }
 .kpi-delta-label { color: var(--text-muted); font-size: 11px; white-space: nowrap; }
 .kpi-caption { color: var(--text-muted); font-size: 11px; }

@@ -89,38 +89,43 @@ def _build_business(days, start=None, end=None):
 
 
 def _build_product(days, start=None, end=None):
-    d = stats_service.get_product_analytics(days, start=start, end=end)
+    d = stats_service.get_product_analytics(days, limit=500, start=start, end=end)
     wb = Workbook()
     ws = wb.active
     ws.title = "套餐排行"
     _style_sheet(
         ws,
         ["排名", "套餐ID", "套餐名称", "订单数", "GMV"],
-        [[i + 1, r["item_pack_id"], r["title"], r["orders"], r["gmv"]] for i, r in enumerate(d["packs"])],
+        [[i + 1, r.get("item_pack_id", ""), r.get("title", ""), r.get("orders", 0), r.get("gmv", 0)]
+         for i, r in enumerate(d["packs"])],
     )
     ws2 = wb.create_sheet("杂志排行")
     _style_sheet(
         ws2,
-        ["排名", "商品ID", "杂志名称", "出版社", "订单数", "GMV"],
-        [[i + 1, r["item_id"], r["name"], r["press"], r["orders"], r["gmv"]] for i, r in enumerate(d["magazines"])],
+        ["排名", "杂志名称", "出版社", "销量(册)", "订单数", "GMV"],
+        [[i + 1, r.get("name", ""), r.get("press", ""), r.get("quantity", 0), r.get("orders", 0), r.get("gmv", 0)]
+         for i, r in enumerate(d["magazines"])],
     )
     ws3 = wb.create_sheet("出版社排行")
     _style_sheet(
         ws3,
-        ["排名", "出版社", "订单数", "GMV"],
-        [[i + 1, r["press"], r["orders"], r["gmv"]] for i, r in enumerate(d["publishers"])],
+        ["排名", "出版社", "销量(册)", "订单数", "GMV"],
+        [[i + 1, r.get("press", ""), r.get("quantity", 0), r.get("orders", 0), r.get("gmv", 0)]
+         for i, r in enumerate(d["publishers"])],
     )
     ws4 = wb.create_sheet("年级分布")
     _style_sheet(
         ws4,
         ["年级", "订单数", "下单用户数", "GMV"],
-        [[r["grade_name"], r["orders"], r["users"], r["gmv"]] for r in d["grades"]],
+        [[r.get("grade_name", ""), r.get("orders", 0), r.get("users", 0), r.get("gmv", 0)]
+         for r in d["grades"]],
     )
     ws5 = wb.create_sheet("退款商品TOP")
     _style_sheet(
         ws5,
-        ["排名", "商品ID", "商品名称", "退款订单数", "退款金额"],
-        [[i + 1, r["item_id"], r["name"], r["refund_orders"], r["refund_amount"]] for i, r in enumerate(d["refund_top"])],
+        ["排名", "商品名称", "退款订单数", "退款金额"],
+        [[i + 1, r.get("name", ""), r.get("refund_orders", 0), r.get("refund_amount", 0)]
+         for i, r in enumerate(d["refund_top"])],
     )
     return _save(wb), f"商品分析_{_today_str()}.xlsx"
 
@@ -366,7 +371,7 @@ _BUILDERS = {
 }
 
 
-def build_export(topic, days=90, start=None, end=None, month=None):
+def build_export(topic, days=90, start=None, end=None, month=None, q="", channel="", level="", min_days=30):
     fn = _BUILDERS.get(topic)
     if not fn:
         raise ValueError(f"不支持的导出主题: {topic}")
@@ -375,14 +380,16 @@ def build_export(topic, days=90, start=None, end=None, month=None):
     try:
         if topic == "unrenewed":
             return fn(int(days), start=start, end=end, month=month)
+        if topic == "silent_merchants":
+            return fn(int(days), start=start, end=end, q=q, channel=channel, level=level, min_days=min_days)
         return fn(int(days), start=start, end=end)
     finally:
         _EXPORT_SEMAPHORE.release()
 
 
-def _build_silent_merchants(days, start=None, end=None):
-    """沉默商户导出：按最后有订单日期分级（min_days=30）。"""
-    d = stats_service.get_silent_merchants(page=1, page_size=100000, min_days=30)
+def _build_silent_merchants(days, start=None, end=None, q="", channel="", level="", min_days=30):
+    """沉默商户导出：不走 200 行分页上限，支持透传筛选条件并保证明细与汇总一致。"""
+    d = stats_service.get_silent_merchants_all(q=q, channel=channel, level=level, min_days=min_days)
     s = d["summary"]
     wb = Workbook()
     ws = wb.active

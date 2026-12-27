@@ -7,8 +7,8 @@ import { lockBodyScroll } from '../composables/useScrollLock'
 const { state, launch } = useStore()
 const launching = ref(false)
 const pendingMode = ref('')
-const currentMode = ref('')
-const runStartLogId = ref(0)
+const currentMode = computed(() => state.activeTaskMode)
+const runStartLogId = computed(() => state.runStartLogId)
 let releaseScroll = null
 
 const PIPELINE = [
@@ -69,8 +69,6 @@ onUnmounted(() => {
 async function run(mode) {
   if (state.running || launching.value) return
   launching.value = true
-  currentMode.value = mode
-  runStartLogId.value = state.logs.length ? (state.logs[state.logs.length - 1].id || 0) : 0
   const ok = await launch('tax', { mode })
   launching.value = false
   if (ok) showToast('涉税报送任务已启动', 'info')

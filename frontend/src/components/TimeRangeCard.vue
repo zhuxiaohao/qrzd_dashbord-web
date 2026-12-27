@@ -134,63 +134,40 @@ function isSelected(d) {
       <span v-if="!customExpanded" class="time-range-summary mono">{{ rangeSummary }}</span>
       <div v-if="picker" class="date-pop-mask" @click="closePicker"></div>
       <div v-if="customExpanded" class="time-custom-fields">
-        <div class="time-custom-field">
-          <span class="time-custom-prefix">开始</span>
-          <div class="readonly-group">
-            <input :value="state.startDate" readonly />
-            <button class="icon-btn" type="button" title="选择开始日期" @click="openPicker('start')">
-              <Icon name="calendar" :size="15" />
-            </button>
-          </div>
-          <div v-if="picker === 'start'" class="date-pop">
-            <div class="date-pop-head">
-              <button type="button" @click="shiftMonth(-1)">‹</button>
-              <b>{{ viewYear }} 年 {{ viewMonth + 1 }} 月</b>
-              <button type="button" @click="shiftMonth(1)">›</button>
+        <template
+          v-for="(field, fi) in [{ key: 'start', label: '开始', title: '选择开始日期', value: state.startDate }, { key: 'end', label: '结束', title: '选择结束日期', value: state.endDate }]"
+          :key="field.key"
+        >
+          <div class="time-custom-field">
+            <span class="time-custom-prefix">{{ field.label }}</span>
+            <div class="readonly-group">
+              <input :value="field.value" readonly />
+              <button class="icon-btn" type="button" :title="field.title" @click="openPicker(field.key)">
+                <Icon name="calendar" :size="15" />
+              </button>
             </div>
-            <div class="date-grid">
-              <div v-for="(w,i) in weekdays" :key="'w'+i" class="dow">{{ w }}</div>
-              <template v-for="(d,i) in days" :key="i">
-                <div v-if="d === null" class="day empty"></div>
-                <div v-else class="day" :class="{ selected: isSelected(d) }" @click="pickDay(d)">{{ d }}</div>
-              </template>
-            </div>
-            <div class="date-pop-foot">
-              <input v-model="draft" type="date" min="2020-01-01" max="2035-12-31" />
-              <button type="button" class="btn-mini" @click="closePicker">取消</button>
-              <button type="button" class="btn-mini primary" @click="confirm">确定</button>
-            </div>
-          </div>
-        </div>
-        <span class="time-bar-sep">至</span>
-        <div class="time-custom-field">
-          <span class="time-custom-prefix">结束</span>
-          <div class="readonly-group">
-            <input :value="state.endDate" readonly />
-            <button class="icon-btn" type="button" title="选择结束日期" @click="openPicker('end')">
-              <Icon name="calendar" :size="15" />
-            </button>
-          </div>
-          <div v-if="picker === 'end'" class="date-pop date-pop-end">
-            <div class="date-pop-head">
-              <button type="button" @click="shiftMonth(-1)">‹</button>
-              <b>{{ viewYear }} 年 {{ viewMonth + 1 }} 月</b>
-              <button type="button" @click="shiftMonth(1)">›</button>
-            </div>
-            <div class="date-grid">
-              <div v-for="(w,i) in weekdays" :key="'w'+i" class="dow">{{ w }}</div>
-              <template v-for="(d,i) in days" :key="i">
-                <div v-if="d === null" class="day empty"></div>
-                <div v-else class="day" :class="{ selected: isSelected(d) }" @click="pickDay(d)">{{ d }}</div>
-              </template>
-            </div>
-            <div class="date-pop-foot">
-              <input v-model="draft" type="date" min="2020-01-01" max="2035-12-31" />
-              <button type="button" class="btn-mini" @click="closePicker">取消</button>
-              <button type="button" class="btn-mini primary" @click="confirm">确定</button>
+            <div v-if="picker === field.key" class="date-pop" :class="{ 'date-pop-end': field.key === 'end' }">
+              <div class="date-pop-head">
+                <button type="button" aria-label="上个月" @click="shiftMonth(-1)">‹</button>
+                <b>{{ viewYear }} 年 {{ viewMonth + 1 }} 月</b>
+                <button type="button" aria-label="下个月" @click="shiftMonth(1)">›</button>
+              </div>
+              <div class="date-grid" role="grid" :aria-label="`${viewYear}年${viewMonth + 1}月日历`">
+                <div v-for="(w,i) in weekdays" :key="'w'+i" class="dow">{{ w }}</div>
+                <template v-for="(d,i) in days" :key="i">
+                  <span v-if="d === null" class="day empty" aria-hidden="true"></span>
+                  <button v-else type="button" class="day" :class="{ selected: isSelected(d) }" :aria-pressed="isSelected(d)" @click="pickDay(d)">{{ d }}</button>
+                </template>
+              </div>
+              <div class="date-pop-foot">
+                <input v-model="draft" type="date" min="2020-01-01" max="2035-12-31" />
+                <button type="button" class="btn-mini" @click="closePicker">取消</button>
+                <button type="button" class="btn-mini primary" @click="confirm">确定</button>
+              </div>
             </div>
           </div>
-        </div>
+          <span v-if="fi === 0" class="time-bar-sep">至</span>
+        </template>
       </div>
       <button
         class="btn-mini time-custom-toggle"
