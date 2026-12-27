@@ -8,7 +8,7 @@ import EmptyState from '../components/EmptyState.vue'
 import EChart from '../components/EChart.vue'
 import DataDrawer from '../components/DataDrawer.vue'
 import AnalyticsRange from '../components/AnalyticsRange.vue'
-import { fmtNum, fmtMoney, escapeHtml, formatTrendLabels } from '../utils/format'
+import { fmtNum, fmtMoney, fmtPct, escapeHtml, formatTrendLabels } from '../utils/format'
 import {
   CHART_COLORS, BASE_TOOLTIP, SERIES_PALETTE, cartesianGrid,
   categoryAxis, valueAxis, topLegend, lineSeries, donutOption, hbarRankOption
@@ -40,7 +40,11 @@ const gmvDonutOption = computed(() => donutOption(
 const trendOption = computed(() => {
   const t = data.value?.trend || []
   return {
-    tooltip: { trigger: 'axis', ...BASE_TOOLTIP },
+    tooltip: {
+      trigger: 'axis',
+      ...BASE_TOOLTIP,
+      formatter: ps => ps?.length ? `${escapeHtml(ps[0].axisValue)}<br/>销量：${fmtNum(ps[0].value)} 册` : ''
+    },
     legend: topLegend(['销量(册)']),
     grid: cartesianGrid(46, 20),
     xAxis: categoryAxis(formatTrendLabels(t.map(x => x.date)), {
@@ -61,8 +65,8 @@ const COLS = [
   { key: 'label', label: '自研杂志系列' },
   { key: 'quantity', label: '销量(册)', align: 'right', mono: true, format: fmtNum },
   { key: 'gmv', label: '销售额', align: 'right', mono: true, format: v => '¥' + fmtMoney(v) },
-  { key: 'order_share', label: '销量占比', align: 'right', mono: true, format: v => v + '%' },
-  { key: 'gmv_share', label: '销售额占比', align: 'right', mono: true, format: v => v + '%' },
+  { key: 'order_share', label: '销量占比', align: 'right', mono: true, format: v => fmtPct(v) },
+  { key: 'gmv_share', label: '销售额占比', align: 'right', mono: true, format: v => fmtPct(v) },
   { key: 'name_count', label: '商品名数', align: 'right', mono: true, format: fmtNum }
 ]
 
@@ -169,10 +173,10 @@ watch(data, (d) => {
                 <td class="num">{{ fmtNum(r.quantity) }}</td>
                 <td class="num">¥{{ fmtMoney(r.gmv) }}</td>
                 <td class="num">
-                  <span class="share-cell"><span class="inline-bar-track"><span class="inline-bar-fill" :style="{ width: Math.min(100, r.order_share) + '%', background: r.color }"></span></span>{{ r.order_share }}%</span>
+                  <span class="share-cell"><span class="inline-bar-track"><span class="inline-bar-fill" :style="{ width: Math.min(100, r.order_share) + '%', background: r.color }"></span></span>{{ fmtPct(r.order_share) }}</span>
                 </td>
                 <td class="num">
-                  <span class="share-cell"><span class="inline-bar-track"><span class="inline-bar-fill" :style="{ width: Math.min(100, r.gmv_share) + '%', background: r.color }"></span></span>{{ r.gmv_share }}%</span>
+                  <span class="share-cell"><span class="inline-bar-track"><span class="inline-bar-fill" :style="{ width: Math.min(100, r.gmv_share) + '%', background: r.color }"></span></span>{{ fmtPct(r.gmv_share) }}</span>
                 </td>
                 <td class="num num-pad">{{ r.name_count }}</td>
                 <td><button class="btn-mini" type="button" @click.stop="openNames(r.key)">查看明细</button></td>

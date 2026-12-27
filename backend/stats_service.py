@@ -1367,11 +1367,13 @@ def _compute_product_analytics_live(start, end, span, limit, exact_grade_users=F
         pub_agg = {}
         for r in _item_sales_agg(start, end):
             nm = r["name"]
-            m = mag_agg.setdefault(nm, {"orders": 0.0, "quantity": 0.0, "gmv": 0.0})
+            m = mag_agg.setdefault(nm, {"orders": 0.0, "quantity": 0.0, "gmv": 0.0, "press": ""})
             m["orders"] += float(_num(r["orders"]))
             m["quantity"] += float(_num(r["quantity"]))
             m["gmv"] += float(_num(r["gmv"]))
             pr = r.get("press")
+            if pr and not m["press"]:
+                m["press"] = str(pr)
             if pr:
                 p = pub_agg.setdefault(pr, {"orders": 0.0, "quantity": 0.0, "gmv": 0.0})
                 p["orders"] += float(_num(r["orders"]))
@@ -1379,6 +1381,7 @@ def _compute_product_analytics_live(start, end, span, limit, exact_grade_users=F
                 p["gmv"] += float(_num(r["gmv"]))
         mags = [{
             "name": name,
+            "press": v["press"],
             "orders": round(v["orders"]),
             "quantity": round(v["quantity"]),
             "gmv": round(v["gmv"], 2),
@@ -1414,16 +1417,18 @@ def _compute_product_analytics_live(start, end, span, limit, exact_grade_users=F
 
 
 def write_product_period_snapshots(presets=PRODUCT_SNAPSHOT_PRESETS, limit=10, exact_grade_users=True):
-    """预计算并写入 7/30/90/365 天商品分析快照，供前端首次打开单行主键秒开。"""
-    written = 0
+    """预计算并写入 7/30/90/365 天商品分析快照，供前端首次打开单行主键秒开（先算后写，避免外层连接占用连接池）。"""
+    computed = []
+    for d in presets:
+        start, end = _resolve_range(d, None, None)
+        span = (end - start).days + 1
+        data = _compute_product_analytics_live(start, end, span, limit, exact_grade_users=exact_grade_users)
+        computed.append((int(d), int(limit), start, end, json.dumps(data, ensure_ascii=False)))
+
     conn = _conn()
     try:
         cur = conn.cursor()
-        for d in presets:
-            start, end = _resolve_range(d, None, None)
-            span = (end - start).days + 1
-            data = _compute_product_analytics_live(start, end, span, limit, exact_grade_users=exact_grade_users)
-            payload_str = json.dumps(data, ensure_ascii=False)
+        for d_val, lim_val, start, end, payload_str in computed:
             cur.execute(f"""
                 INSERT INTO {PRODUCT_SNAPSHOT_TABLE}
                   (period_days, limit_n, start_date, end_date, payload, computed_at)
@@ -1433,21 +1438,21 @@ def write_product_period_snapshots(presets=PRODUCT_SNAPSHOT_PRESETS, limit=10, e
                   end_date = VALUES(end_date),
                   payload = VALUES(payload),
                   computed_at = NOW()
-            """, (int(d), int(limit), start, end, payload_str))
-            written += 1
+            """, (d_val, lim_val, start, end, payload_str))
         conn.commit()
     finally:
         conn.close()
-    return written
+    return len(computed)
 
 
-def get_product_analytics(days=90, limit=10, start=None, end=None):
+def get_product_analytics(days=90, limit=10, start=None, end=None, max_limit=50):
     """商品分析：预设周期优先命中内存缓存 -> 快照表单行直读（秒开）-> 并发回源兜底。"""
     days = max(1, min(int(days), 1095))
-    limit = max(1, min(int(limit), 50))
+    cap = max(1, int(max_limit or 50))
+    limit = max(1, min(int(limit), cap))
     start_d, end_d = _resolve_range(days, start, end)
     span = (end_d - start_d).days + 1
-    is_preset = (start is None and end is None and span in PRODUCT_SNAPSHOT_PRESETS)
+    is_preset = (start is None and end is None and span in PRODUCT_SNAPSHOT_PRESETS and limit <= 50)
 
     def _load():
         if is_preset:
@@ -2096,7 +2101,7 @@ def _user_order_frequency_live(scope, start, end):
 
 
 def _user_order_frequency_snapshot_read(scope, start, end):
-    """从快照表毫秒级读取用户下单次数分布。"""
+    """从快照表毫秒级读取用户下单次数分布（今日预设缺失时短暂回退昨日快照避免零点风暴）。"""
     key = _user_freq_scope_key(scope, start, end)
     try:
         rows = _query(f"""
@@ -2105,19 +2110,56 @@ def _user_order_frequency_snapshot_read(scope, start, end):
             WHERE scope_key = %s
             ORDER BY sort_order
         """, (key,))
+        is_stale = False
+        if not rows and scope == "period" and start and end and end == date.today():
+            y_key = _user_freq_scope_key("period", start - timedelta(days=1), end - timedelta(days=1))
+            rows = _query(f"""
+                SELECT sort_order, bucket, users, orders, gmv, total_users, updated_at
+                FROM {USER_FREQ_SNAPSHOT_TABLE}
+                WHERE scope_key = %s
+                ORDER BY sort_order
+            """, (y_key,))
+            is_stale = bool(rows)
         if not rows:
             return None
         first = rows[0]
         upd = first.get("updated_at")
         upd_str = upd.strftime("%Y-%m-%d %H:%M:%S") if hasattr(upd, "strftime") else str(upd or "")
         total_users_all = int(_num(first.get("total_users"))) or _total_users_all()
-        return _format_user_order_frequency(rows, total_users_all, scope, start, end, upd_str, "snapshot")
-    except Exception:
+        res = _format_user_order_frequency(rows, total_users_all, scope, start, end, upd_str, "snapshot")
+        if is_stale:
+            res["stale"] = True
+        return res
+    except Exception as ex:
+        msg = str(ex).lower()
+        print(f"[WARN] stats_service: 读取用户频次快照失败 ({key}): {ex}", flush=True)
+        if "timeout" in msg or "timed out" in msg or "lost connection" in msg:
+            raise
         return None
 
 
+def ensure_user_freq_snapshots_today(presets=USER_FREQ_PRESETS):
+    """若当日任一预设快照缺失则自动补写，消除 00:00-02:00 零点空窗。"""
+    expected = ["all"]
+    for d in presets:
+        s, e = _resolve_range(d, None, None)
+        expected.append(_user_freq_scope_key("period", s, e))
+    placeholders = ",".join(["%s"] * len(expected))
+    try:
+        rows = _query(
+            f"SELECT DISTINCT scope_key FROM {USER_FREQ_SNAPSHOT_TABLE} WHERE scope_key IN ({placeholders})",
+            tuple(expected),
+        )
+        found = {r.get("scope_key") for r in (rows or [])}
+        if all(k in found for k in expected):
+            return 0
+    except Exception:
+        pass
+    return write_user_freq_snapshots(presets=presets)
+
+
 def write_user_freq_snapshots(presets=USER_FREQ_PRESETS):
-    """写入全历史及常用周期（30/90/365 天）的用户下单次数分布快照，供前端秒开读取。"""
+    """写入全历史及常用周期（30/90/365 天）的用户下单次数分布快照（先DDL归还 -> 无连接计算 -> 单事务批量写入）。"""
     targets = [("all", None, None)]
     seen = {"all"}
     for d in presets:
@@ -2127,37 +2169,48 @@ def write_user_freq_snapshots(presets=USER_FREQ_PRESETS):
             seen.add(sk)
             targets.append(("period", s, e))
 
+    ddl_conn = _conn()
+    try:
+        with ddl_conn.cursor() as cur:
+            cur.execute(f"""
+                CREATE TABLE IF NOT EXISTS `{USER_FREQ_SNAPSHOT_TABLE}` (
+                  `scope_key`   VARCHAR(48)    NOT NULL COMMENT '范围键：all 或 p:YYYY-MM-DD:YYYY-MM-DD',
+                  `sort_order`  INT            NOT NULL COMMENT '档位排序 1-7',
+                  `bucket`      VARCHAR(24)    NOT NULL COMMENT '下单次数档位：1次/2次/3次/4次/5次/6-10次/10次以上',
+                  `users`       INT            NOT NULL DEFAULT 0 COMMENT '去重下单用户数',
+                  `orders`      INT            NOT NULL DEFAULT 0 COMMENT '订单数合计',
+                  `gmv`         DECIMAL(16, 2) NOT NULL DEFAULT 0.00 COMMENT '实收金额合计(receipt)',
+                  `total_users` INT            NOT NULL DEFAULT 0 COMMENT '全历史累计总用户数（首单表计数）',
+                  `updated_at`  DATETIME       NOT NULL COMMENT '快照写入时间',
+                  PRIMARY KEY (`scope_key`, `sort_order`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='运营统计-用户下单次数分布快照'
+            """)
+        ddl_conn.commit()
+    finally:
+        ddl_conn.close()
+
+    computed = []
+    for scope, s, e in targets:
+        res = _user_order_frequency_live(scope, s, e)
+        sk = _user_freq_scope_key(scope, s, e)
+        computed.append((sk, res))
+
     conn = _conn()
     try:
-        cur = conn.cursor()
-        cur.execute(f"""
-            CREATE TABLE IF NOT EXISTS `{USER_FREQ_SNAPSHOT_TABLE}` (
-              `scope_key`   VARCHAR(48)    NOT NULL COMMENT '范围键：all 或 p:YYYY-MM-DD:YYYY-MM-DD',
-              `sort_order`  INT            NOT NULL COMMENT '档位排序 1-7',
-              `bucket`      VARCHAR(24)    NOT NULL COMMENT '下单次数档位：1次/2次/3次/4次/5次/6-10次/10次以上',
-              `users`       INT            NOT NULL DEFAULT 0 COMMENT '去重下单用户数',
-              `orders`      INT            NOT NULL DEFAULT 0 COMMENT '订单数合计',
-              `gmv`         DECIMAL(16, 2) NOT NULL DEFAULT 0.00 COMMENT '实收金额合计(receipt)',
-              `total_users` INT            NOT NULL DEFAULT 0 COMMENT '全历史累计总用户数（首单表计数）',
-              `updated_at`  DATETIME       NOT NULL COMMENT '快照写入时间',
-              PRIMARY KEY (`scope_key`, `sort_order`)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='运营统计-用户下单次数分布快照'
-        """)
-        for scope, s, e in targets:
-            res = _user_order_frequency_live(scope, s, e)
-            sk = _user_freq_scope_key(scope, s, e)
-            cur.execute(f"DELETE FROM {USER_FREQ_SNAPSHOT_TABLE} WHERE scope_key = %s", (sk,))
-            for b in res["buckets"]:
-                cur.execute(f"""
-                    INSERT INTO {USER_FREQ_SNAPSHOT_TABLE}
-                      (scope_key, sort_order, bucket, users, orders, gmv, total_users, updated_at)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, NOW())
-                """, (sk, b["sort_order"], b["bucket"], b["users"], b["orders"], b["gmv"], res["total_users"]))
+        with conn.cursor() as cur:
+            for sk, res in computed:
+                cur.execute(f"DELETE FROM {USER_FREQ_SNAPSHOT_TABLE} WHERE scope_key = %s", (sk,))
+                for b in res["buckets"]:
+                    cur.execute(f"""
+                        INSERT INTO {USER_FREQ_SNAPSHOT_TABLE}
+                          (scope_key, sort_order, bucket, users, orders, gmv, total_users, updated_at)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, NOW())
+                    """, (sk, b["sort_order"], b["bucket"], b["users"], b["orders"], b["gmv"], res["total_users"]))
         conn.commit()
     finally:
         conn.close()
     clear_cache()
-    return len(targets)
+    return len(computed)
 
 
 def get_user_order_frequency(days=365, start=None, end=None, scope="period"):
@@ -3882,8 +3935,13 @@ def get_unpaid_orders_page(days=90, start=None, end=None, page=1, page_size=20, 
     return {"rows": out, "total": _num(total_row.get("c")), "page": page, "page_size": page_size}
 
 
+def _escape_like(val):
+    """转义 SQL LIKE 通配符，防止用户输入 % / _ 破坏筛选语义。"""
+    return str(val or "").replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def get_unrenewed_accounts_page(month, page=1, page_size=20, q=""):
-    """到期未续订名单分页查询（SQL 级 COUNT / 搜索 / LIMIT OFFSET，无 5000 行内存截断）。"""
+    """到期未续订名单分页查询（按月缓存基础集合减少翻页重扫，并兜底收货手机号）。"""
     try:
         m0 = date.fromisoformat(str(month)[:7] + "-01")
     except Exception:
@@ -3891,66 +3949,65 @@ def get_unrenewed_accounts_page(month, page=1, page_size=20, q=""):
     m_str = m0.strftime("%Y-%m")
     page = max(1, int(page or 1))
     page_size = max(1, min(int(page_size or 20), 200))
-    offset = (page - 1) * page_size
     nxt = date(m0.year + 1, 1, 1) if m0.month == 12 else date(m0.year, m0.month + 1, 1)
     kw = (q or "").strip()
-    kw_sql = ""
-    kw_args = ()
-    if kw:
-        like = f"%{kw}%"
-        kw_sql = " AND (COALESCE(s.name, '') LIKE %s OR e.grade_name LIKE %s OR CAST(e.uid AS CHAR) LIKE %s)"
-        kw_args = (like, like, like)
 
-    base_sql = f"""
-        FROM (
-          SELECT uid,
-                 MAX(provide_end_time)         AS expire_end,
-                 MAX(created_at)               AS last_created,
-                 MAX(school_id)                AS school_id,
-                 COALESCE(MAX(grade_name), '') AS grade_name,
-                 MAX(child_mobile)             AS mobile
-          FROM qrzd_trade
-          WHERE status = 0
-            AND trade_status IN {STATUS_SQL}
-            AND provide_end_time IS NOT NULL
-            AND uid IS NOT NULL
-            AND provide_end_time >= %s
-            AND provide_end_time <  %s
-          GROUP BY uid
-        ) e
-        LEFT JOIN qrzd_school s ON s.id = e.school_id
-        WHERE NOT EXISTS (
-          SELECT 1 FROM qrzd_trade r
-          WHERE r.uid = e.uid
-            AND r.status = 0
-            AND r.trade_status IN {STATUS_SQL}
-            AND r.created_at > e.last_created
-            AND r.created_at <= DATE_ADD(e.expire_end, INTERVAL {SUB_RENEW_WINDOW_DAYS} DAY)
-        )
-        {kw_sql}
-    """
-    base_args = (m0.isoformat(), nxt.isoformat()) + kw_args
-    tot_row = _one(f"SELECT COUNT(*) AS c {base_sql}", base_args)
-    rows = _query(
-        f"SELECT e.uid, e.school_id, e.grade_name, e.expire_end, e.mobile, "
-        f"s.name AS school_name, s.province_name, s.city_name "
-        f"{base_sql} ORDER BY e.expire_end ASC, e.uid ASC LIMIT %s OFFSET %s",
-        base_args + (page_size, offset),
-    )
-    out = [{
-        "uid": r["uid"],
-        "school_id": r["school_id"],
-        "school_name": r["school_name"] or f"学校#{r['school_id']}",
-        "province_name": r["province_name"] or "",
-        "city_name": r["city_name"] or "",
-        "grade_name": r["grade_name"] or "",
-        "expire_end": r["expire_end"].strftime("%Y-%m-%d") if hasattr(r["expire_end"], "strftime") else str(r["expire_end"])[:10],
-        "mobile": _mask_mobile(r["mobile"]),
-    } for r in rows]
+    def _load_month_base():
+        rows = _query(f"""
+            SELECT e.uid, e.school_id, e.grade_name, e.expire_end, e.mobile,
+                   s.name AS school_name, s.province_name, s.city_name
+            FROM (
+              SELECT uid,
+                     MAX(provide_end_time)         AS expire_end,
+                     MAX(created_at)               AS last_created,
+                     MAX(school_id)                AS school_id,
+                     COALESCE(MAX(grade_name), '') AS grade_name,
+                     COALESCE(NULLIF(MAX(child_mobile), ''), MAX(consignee_mobile)) AS mobile
+              FROM qrzd_trade
+              WHERE status = 0
+                AND trade_status IN {STATUS_SQL}
+                AND provide_end_time IS NOT NULL
+                AND uid IS NOT NULL
+                AND provide_end_time >= %s
+                AND provide_end_time <  %s
+              GROUP BY uid
+            ) e
+            LEFT JOIN qrzd_school s ON s.id = e.school_id
+            WHERE NOT EXISTS (
+              SELECT 1 FROM qrzd_trade r
+              WHERE r.uid = e.uid
+                AND r.status = 0
+                AND r.trade_status IN {STATUS_SQL}
+                AND r.created_at > e.last_created
+                AND r.created_at <= DATE_ADD(e.expire_end, INTERVAL {SUB_RENEW_WINDOW_DAYS} DAY)
+            )
+            ORDER BY e.expire_end ASC, e.uid ASC
+        """, (m0.isoformat(), nxt.isoformat()))
+        return [{
+            "uid": r["uid"],
+            "school_id": r["school_id"],
+            "school_name": r["school_name"] or f"学校#{r['school_id']}",
+            "province_name": r["province_name"] or "",
+            "city_name": r["city_name"] or "",
+            "grade_name": r["grade_name"] or "",
+            "expire_end": r["expire_end"].strftime("%Y-%m-%d") if hasattr(r["expire_end"], "strftime") else str(r["expire_end"])[:10],
+            "mobile": _mask_mobile(r["mobile"]),
+        } for r in (rows or [])]
+
+    all_rows = _cache(f"unrenewed_month_all:{m_str}", 120, _load_month_base)
+    if kw:
+        kl = kw.lower()
+        filtered = [
+            r for r in all_rows
+            if kl in r["school_name"].lower() or kl in r["grade_name"].lower() or kl in str(r["uid"])
+        ]
+    else:
+        filtered = all_rows
+    offset = (page - 1) * page_size
     return {
         "month": m_str,
-        "rows": out,
-        "total": _num(tot_row.get("c")) if tot_row else 0,
+        "rows": filtered[offset:offset + page_size],
+        "total": len(filtered),
         "page": page,
         "page_size": page_size,
     }

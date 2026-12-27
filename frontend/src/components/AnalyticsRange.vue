@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useRouteState } from '../composables/useRouteState'
 import Icon from './Icon.vue'
 
@@ -10,7 +10,13 @@ const PRESET_DAYS = { today: 1, '7d': 7, '30d': 30, '90d': 90, '365d': 365 }
 const props = defineProps({
   initialDays: { type: Number, default: 90 },
   initialKey: { type: String, default: '90d' },
-  loading: { type: Boolean, default: false }
+  loading: { type: Boolean, default: false },
+  dataAsOf: { type: String, default: '' }
+})
+const freshnessText = computed(() => {
+  const s = String(props.dataAsOf || '').trim()
+  if (!s) return ''
+  return s.length >= 16 ? `宽表截至 ${s.slice(5, 16)}` : `宽表截至 ${s.slice(0, 10)}`
 })
 const emit = defineEmits(['change', 'refresh'])
 
@@ -150,39 +156,58 @@ function applyCustom() {
   emit('change', { days: d, start: s, end: e })
 }
 
-onMounted(() => {
-  const t = today()
-  customEnd.value = fmtDate(t)
-  customStart.value = fmtDate(addDays(t, -29))
-  const q = routeQuery.value || {}
-  if (DATE_RE.test(q.start || '') && DATE_RE.test(q.end || '')) {
-    let s = q.start
-    let e = q.end
+function syncFromQuery(q = routeQuery.value) {
+  const query = q || {}
+  if (DATE_RE.test(query.start || '') && DATE_RE.test(query.end || '')) {
+    let s = query.start
+    let e = query.end
     if (s > e) { const tmp = s; s = e; e = tmp }
     const d = diffDays(parseLocalDate(s), parseLocalDate(e))
     if (d >= 1 && d <= 1095) {
       active.value = 'custom'
+      prevActive.value = 'custom'
       days.value = d
       customStart.value = s
       customEnd.value = e
       customRange.value = { start: s, end: e }
+      showCustom.value = false
       return
     }
   }
-  const presetKey = q.range && presets.some(p => p.key === q.range && p.key !== 'custom') ? q.range : ''
-  const qDays = Number(q.days)
+  const presetKey = query.range && presets.some(p => p.key === query.range && p.key !== 'custom') ? query.range : ''
+  const qDays = Number(query.days)
   if (presetKey) {
     active.value = presetKey
+    prevActive.value = presetKey
+    customRange.value = null
+    showCustom.value = false
     if (PRESET_DAYS[presetKey]) days.value = PRESET_DAYS[presetKey]
     else if (presetKey === 'quarter') days.value = quarterDays()
     else if (presetKey === 'semester') days.value = semesterDays()
   } else if (Number.isFinite(qDays) && qDays >= 1 && qDays <= 1095) {
     const rounded = Math.round(qDays)
     days.value = rounded
+    customRange.value = null
+    showCustom.value = false
     const matched = Object.entries(PRESET_DAYS).find(([, v]) => v === rounded)
     active.value = matched ? matched[0] : (rounded === quarterDays() ? 'quarter' : (rounded === semesterDays() ? 'semester' : ''))
+    prevActive.value = active.value
+  } else {
+    active.value = props.initialKey
+    prevActive.value = props.initialKey
+    days.value = props.initialDays
+    customRange.value = null
+    showCustom.value = false
   }
+}
+
+onMounted(() => {
+  const t = today()
+  customEnd.value = fmtDate(t)
+  customStart.value = fmtDate(addDays(t, -29))
+  syncFromQuery(routeQuery.value)
 })
+watch(routeQuery, (q) => syncFromQuery(q), { deep: true })
 </script>
 
 <template>
@@ -200,6 +225,7 @@ onMounted(() => {
       >{{ p.label }}</button>
     </div>
     <span class="range-period">{{ rangeText }}</span>
+    <span v-if="freshnessText" class="freshness-pill mono" :title="`底层宽表数据截至 ${dataAsOf}`">{{ freshnessText }}</span>
     <div class="range-actions">
       <button class="btn-outline" type="button" title="刷新当前数据" :disabled="loading" @click="emit('refresh')">
         <Icon name="refresh" :size="13" :class="{ 'spin-icon': loading }" />刷新
@@ -223,6 +249,15 @@ onMounted(() => {
 
 <style scoped>
 .range-sep { color: var(--text-muted); font-size: 12px; }
+.freshness-pill {
+  font-size: 11px;
+  color: var(--text-muted);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  padding: 2px 8px;
+  white-space: nowrap;
+}
 .range-custom-error {
   flex-basis: 100%;
   color: var(--status-err);

@@ -55,6 +55,7 @@ const data = ref(null)
 const baselineSummary = ref(null)
 const baselineMinDays = ref(30)
 const q = ref('')
+const appliedQ = ref('')
 const channel = ref('')
 const level = ref('')
 const minDays = ref(30)
@@ -95,10 +96,10 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const r = await api.getSilentMerchants(page.value, pageSize.value, q.value, channel.value, level.value, minDays.value)
+    const r = await api.getSilentMerchants(page.value, pageSize.value, appliedQ.value, channel.value, level.value, minDays.value)
     if (mySeq !== reqSeq) return
     data.value = r.data
-    if (!level.value && !q.value && !channel.value) {
+    if (!level.value && !appliedQ.value && !channel.value) {
       ++baselineReqSeq
       baselineSummary.value = r.data?.summary || null
       baselineMinDays.value = minDays.value
@@ -115,14 +116,24 @@ async function load() {
 }
 function syncQuery() {
   patchQuery({
-    q: q.value.trim(),
+    q: appliedQ.value,
     channel: channel.value,
     level: level.value,
     min_days: minDays.value !== 30 ? minDays.value : '',
     page: page.value > 1 ? page.value : ''
   })
 }
-function onFilter() { page.value = 1; syncQuery(); load() }
+function onFilter() { appliedQ.value = q.value.trim(); page.value = 1; syncQuery(); load() }
+function clearFilters() {
+  q.value = ''
+  appliedQ.value = ''
+  channel.value = ''
+  level.value = ''
+  minDays.value = 30
+  page.value = 1
+  syncQuery()
+  load()
+}
 function onPage(p) { page.value = p; syncQuery(); load() }
 function onPageSize(e) { pageSize.value = Number(e.target.value); page.value = 1; syncQuery(); load() }
 function goMerchantDetail(row) { navigateTo('detail', { merchant: row.name }) }
@@ -139,20 +150,20 @@ function selectTriage(nextLevel) {
   onFilter()
 }
 
-const hasFilter = computed(() => Boolean(q.value.trim() || channel.value || level.value || minDays.value !== 30))
+const hasFilter = computed(() => Boolean(appliedQ.value || channel.value || level.value || minDays.value !== 30))
 
 async function exportExcel() {
   if (exporting.value) return
   exporting.value = true
   try {
     const parts = [`min_days=${encodeURIComponent(minDays.value)}`]
-    if (q.value.trim()) parts.push(`q=${encodeURIComponent(q.value.trim())}`)
+    if (appliedQ.value) parts.push(`q=${encodeURIComponent(appliedQ.value)}`)
     if (channel.value) parts.push(`channel=${encodeURIComponent(channel.value)}`)
     if (level.value) parts.push(`level=${encodeURIComponent(level.value)}`)
     await api.downloadExport('silent_merchants', 90, null, null, '&' + parts.join('&'))
     showToast(hasFilter.value ? '已按当前筛选条件导出沉默商户明细' : `已导出全部沉默商户（≥${minDays.value} 天）明细`, 'success')
   } catch (e) {
-    error.value = e.message || '导出失败'
+    showToast(e.message || '导出失败', 'error')
   } finally {
     exporting.value = false
   }
@@ -188,7 +199,7 @@ function fmtDate(s) { return s || '—' }
 
 onMounted(() => {
   const rq = routeQuery.value || {}
-  if (rq.q) q.value = rq.q
+  if (rq.q) { q.value = rq.q; appliedQ.value = rq.q.trim() }
   if (rq.channel && ['abc', 'llpay'].includes(rq.channel)) channel.value = rq.channel
   if (rq.level && ['warn', 'high', 'danger'].includes(rq.level)) level.value = rq.level
   const md = Number(rq.min_days)
@@ -220,7 +231,10 @@ onMounted(() => {
         </p>
       </div>
       <div class="filters">
-        <input v-model="q" class="ipt" placeholder="搜索商户名称 / 商户号" @keyup.enter="onFilter" />
+        <div class="ipt-clear-wrap">
+          <input v-model="q" class="ipt" placeholder="搜索商户名称 / 商户号" @keyup.enter="onFilter" />
+          <button v-if="q" type="button" class="ipt-clear-btn" aria-label="清空关键词" @click="q = ''; onFilter()">×</button>
+        </div>
         <select v-model="channel" class="ipt" @change="onFilter">
           <option v-for="o in channelOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
         </select>
@@ -268,6 +282,9 @@ onMounted(() => {
           compact
           title="当前筛选条件下无沉默商户"
           description="可点击上方分诊卡或调整筛选条件"
+          :retry="hasFilter"
+          retry-text="清空筛选"
+          @retry="clearFilters"
         />
         <div v-else class="table-scroll table-sticky-first">
           <table class="data-table">
@@ -297,7 +314,7 @@ onMounted(() => {
                 </td>
                 <td>{{ r.channel_label }}</td>
                 <td class="mono">{{ fmtDate(r.last_order_date) }}</td>
-                <td class="num mono">{{ r.silent_days }}</td>
+                <td class="num mono">{{ r.silent_days }} 天</td>
                 <td><span class="badge-level" :class="'lv-' + r.level">{{ r.level_label }}</span></td>
                 <td class="num mono">{{ fmtNum(r.orders90) }}</td>
                 <td class="num mono">¥{{ fmtMoney(r.gmv90) }}</td>
@@ -363,6 +380,25 @@ onMounted(() => {
 .desc { font-size: 12px; color: var(--text-muted); margin: 10px 0 0; line-height: 1.6; }
 .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .filters .ipt { min-width: 140px; }
+.ipt-clear-wrap { position: relative; display: inline-flex; align-items: center; }
+.ipt-clear-wrap .ipt { padding-right: 28px; }
+.ipt-clear-btn {
+  position: absolute;
+  right: 6px;
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  line-height: 1;
+}
+.ipt-clear-btn:hover { background: var(--surface-hover); color: var(--text-main); }
 .badge-level { display: inline-block; padding: 2px 8px; border-radius: var(--radius-pill); font-size: 11px; white-space: nowrap; }
 .lv-warn { background: var(--status-warn-bg); color: var(--status-warn); }
 .lv-high { background: var(--status-warn-bg); color: var(--status-warn); font-weight: 600; }

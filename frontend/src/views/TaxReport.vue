@@ -1,8 +1,8 @@
 <script setup>
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onUnmounted } from 'vue'
 import { useStore, showToast } from '../store'
 import Icon from '../components/Icon.vue'
-import { lockBodyScroll } from '../composables/useScrollLock'
+import { lockBodyScroll, registerEscHandler } from '../composables/useScrollLock'
 
 const { state, launch } = useStore()
 const launching = ref(false)
@@ -10,6 +10,7 @@ const pendingMode = ref('')
 const currentMode = computed(() => state.activeTaskMode)
 const runStartLogId = computed(() => state.runStartLogId)
 let releaseScroll = null
+let releaseEsc = null
 
 const PIPELINE = [
   { key: 'abc', index: 1, title: '农行拉取', desc: '生成农行身份信息表与收入信息表' },
@@ -32,8 +33,8 @@ function stepStatus(key) {
       .filter(l => (l.id || 0) > runStartLogId.value)
       .map(l => String(l.msg || l.message || l.text || ''))
       .join('\n')
-    if (key === 'abc' && /连连|去重合并|GBK/.test(logs) && !/农行.*拉取/.test(logs.slice(-120))) return 'done'
-    if (key === 'll' && /去重合并|GBK/.test(logs)) return 'done'
+    if (key === 'abc' && /(开始.*连连|连连.*(?:拉取|开始)|去重合并|GBK)/.test(logs)) return 'done'
+    if (key === 'll' && /(去重合并|开始合并|GBK)/.test(logs)) return 'done'
     return 'active'
   }
   return state.lastSuccess === true ? 'done' : 'error'
@@ -44,12 +45,14 @@ function requestRun(mode) {
   if (mode === 'all' || mode === 'merge') {
     pendingMode.value = mode
     if (!releaseScroll) releaseScroll = lockBodyScroll()
+    if (!releaseEsc) releaseEsc = registerEscHandler(() => closeConfirm())
     return
   }
   run(mode)
 }
 function closeConfirm() {
   pendingMode.value = ''
+  if (releaseEsc) { releaseEsc(); releaseEsc = null }
   if (releaseScroll) { releaseScroll(); releaseScroll = null }
 }
 function confirmRun() {
@@ -57,12 +60,8 @@ function confirmRun() {
   closeConfirm()
   if (mode) run(mode)
 }
-function onKeydown(e) {
-  if (e.key === 'Escape' && pendingMode.value) closeConfirm()
-}
-onMounted(() => window.addEventListener('keydown', onKeydown))
 onUnmounted(() => {
-  window.removeEventListener('keydown', onKeydown)
+  if (releaseEsc) { releaseEsc(); releaseEsc = null }
   if (releaseScroll) { releaseScroll(); releaseScroll = null }
 })
 

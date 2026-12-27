@@ -220,7 +220,6 @@ def run_daily_refresh():
         ("28_refresh_product_daily.sql", lambda: _run_sql_file("28_refresh_product_daily.sql")),
         ("write_semester_retention_snapshot", lambda: stats_service.write_semester_retention_snapshot(8)),
         ("write_user_period_snapshots", lambda: stats_service.write_user_period_snapshots()),
-        ("write_user_freq_snapshots", lambda: stats_service.write_user_freq_snapshots()),
         ("write_product_period_snapshots", lambda: stats_service.write_product_period_snapshots()),
         ("write_rfm_snapshot", lambda: stats_service.write_rfm_snapshot()),
     ):
@@ -231,6 +230,14 @@ def run_daily_refresh():
         except Exception as ex:
             traceback.print_exc()
             critical_errors.append(f"{step_name}: {ex}")
+    for opt_name, opt_runner in (
+        ("write_user_freq_snapshots", lambda: stats_service.write_user_freq_snapshots()),
+    ):
+        try:
+            opt_runner()
+        except Exception as ex:
+            traceback.print_exc()
+            partial_errors.append(f"{opt_name}: {ex}")
     try:
         import dq
         dq.run_checks()
@@ -259,6 +266,11 @@ def run_today_refresh():
     except Exception as ex:
         traceback.print_exc()
         partial_errors.append(f"write_product_period_snapshots: {ex}")
+    try:
+        stats_service.ensure_user_freq_snapshots_today()
+    except Exception as ex:
+        traceback.print_exc()
+        partial_errors.append(f"ensure_user_freq_snapshots_today: {ex}")
     if partial_errors:
         return {"statements": n, "partial_errors": partial_errors}
     return n

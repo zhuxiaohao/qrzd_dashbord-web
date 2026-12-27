@@ -21,6 +21,19 @@ async function copyLogs() {
   }
 }
 const bodyRef = ref(null)
+const showJumpBottom = ref(false)
+
+function updateJumpFlag() {
+  const el = bodyRef.value
+  if (!el) { showJumpBottom.value = false; return }
+  showJumpBottom.value = (el.scrollHeight - el.scrollTop - el.clientHeight) >= 60
+}
+
+function jumpToBottom() {
+  if (!bodyRef.value) return
+  bodyRef.value.scrollTop = bodyRef.value.scrollHeight
+  showJumpBottom.value = false
+}
 
 function levelClass(level) {
   const l = (level || 'INFO').toUpperCase()
@@ -33,13 +46,19 @@ function levelClass(level) {
 onMounted(async () => {
   await nextTick()
   if (bodyRef.value) bodyRef.value.scrollTop = bodyRef.value.scrollHeight
+  updateJumpFlag()
 })
 
 watch(() => state.lastLogId, async () => {
   const el = bodyRef.value
   const nearBottom = !el || (el.scrollHeight - el.scrollTop - el.clientHeight < 40)
   await nextTick()
-  if (bodyRef.value && nearBottom) bodyRef.value.scrollTop = bodyRef.value.scrollHeight
+  if (bodyRef.value && nearBottom) {
+    bodyRef.value.scrollTop = bodyRef.value.scrollHeight
+    showJumpBottom.value = false
+  } else {
+    updateJumpFlag()
+  }
 })
 </script>
 
@@ -51,18 +70,21 @@ watch(() => state.lastLogId, async () => {
         <button class="console-clear-btn" type="button" @click="copyLogs" title="复制全部日志" :disabled="!state.logs.length">
           <Icon name="file" :size="12" />复制日志
         </button>
-        <button class="console-clear-btn" type="button" @click="clearLogs" title="清空日志">
+        <button class="console-clear-btn" type="button" @click="clearLogs" title="清空日志" :disabled="!state.logs.length || state.running">
           <Icon name="trash" :size="12" />清空日志
         </button>
       </div>
     </div>
-    <div class="console-body" ref="bodyRef">
-      <div v-if="!state.logs.length" class="console-empty">等待任务执行，运行日志将在此处输出。</div>
-      <div v-for="log in state.logs" :key="log.id" class="log-line" :class="levelClass(log.level)">
-        <span class="log-time">[{{ log.time }}]</span>
-        <span class="log-level">{{ (log.level || 'INFO').toUpperCase() }}</span>
-        <span class="log-msg">{{ log.msg }}</span>
+    <div class="console-body-wrap">
+      <div class="console-body" ref="bodyRef" @scroll="updateJumpFlag">
+        <div v-if="!state.logs.length" class="console-empty">等待任务执行，运行日志将在此处输出。</div>
+        <div v-for="log in state.logs" :key="log.id" class="log-line" :class="levelClass(log.level)">
+          <span class="log-time">[{{ log.time }}]</span>
+          <span class="log-level">{{ (log.level || 'INFO').toUpperCase() }}</span>
+          <span class="log-msg">{{ log.msg }}</span>
+        </div>
       </div>
+      <button v-if="showJumpBottom" type="button" class="jump-bottom-btn" @click="jumpToBottom">↓ 回到底部</button>
     </div>
   </div>
 </template>
@@ -81,7 +103,22 @@ watch(() => state.lastLogId, async () => {
 .console-head h3 svg { color: #60A5FA; }
 .console-count { background: #1E293B; color: #94A3B8; }
 .console-actions { display: flex; align-items: center; gap: 6px; }
+.console-body-wrap { position: relative; }
 .console-body { background: #0B1220; }
+.jump-bottom-btn {
+  position: absolute;
+  right: 12px;
+  bottom: 10px;
+  border: 1px solid #334155;
+  border-radius: var(--radius-pill);
+  background: rgba(15, 23, 42, 0.92);
+  color: #E2E8F0;
+  font-size: 11px;
+  padding: 4px 10px;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+}
+.jump-bottom-btn:hover { border-color: #60A5FA; color: #FFFFFF; }
 .console-body::-webkit-scrollbar-thumb { background: #334155; }
 .console-body .console-empty { color: #94A3B8; }
 .console-body .log-line {

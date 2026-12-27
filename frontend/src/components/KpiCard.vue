@@ -53,7 +53,7 @@ const deltaInfo = computed(() => {
     const abs = Math.abs(n)
     const rounded = Number(abs.toFixed(1))
     direction = rounded === 0 ? 0 : (n > 0 ? 1 : -1)
-    text = `${direction > 0 ? '+' : direction < 0 ? '-' : ''}${Number.isInteger(rounded) ? rounded : rounded.toFixed(1)}%`
+    text = `${direction > 0 ? '+' : direction < 0 ? '-' : ''}${rounded.toFixed(1)}%`
   } else {
     text = String(props.delta)
     const signMatch = text.match(/([+-])\s*(\d+(?:\.\d+)?)\s*%?/)

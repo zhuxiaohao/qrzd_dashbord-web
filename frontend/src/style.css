@@ -56,6 +56,18 @@
   /* 字体系统：英文无衬线，数字等宽 */
   --font-ui: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
   --font-mono: "JetBrains Mono", "SFMono-Regular", ui-monospace, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+
+  /* 全局统一 z-index 层级 */
+  --z-topbar: 20;
+  --z-sidebar: 30;
+  --z-pop-mask: 49;
+  --z-sidebar-mask: 60;
+  --z-sidebar-mobile: 70;
+  --z-screen: 100;
+  --z-popover: 120;
+  --z-drawer: 1000;
+  --z-modal: 1100;
+  --z-toast: 1300;
 }
 
 * { box-sizing: border-box; }
@@ -309,7 +321,7 @@ button, input, select { font-family: inherit; }
   border-bottom: 1px solid var(--border);
   position: sticky;
   top: 0;
-  z-index: 20;
+  z-index: var(--z-topbar);
 }
 .topbar-inner {
   width: 100%;
@@ -447,10 +459,43 @@ button, input, select { font-family: inherit; }
   gap: var(--gap-md);
 }
 
-/* 全局 z-index 层级表：topbar 20 -> sidebar 30 -> mask 49 -> screen 100 -> popover 120 -> drawer 1000 -> modal 1100 -> toast 1300 */
+/* 全局 z-index 层级表（由 :root --z-* 令牌统一驱动） */
 :focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
+}
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+  outline: none;
+}
+.btn-primary:active:not(:disabled),
+.btn-outline:active:not(:disabled),
+.btn-mini:active:not(:disabled) {
+  transform: scale(0.985);
+}
+.sidebar-nav,
+.drawer-body,
+.file-list,
+.ss-list {
+  scrollbar-width: thin;
+  scrollbar-color: #CBD5E1 transparent;
+}
+.sidebar-nav::-webkit-scrollbar,
+.drawer-body::-webkit-scrollbar,
+.file-list::-webkit-scrollbar,
+.ss-list::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.sidebar-nav::-webkit-scrollbar-thumb,
+.drawer-body::-webkit-scrollbar-thumb,
+.file-list::-webkit-scrollbar-thumb,
+.ss-list::-webkit-scrollbar-thumb {
+  background: #CBD5E1;
+  border-radius: 9999px;
 }
 /* 报表与导出双栏工作台 */
 .report-layout {
@@ -852,7 +897,7 @@ button, input, select { font-family: inherit; }
   position: absolute;
   top: calc(100% + 6px);
   left: 0;
-  z-index: 50;
+  z-index: var(--z-popover);
   background: var(--card-bg);
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
@@ -902,7 +947,7 @@ button, input, select { font-family: inherit; }
   position: fixed;
   inset: 0;
   background: transparent;
-  z-index: 49;
+  z-index: var(--z-pop-mask);
 }
 
 .btn-mini {
@@ -1300,7 +1345,7 @@ button, input, select { font-family: inherit; }
 }
 .kpi-tag {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 500;
   letter-spacing: 0.04em;
   color: var(--text-muted);
@@ -1586,7 +1631,7 @@ button, input, select { font-family: inherit; }
     display: block;
     position: fixed;
     inset: 0;
-    z-index: 60;
+    z-index: var(--z-sidebar-mask);
     background: rgba(15, 23, 42, 0.36);
   }
   .sidebar {
@@ -1594,7 +1639,7 @@ button, input, select { font-family: inherit; }
     top: 0;
     left: 0;
     bottom: 0;
-    z-index: 70;
+    z-index: var(--z-sidebar-mobile);
     width: 248px;
     height: 100dvh;
     padding-bottom: env(safe-area-inset-bottom);
@@ -1774,7 +1819,7 @@ button, input, select { font-family: inherit; }
     display: block;
     position: fixed;
     inset: 0;
-    z-index: 110;
+    z-index: var(--z-pop-mask);
     background: rgba(15, 23, 42, 0.36);
   }
   .date-pop,
@@ -1787,7 +1832,7 @@ button, input, select { font-family: inherit; }
     width: min(320px, calc(100vw - 24px));
     max-height: calc(100dvh - 24px);
     overflow-y: auto;
-    z-index: 120;
+    z-index: var(--z-popover);
     box-shadow: 0 20px 48px rgba(15, 23, 42, 0.28);
   }
   /* 移动端点击区域放大：复选框 15px 太小，手指不易点中 */
@@ -1855,6 +1900,11 @@ button, input, select { font-family: inherit; }
   background-size: 200% 100%;
   animation: skeletonSweep 1.5s ease-in-out infinite;
   border-radius: var(--radius-control);
+}
+.is-dark .skeleton-shimmer,
+.screen-root .skeleton-shimmer {
+  background: linear-gradient(90deg, rgba(30, 41, 59, 0.72) 25%, rgba(51, 65, 85, 0.92) 50%, rgba(30, 41, 59, 0.72) 75%);
+  background-size: 200% 100%;
 }
 .spin-icon { animation: spinRound 0.85s linear infinite; }
 

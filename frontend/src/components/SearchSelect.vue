@@ -74,6 +74,8 @@ function onTriggerKeydown(e) {
 function onKeydown(e) {
   if (!open.value) return
   if (e.key === 'Escape') {
+    e.preventDefault()
+    e.stopPropagation()
     open.value = false
     nextTick(() => triggerRef.value && triggerRef.value.focus())
   } else if (e.key === 'ArrowDown') {
@@ -236,7 +238,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', onDocClick))
   top: calc(100% + 4px);
   left: 0;
   right: 0;
-  z-index: 60;
+  z-index: var(--z-popover);
   background: var(--card-bg);
   border: 1px solid var(--border);
   border-radius: var(--radius-card);

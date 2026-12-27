@@ -180,7 +180,7 @@ const growthOption = computed(() => {
     series: [
       barSeries('GMV同比', ms.map(m => ({
         value: m.gmv_yoy,
-        itemStyle: { color: (m.gmv_yoy || 0) >= 0 ? '#10B981' : '#EF4444', borderRadius: [6, 6, 0, 0] }
+        itemStyle: { color: (m.gmv_yoy || 0) >= 0 ? CHART_COLORS.success : CHART_COLORS.danger, borderRadius: [6, 6, 0, 0] }
       })), {
         barMaxWidth: 16,
         markLine: {

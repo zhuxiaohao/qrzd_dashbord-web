@@ -14,7 +14,8 @@ export const CHART_COLORS = {
   slateDark: '#334155',
   gridLine: '#F1F5F9',
   axisLine: '#E2E8F0',
-  // 语义告警/退款（仅用于退款、异常、负向指标）
+  // 语义告警/成功/退款（仅用于状态、涨跌与告警）
+  success: '#10B981',
   danger: '#DC2626',
   dangerSoft: 'rgba(220, 38, 38, 0.25)',
   // 深色大屏专用
@@ -198,7 +199,12 @@ export function hbarRankOption(items, opts = {}) {
   } = opts
   const arr = [...(items || [])].reverse()
   return {
-    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, ...BASE_TOOLTIP },
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+      ...BASE_TOOLTIP,
+      valueFormatter: v => (v == null ? '—' : String(valueFmt(v)))
+    },
     grid: { left: 8, right: rightPad, bottom: 8, top: 24, containLabel: true },
     xAxis: valueAxis({ formatter: valueFmt }),
     yAxis: {
@@ -255,7 +261,11 @@ export function columnOption(labels, values, opts = {}) {
     ...rest
   } = opts
   return {
-    tooltip: { trigger: 'axis', ...BASE_TOOLTIP },
+    tooltip: {
+      trigger: 'axis',
+      ...BASE_TOOLTIP,
+      valueFormatter: v => (v == null ? '—' : String(valueFmt(v)))
+    },
     ...(legend ? { legend: topLegend(legend) } : {}),
     grid: cartesianGrid(top),
     xAxis: categoryAxis(labels, {

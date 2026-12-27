@@ -253,7 +253,7 @@ const provinceBarOption = computed(() => {
   const list = [...(data.value?.provinces || [])].sort((a, b) => Number(b.gmv || 0) - Number(a.gmv || 0)).slice(0, 15)
   const opt = hbarRankOption(
     list.map(p => ({ name: p.province_name, value: p.gmv })),
-    { seriesName: 'GMV', valueFmt: fmtMoney, rightPad: 64, maxLabelLen: 40 }
+    { seriesName: 'GMV', valueFmt: v => '¥' + fmtMoney(v), rightPad: 72, maxLabelLen: 40 }
   )
   const selectedName = selectedProvince.value?.province_name
   const ordered = [...list].reverse()
@@ -274,7 +274,7 @@ const displayCities = computed(() => (
 
 const cityBarOption = computed(() => hbarRankOption(
   [...(displayCities.value || [])].slice(0, 15).map(c => ({ name: c.city_name, value: c.gmv })),
-  { seriesName: 'GMV', color: CHART_COLORS.slateDark, valueFmt: fmtMoney, rightPad: 64, maxLabelLen: 40 }
+  { seriesName: 'GMV', color: CHART_COLORS.slateDark, valueFmt: v => '¥' + fmtMoney(v), rightPad: 72, maxLabelLen: 40 }
 ))
 
 function onMapClick(params) {
@@ -302,7 +302,7 @@ function onProvinceBarClick(params) {
   <div class="analytics-page">
     <div v-if="error" class="error-banner">{{ error }}</div>
 
-    <AnalyticsRange :initial-days="90" initial-key="90d" :loading="loading" @change="onRegionRangeChange" @refresh="refresh">
+    <AnalyticsRange :initial-days="90" initial-key="90d" :loading="loading" :data-as-of="data?.data_as_of || ''" @change="onRegionRangeChange" @refresh="refresh">
       <template #actions>
         <button class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中...' : '导出明细 Excel' }}</button>
       </template>

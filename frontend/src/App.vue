@@ -221,8 +221,9 @@ watch(current, (v) => {
   if (v === 'screen') {
     mobileMenuOpen.value = false
     runPanelOpen.value = false
-  } else if (!state.running) {
-    runPanelOpen.value = false
+  } else {
+    if (!state.running) runPanelOpen.value = false
+    if (typeof window !== 'undefined') window.scrollTo(0, 0)
   }
 })
 

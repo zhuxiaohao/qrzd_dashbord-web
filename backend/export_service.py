@@ -89,7 +89,7 @@ def _build_business(days, start=None, end=None):
 
 
 def _build_product(days, start=None, end=None):
-    d = stats_service.get_product_analytics(days, limit=500, start=start, end=end)
+    d = stats_service.get_product_analytics(days, limit=500, start=start, end=end, max_limit=500)
     wb = Workbook()
     ws = wb.active
     ws.title = "套餐排行"
@@ -332,9 +332,11 @@ def _build_unrenewed(days, start=None, end=None, month=None):
           r["grade_name"], r["expire_end"], r["mobile"]] for r in d["rows"]],
     )
     ws.append([])
-    ws.append([f'期满月份 {d["month"]}（续订观察期 {d["window_days"]} 天，'
-               + ("观察期已满" if d["mature"] else "观察期未满，续订率还会上升")
-               + "，手机号已脱敏，仅展示前 2000 条）"])
+    ws.append([core_service.sanitize_spreadsheet_cell(
+        f'期满月份 {d["month"]}（续订观察期 {d["window_days"]} 天，'
+        + ("观察期已满" if d["mature"] else "观察期未满，续订率还会上升")
+        + "，手机号已脱敏，仅展示前 2000 条）"
+    )])
     return _save(wb), f"未续订名单_{d['month']}.xlsx"
 
 

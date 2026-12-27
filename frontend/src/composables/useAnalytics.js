@@ -1,6 +1,6 @@
 // 分析页通用组合式：统一管理「时间范围 + 数据/加载/错误状态 + 加载 + 导出」。
 // 8 个分析页原本各自复制了 ~25 行同样的样板代码，这里收敛为一处。
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, watch } from 'vue'
 import * as api from '../api'
 import { useRouteState } from './useRouteState'
 import { showToast } from '../store'
@@ -159,7 +159,7 @@ export function useAnalytics(topic, fetcher, options = {}) {
         if (inflightRequests.get(key) === reqPromise) inflightRequests.delete(key)
       }
       if (mySeq !== reqSeq) return
-      if (epoch === cacheEpoch) {
+      if (epoch === cacheEpoch && res && res.data !== undefined) {
         if (analyticsCache.has(key)) analyticsCache.delete(key)
         analyticsCache.set(key, { ts: Date.now(), data: res.data })
         while (analyticsCache.size > CACHE_MAX_ENTRIES) {
@@ -167,8 +167,11 @@ export function useAnalytics(topic, fetcher, options = {}) {
           analyticsCache.delete(oldestKey)
         }
       }
-      data.value = res.data
-      if (onLoaded) await onLoaded(res.data, { ...range.value })
+      data.value = res?.data ?? null
+      if (onLoaded && res && res.data !== undefined) {
+        try { await onLoaded(res.data, { ...range.value }) }
+        catch (cbErr) { error.value = cbErr?.message || '关联数据加载失败' }
+      }
     } catch (e) {
       if (mySeq !== reqSeq) return
       error.value = e.message || '加载失败'
@@ -199,6 +202,18 @@ export function useAnalytics(topic, fetcher, options = {}) {
   }
 
   if (autoLoad) onMounted(() => load())
+
+  watch(routeQuery, (q) => {
+    const next = resolveInitialRange(days, q)
+    if (
+      next.days !== range.value.days ||
+      (next.start || null) !== (range.value.start || null) ||
+      (next.end || null) !== (range.value.end || null)
+    ) {
+      range.value = next
+      load()
+    }
+  }, { deep: true })
 
   return { range, data, loading, exporting, error, load, refresh, onRangeChange, exportExcel }
 }

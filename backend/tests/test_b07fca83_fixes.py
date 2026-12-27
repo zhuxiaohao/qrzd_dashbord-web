@@ -42,7 +42,7 @@ class TestB07fca83Fixes(unittest.TestCase):
         }
         with patch.object(stats_service, "get_product_analytics", return_value=fake) as mock_fn:
             buf, fname = export_service._build_product(90, "2026-09-27", "2026-12-25")
-        mock_fn.assert_called_once_with(90, limit=500, start="2026-09-27", end="2026-12-25")
+        mock_fn.assert_called_once_with(90, limit=500, start="2026-09-27", end="2026-12-25", max_limit=500)
         self.assertTrue(fname.endswith(".xlsx"))
         wb = load_workbook(io.BytesIO(buf))
         self.assertEqual(wb.sheetnames, ["套餐排行", "杂志排行", "出版社排行", "年级分布", "退款商品TOP"])
@@ -106,6 +106,47 @@ class TestB07fca83Fixes(unittest.TestCase):
         self.assertIn(400, count_params)
         self.assertIn("2026-12-01 00:00:00", count_params)
         self.assertIn("2026-12-26 23:59:59", count_params)
+
+    def test_product_analytics_max_limit_and_press_field(self):
+        sample_sales = [
+            {"name": f"刊物{i}", "press": f"出版社{i}", "orders": 2, "quantity": 100 - i, "gmv": 50.0}
+            for i in range(60)
+        ]
+        with patch.object(stats_service, "_pack_ranking", return_value=[]), \
+             patch.object(stats_service, "_item_sales_agg", return_value=sample_sales), \
+             patch.object(stats_service, "_grade_agg", return_value=[]), \
+             patch.object(stats_service, "_item_refund_agg", return_value=[]):
+            default_res = stats_service.get_product_analytics(90, limit=500, start="2026-09-01", end="2026-11-30")
+            export_res = stats_service.get_product_analytics(90, limit=500, start="2026-09-01", end="2026-11-30", max_limit=500)
+        self.assertEqual(len(default_res["magazines"]), 50)
+        self.assertEqual(len(export_res["magazines"]), 60)
+        self.assertEqual(export_res["magazines"][0]["press"], "出版社0")
+
+    def test_user_freq_midnight_stale_fallback(self):
+        yesterday = date.today() - timedelta(days=1)
+        y_start = yesterday - timedelta(days=89)
+        y_key = stats_service._user_freq_scope_key("period", y_start, yesterday)
+        calls = []
+
+        def fake_query(sql, params=()):
+            calls.append(params[0] if params else "")
+            if params and params[0] == y_key:
+                return [{"sort_order": 1, "bucket": "1次", "users": 20, "orders": 20, "gmv": 2000.0, "total_users": 100, "updated_at": "2026-12-26 02:00:00"}]
+            return []
+
+        with patch.object(stats_service, "_query", side_effect=fake_query), \
+             patch.object(stats_service, "_user_order_frequency_live", side_effect=AssertionError("零点回退不应扫全表")):
+            res = stats_service.get_user_order_frequency(days=90, scope="period")
+        self.assertEqual(res["source"], "snapshot")
+        self.assertTrue(res.get("stale"))
+        self.assertEqual(len(calls), 2)
+
+    def test_sanitize_tab_prefix_and_audit_status_min(self):
+        import core_service
+        self.assertEqual(core_service.sanitize_spreadsheet_cell("\tcmd"), "'\tcmd")
+        self.assertEqual(core_service.sanitize_spreadsheet_cell("\r=1+1"), "'\r=1+1")
+        with self.assertRaises(ValueError):
+            audit_service.page(1, 20, status_min="bad")
 
     def test_finance_task_rejects_unmatched_merchant(self):
         req = server.TaskRequest(

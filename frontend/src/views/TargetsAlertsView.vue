@@ -9,7 +9,7 @@ import { fmtNum, fmtMoney, escapeHtml } from '../utils/format'
 import { CHART_COLORS, MONO_FONT, BASE_TOOLTIP, categoryAxis, valueAxis, topLegend, cartesianGrid, lineSeries, barSeries } from '../utils/chartTheme'
 import { useStore, showToast } from '../store'
 import { useRouteState } from '../composables/useRouteState'
-import { lockBodyScroll } from '../composables/useScrollLock'
+import { lockBodyScroll, registerEscHandler } from '../composables/useScrollLock'
 
 const { state } = useStore()
 const { navigateTo } = useRouteState()
@@ -28,7 +28,7 @@ const alertFilter = ref('all')
 async function loadAll() {
   loading.value = true
   error.value = ''
-  barReady.value = false
+  if (!target.value) barReady.value = false
   await Promise.all([loadTarget(), loadAlerts(), loadForecast()])
   loading.value = false
 }
@@ -37,9 +37,12 @@ async function loadTarget() {
   try {
     const r = await api.getTargetProgress()
     target.value = r.data
+  } catch (e) {
+    error.value = e.message || '目标进度加载失败'
+  } finally {
     await nextTick()
     requestAnimationFrame(() => requestAnimationFrame(() => { barReady.value = true }))
-  } catch (e) { error.value = e.message || '目标进度加载失败' }
+  }
 }
 
 async function loadAlerts() {
@@ -63,6 +66,7 @@ const editGmv = ref('')
 const modalError = ref('')
 const saving = ref(false)
 let releaseScroll = null
+let releaseEsc = null
 
 function openEditModal() {
   editMonth.value = target.value?.month || ''
@@ -71,18 +75,17 @@ function openEditModal() {
   modalError.value = ''
   editOpen.value = true
   if (!releaseScroll) releaseScroll = lockBodyScroll()
+  if (!releaseEsc) releaseEsc = registerEscHandler(() => closeEditModal())
 }
 function closeEditModal() {
   if (saving.value) return
   editOpen.value = false
+  if (releaseEsc) { releaseEsc(); releaseEsc = null }
   if (releaseScroll) { releaseScroll(); releaseScroll = null }
 }
-function onModalKeydown(e) {
-  if (e.key === 'Escape' && editOpen.value) closeEditModal()
-}
-onMounted(() => { window.addEventListener('keydown', onModalKeydown); loadAll() })
+onMounted(() => { loadAll() })
 onUnmounted(() => {
-  window.removeEventListener('keydown', onModalKeydown)
+  if (releaseEsc) { releaseEsc(); releaseEsc = null }
   if (releaseScroll) { releaseScroll(); releaseScroll = null }
 })
 
@@ -165,7 +168,7 @@ const forecastOption = computed(() => {
         const parts = [escapeHtml(months[i])]
         for (const p of ps) {
           if (p.value === null || p.value === undefined) continue
-          const unit = p.seriesName.includes('GMV') ? '¥' + fmtMoney(p.value) : fmtNum(p.value) + ' 单'
+          const unit = p.seriesName.includes('GMV') ? '¥' + fmtMoney(p.value) : fmtNum(p.value) + ' 笔'
           parts.push(`${p.marker}${escapeHtml(p.seriesName)} ${unit}`)
         }
         const fb = fc.find(x => x.month === months[i])
@@ -265,10 +268,10 @@ function jumpToAlert(alert) {
               </span>
             </div>
             <div class="kpi-value">
-              {{ it.key === 'gmv' ? '¥' + fmtMoney(it.actual) : fmtNum(it.actual) }}
+              {{ it.key === 'gmv' ? '¥' + fmtMoney(it.actual) : fmtNum(it.actual) + ' 笔' }}
             </div>
             <div class="kpi-caption">
-              目标 <span class="mono">{{ it.key === 'gmv' ? '¥' + fmtMoney(it.target) : fmtNum(it.target) }}</span>
+              目标 <span class="mono">{{ it.key === 'gmv' ? '¥' + fmtMoney(it.target) : fmtNum(it.target) + ' 笔' }}</span>
               · 完成 <b class="growth" :class="isAhead(it, target.time_progress) ? 'up' : 'down'">{{ pct(it.completion) }}</b>
             </div>
             <div class="kpi-caption mono projected">{{ projectedCaption(it) }}</div>
@@ -305,7 +308,7 @@ function jumpToAlert(alert) {
         </div>
         <EmptyState v-if="!visibleAlerts.length" compact title="当前筛选下无预警" description="各项指标正常" />
         <div v-else class="alert-list">
-          <div v-for="(a, i) in visibleAlerts" :key="i" class="alert-item" :class="'lv-' + a.level">
+          <div v-for="(a, i) in visibleAlerts" :key="`${a.category}:${a.level}:${a.title}:${i}`" class="alert-item" :class="'lv-' + a.level">
             <span class="alert-level">{{ levelText[a.level] || a.level }}</span>
             <div class="alert-body">
               <b>{{ a.title }}</b>

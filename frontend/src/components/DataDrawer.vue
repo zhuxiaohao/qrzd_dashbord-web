@@ -210,7 +210,7 @@ function cellText(col, row) {
 .drawer-mask {
   position: fixed;
   inset: 0;
-  z-index: 1000;
+  z-index: var(--z-drawer);
   background: rgba(15, 23, 42, 0.36);
   backdrop-filter: blur(3px);
   -webkit-backdrop-filter: blur(3px);

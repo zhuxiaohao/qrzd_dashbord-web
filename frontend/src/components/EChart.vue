@@ -191,8 +191,19 @@ function handleResize() {
   const shortChanged = h > 0 && (lastShort === null || isShort !== lastShort)
   if (narrowChanged || shortChanged) {
     render()
+  } else {
+    chart.resize()
   }
-  chart.resize()
+}
+
+let renderQueued = false
+function scheduleRender() {
+  if (renderQueued) return
+  renderQueued = true
+  nextTick(() => {
+    renderQueued = false
+    render()
+  })
 }
 
 onMounted(async () => {
@@ -206,7 +217,7 @@ onMounted(async () => {
   resizeObserver.observe(el.value)
 })
 
-watch(() => [props.option, props.dark], () => render(), { deep: true })
+watch(() => [props.option, props.dark], () => scheduleRender())
 watch(() => [props.loading, props.empty], () => {
   if (!props.loading && !props.empty) nextTick(render)
 })

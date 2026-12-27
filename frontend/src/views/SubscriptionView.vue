@@ -144,7 +144,7 @@ const { range, data, loading, exporting, error, refresh, onRangeChange, exportEx
       const mature = opts.filter(m => m.mature)
       const pick = mature.length ? mature[mature.length - 1] : opts[opts.length - 1]
       if (pick) {
-        selectedMonth.value = pick.month
+        if (!opts.some(m => m.month === selectedMonth.value)) selectedMonth.value = pick.month
         loadUnrenewed()
       } else {
         selectedMonth.value = ''
@@ -346,7 +346,7 @@ const filteredUnrenewed = computed(() => {
   <div class="analytics-page">
     <div v-if="error" class="error-banner">{{ error }}</div>
 
-    <AnalyticsRange :initial-days="365" initial-key="365d" :loading="loading" @change="onRangeChange" @refresh="refresh">
+    <AnalyticsRange :initial-days="365" initial-key="365d" :loading="loading" :data-as-of="data?.data_as_of || ''" @change="onRangeChange" @refresh="refresh">
       <template #actions>
         <button class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中...' : '导出续订分析 Excel' }}</button>
       </template>
@@ -475,6 +475,9 @@ const filteredUnrenewed = computed(() => {
           compact
           title="当前筛选条件下暂无名单"
           description="切换其他跟进状态查看"
+          :retry="followupFilter !== 'all'"
+          retry-text="查看全部"
+          @retry="followupFilter = 'all'"
         />
         <div v-else class="table-scroll table-scroll-y table-sticky-first sub-table">
           <table class="data-table">
@@ -482,7 +485,7 @@ const filteredUnrenewed = computed(() => {
               <tr><th>学校</th><th>省 / 市</th><th>年级</th><th>期满日</th><th>手机号（脱敏）</th><th class="num">用户 UID</th><th v-if="canFollowup">跟进状态</th></tr>
             </thead>
             <tbody>
-              <tr v-for="r in filteredUnrenewed" :key="r.uid">
+              <tr v-for="r in filteredUnrenewed" :key="unrenewedKey(r)">
                 <td>{{ r.school_name }}</td>
                 <td>{{ r.province_name }} {{ r.city_name }}</td>
                 <td>{{ r.grade_name }}</td>

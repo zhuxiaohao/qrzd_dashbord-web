@@ -6,6 +6,7 @@ import EChart from '../components/EChart.vue'
 import { fmtNum, fmtMoney, escapeHtml } from '../utils/format'
 import { CHART_COLORS, MONO_FONT, BASE_TOOLTIP, verticalGradient } from '../utils/chartTheme'
 import { useCountUp } from '../composables/useCountUp'
+import { registerEscHandler } from '../composables/useScrollLock'
 
 const emit = defineEmits(['exit'])
 const data = ref(null)
@@ -69,7 +70,19 @@ const DARK_TOOLTIP = {
 const trendOption = computed(() => {
   const t = data.value?.trend || []
   return {
-    tooltip: { trigger: 'axis', ...DARK_TOOLTIP },
+    tooltip: {
+      trigger: 'axis',
+      ...DARK_TOOLTIP,
+      formatter: ps => {
+        if (!ps || !ps.length) return ''
+        const lines = [escapeHtml(ps[0].axisValue)]
+        for (const p of ps) {
+          const val = p.seriesName === 'GMV' ? '¥' + fmtMoney(p.value) : fmtNum(p.value) + ' 笔'
+          lines.push(`${p.marker}${escapeHtml(p.seriesName)}：${val}`)
+        }
+        return lines.join('<br/>')
+      }
+    },
     legend: { data: ['订单量', 'GMV'], top: 0, right: 20, textStyle: { color: darkText, fontSize: 12 } },
     grid: { left: 10, right: 10, bottom: 6, top: 34, containLabel: true },
     xAxis: {
@@ -109,7 +122,7 @@ const channelOption = computed(() => {
   const valStr = fmtNum(total)
   const valFontSize = valStr.length >= 9 ? 16 : (valStr.length >= 7 ? 18 : 20)
   return {
-    tooltip: { trigger: 'item', ...DARK_TOOLTIP, formatter: '{b}: {c} 单 ({d}%)' },
+    tooltip: { trigger: 'item', ...DARK_TOOLTIP, formatter: '{b}: {c} 笔 ({d}%)' },
     legend: { bottom: 0, textStyle: { color: darkText, fontSize: 12 } },
     color: [CYAN, INDIGO],
     title: {
@@ -140,7 +153,11 @@ const hourlyOption = computed(() => {
   const h = data.value?.hourly || []
   const max = Math.max(0, ...h.map(x => x.orders || 0))
   return {
-    tooltip: { trigger: 'axis', ...DARK_TOOLTIP },
+    tooltip: {
+      trigger: 'axis',
+      ...DARK_TOOLTIP,
+      formatter: ps => ps?.length ? `${escapeHtml(ps[0].axisValue)}<br/>订单：${fmtNum(ps[0].value)} 笔` : ''
+    },
     grid: { left: 10, right: 10, bottom: 6, top: 20, containLabel: true },
     xAxis: {
       type: 'category', data: h.map(x => x.hour + '时'),
@@ -202,7 +219,7 @@ const merchantsOption = computed(() => {
     channel_label: x.channel_label,
     value: x.gmv
   }))
-  return miniBarOption(list, 'name', 'value', verticalGradient('rgba(34,211,238,0.9)', 'rgba(59,130,246,0.4)'), v => fmtMoney(v))
+  return miniBarOption(list, 'name', 'value', verticalGradient('rgba(34,211,238,0.9)', 'rgba(59,130,246,0.4)'), v => '¥' + fmtMoney(v))
 })
 
 const packsOption = computed(() => {
@@ -221,7 +238,7 @@ const kpis = computed(() => {
   if (!ov) return []
   return [
     { label: '今日下单用户', value: fmtNum(activeUsers.value), unit: '人', tone: 'cyan' },
-    { label: '今日订单', value: fmtNum(todayOrders.value), unit: '单', tone: 'cyan' },
+    { label: '今日订单', value: fmtNum(todayOrders.value), unit: '笔', tone: 'cyan' },
     { label: '今日 GMV', value: '¥' + fmtMoney(todayGmv.value), unit: '', tone: 'blue' },
     { label: '本月 GMV', value: '¥' + fmtMoney(monthGmv.value), unit: '', tone: 'indigo' },
     { label: '累计 GMV', value: '¥' + fmtMoney(totalGmv.value), unit: '', tone: 'violet' }
@@ -242,9 +259,9 @@ async function toggleFullscreen() {
 function onFullscreenChange() {
   isFullscreen.value = Boolean(document.fullscreenElement)
 }
-function onKeydown(e) {
-  if (e.key !== 'Escape') return
-  if (document.fullscreenElement) return // 浏览器先退出全屏，不重复退出大屏
+let releaseEsc = null
+function onEscExit() {
+  if (document.fullscreenElement) return
   emit('exit')
 }
 
@@ -264,7 +281,7 @@ onMounted(() => {
   }, 250)
   document.addEventListener('fullscreenchange', onFullscreenChange)
   document.addEventListener('visibilitychange', onVisibilityChange)
-  window.addEventListener('keydown', onKeydown)
+  releaseEsc = registerEscHandler(onEscExit)
 })
 
 onUnmounted(() => {
@@ -274,7 +291,7 @@ onUnmounted(() => {
   if (tickTimer) clearInterval(tickTimer)
   document.removeEventListener('fullscreenchange', onFullscreenChange)
   document.removeEventListener('visibilitychange', onVisibilityChange)
-  window.removeEventListener('keydown', onKeydown)
+  if (releaseEsc) { releaseEsc(); releaseEsc = null }
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
 })
 </script>

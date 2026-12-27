@@ -10,7 +10,7 @@ import KpiCard from '../components/KpiCard.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 import EmptyState from '../components/EmptyState.vue'
 import { useStore, showToast } from '../store'
-import { fmtNum, fmtMoney, escapeHtml, formatTrendLabels } from '../utils/format'
+import { fmtNum, fmtMoney, fmtMoneyFull, escapeHtml, formatTrendLabels } from '../utils/format'
 import {
   CHART_COLORS, MONO_FONT, BASE_TOOLTIP, categoryAxis, valueAxis, topLegend,
   cartesianGrid, lineSeries, barSeries
@@ -71,7 +71,7 @@ let drawerReqSeq = 0
 const drawerCols = [
   { key: 'created_at', label: '下单时间', mono: true },
   { key: 'order_no', label: '订单号', mono: true },
-  { key: 'amount', label: '金额', align: 'right', mono: true, format: v => '¥' + v },
+  { key: 'amount', label: '金额', align: 'right', mono: true, format: v => fmtMoneyFull(v) },
   { key: 'channel', label: '渠道' },
   { key: 'school_name', label: '学校' },
   { key: 'grade_name', label: '年级' },
@@ -105,7 +105,6 @@ function openUnpaidDrawer() {
 
 async function loadUnpaid(r = range.value) {
   const mySeq = ++unpaidReqSeq
-  unpaid.value = null
   unpaidLoading.value = true
   unpaidError.value = ''
   try {
@@ -261,7 +260,7 @@ const filteredUnpaid = computed(() => {
   <div class="analytics-page">
     <div v-if="error" class="error-banner">{{ error }}</div>
 
-    <AnalyticsRange :initial-days="90" initial-key="90d" :loading="loading" @change="onPayRangeChange" @refresh="refresh">
+    <AnalyticsRange :initial-days="90" initial-key="90d" :loading="loading" :data-as-of="data?.data_as_of || ''" @change="onPayRangeChange" @refresh="refresh">
       <template #actions>
         <button class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中...' : '导出支付转化 Excel' }}</button>
       </template>
@@ -366,7 +365,7 @@ const filteredUnpaid = computed(() => {
         </div>
         <div v-if="followupError" class="error-banner">{{ followupError }}</div>
 
-        <SkeletonBlock v-if="unpaidLoading" preset="table" :count="5" />
+        <SkeletonBlock v-if="unpaidLoading && !unpaid" preset="table" :count="5" />
         <EmptyState
           v-else-if="unpaidError"
           title="未支付名单加载失败"
@@ -379,7 +378,7 @@ const filteredUnpaid = computed(() => {
           compact
           title="当前区间暂无符合条件的未支付订单"
         />
-        <div v-else class="table-scroll table-sticky-first">
+        <div v-else class="table-scroll table-sticky-first" :class="{ 'is-refetching': unpaidLoading && unpaid }">
           <table class="data-table">
             <thead>
               <tr><th>下单时间</th><th>订单号</th><th class="num num-pad">金额</th><th>渠道</th><th>学校</th><th>年级</th><th>套餐</th><th>手机号（脱敏）</th><th v-if="canFollowup">跟进状态</th></tr>
@@ -388,7 +387,7 @@ const filteredUnpaid = computed(() => {
               <tr v-for="r in filteredUnpaid" :key="r.order_no">
                 <td class="mono">{{ r.created_at }}</td>
                 <td class="mono col-ellipsis" :title="r.order_no">{{ r.order_no }}</td>
-                <td class="num num-pad">¥{{ r.amount }}</td>
+                <td class="num num-pad">{{ fmtMoneyFull(r.amount) }}</td>
                 <td>{{ r.channel }}</td>
                 <td class="col-ellipsis" :title="r.school_name">{{ r.school_name }}</td>
                 <td>{{ r.grade_name }}</td>

@@ -213,7 +213,7 @@ async function submit() {
 .fu-mask {
   position: fixed;
   inset: 0;
-  z-index: 1100;
+  z-index: var(--z-modal);
   background: rgba(15, 23, 42, 0.42);
   display: flex;
   align-items: center;

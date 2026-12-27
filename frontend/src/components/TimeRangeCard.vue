@@ -1,11 +1,14 @@
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onUnmounted } from 'vue'
 import { useStore } from '../store'
+import { registerEscHandler } from '../composables/useScrollLock'
 import Icon from './Icon.vue'
 
 const { state, onPeriodChange, setCustomDate } = useStore()
 
 const picker = ref(null) // 'start' | 'end' | null
+const pickerAlignEnd = ref(false)
+let releaseEsc = null
 const viewYear = ref(new Date().getFullYear())
 const viewMonth = ref(new Date().getMonth())
 const draft = ref('')
@@ -55,12 +58,15 @@ function fmtLocalDate(d) {
   return `${y}-${m}-${day}`
 }
 
-function openPicker(which) {
+function openPicker(which, ev) {
   if (picker.value === which) {
-    picker.value = null
+    closePicker()
     return
   }
   picker.value = which
+  const rect = ev?.currentTarget?.getBoundingClientRect?.()
+  pickerAlignEnd.value = which === 'end' || (rect ? (window.innerWidth - rect.left < 312) : false)
+  if (!releaseEsc) releaseEsc = registerEscHandler(() => closePicker())
   const val = which === 'start' ? state.startDate : state.endDate
   const d = parseLocalDate(val)
   viewYear.value = d.getFullYear()
@@ -68,13 +74,14 @@ function openPicker(which) {
   draft.value = fmtLocalDate(d)
 }
 
-function closePicker() { picker.value = null }
-
-function onPickerKeydown(e) {
-  if (e.key === 'Escape' && picker.value) closePicker()
+function closePicker() {
+  picker.value = null
+  if (releaseEsc) { releaseEsc(); releaseEsc = null }
 }
-onMounted(() => window.addEventListener('keydown', onPickerKeydown))
-onUnmounted(() => window.removeEventListener('keydown', onPickerKeydown))
+
+onUnmounted(() => {
+  if (releaseEsc) { releaseEsc(); releaseEsc = null }
+})
 
 function shiftMonth(delta) {
   let m = viewMonth.value + delta
@@ -142,11 +149,11 @@ function isSelected(d) {
             <span class="time-custom-prefix">{{ field.label }}</span>
             <div class="readonly-group">
               <input :value="field.value" readonly />
-              <button class="icon-btn" type="button" :title="field.title" @click="openPicker(field.key)">
+              <button class="icon-btn" type="button" :title="field.title" @click="openPicker(field.key, $event)">
                 <Icon name="calendar" :size="15" />
               </button>
             </div>
-            <div v-if="picker === field.key" class="date-pop" :class="{ 'date-pop-end': field.key === 'end' }">
+            <div v-if="picker === field.key" class="date-pop" :class="{ 'date-pop-end': pickerAlignEnd }">
               <div class="date-pop-head">
                 <button type="button" aria-label="上个月" @click="shiftMonth(-1)">‹</button>
                 <b>{{ viewYear }} 年 {{ viewMonth + 1 }} 月</b>

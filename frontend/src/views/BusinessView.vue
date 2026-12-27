@@ -7,7 +7,7 @@ import SkeletonBlock from '../components/SkeletonBlock.vue'
 import EmptyState from '../components/EmptyState.vue'
 import EChart from '../components/EChart.vue'
 import AnalyticsRange from '../components/AnalyticsRange.vue'
-import { fmtNum, fmtMoney, fmtCompactNum, formatTrendLabels } from '../utils/format'
+import { fmtNum, fmtMoney, fmtCompactNum, escapeHtml, formatTrendLabels } from '../utils/format'
 import {
   CHART_COLORS, BASE_TOOLTIP, categoryAxis, valueAxis, topLegend,
   cartesianGrid, lineSeries, barSeries, columnOption
@@ -37,7 +37,19 @@ const kpis = computed(() => {
 const trendOption = computed(() => {
   const t = data.value?.trend_daily || []
   return {
-    tooltip: { trigger: 'axis', ...BASE_TOOLTIP },
+    tooltip: {
+      trigger: 'axis',
+      ...BASE_TOOLTIP,
+      formatter: ps => {
+        if (!ps || !ps.length) return ''
+        const lines = [escapeHtml(ps[0].axisValue)]
+        for (const p of ps) {
+          const val = p.seriesName === 'GMV' ? '¥' + fmtMoney(p.value) : fmtNum(p.value) + ' 笔'
+          lines.push(`${p.marker}${escapeHtml(p.seriesName)}：${val}`)
+        }
+        return lines.join('<br/>')
+      }
+    },
     legend: topLegend(['订单量', 'GMV']),
     grid: cartesianGrid(36),
     xAxis: categoryAxis(formatTrendLabels(t.map(x => x.label))),

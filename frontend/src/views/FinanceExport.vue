@@ -9,6 +9,7 @@ const launching = ref(false)
 const ALL_LABEL = '【全部商户】(农行与连连双渠道)'
 const selection = ref(ALL_LABEL)
 
+const usingDefaultMerchants = computed(() => !(state.config?.finance_merchants || []).length)
 const merchantItems = computed(() => {
   const list = state.config?.finance_merchants || []
   if (!list.length) {
@@ -75,6 +76,9 @@ watch(() => state.running, (running, prev) => {
     </div>
     <div class="section-banner finance-banner">
       按固定商户清单导出双渠道明细；若某渠道在选定周期内无数据，自动建立空目录留痕。
+    </div>
+    <div v-if="usingDefaultMerchants" class="config-fallback-note" role="status">
+      <Icon name="info" :size="13" />配置暂未加载，当前展示默认商户列表
     </div>
 
     <div class="info-grid">
@@ -159,6 +163,18 @@ watch(() => state.running, (running, prev) => {
 .finance-channels { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
 .finance-channels .tag { font-size: 11px; padding: 2px 7px; }
 .finance-banner { font-size: 12px; padding: 0 0 8px; margin-bottom: 2px; }
+.config-fallback-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--status-warn);
+  background: var(--status-warn-bg);
+  border: 1px solid var(--status-warn-border);
+  border-radius: var(--radius-control);
+  padding: 4px 10px;
+  margin-bottom: 8px;
+}
 .finance-compact .info-grid :deep(.k),
 .finance-compact .info-grid :deep(.v) { padding: 8px 0; }
 .finance-compact .info-grid :deep(.k) { font-size: 12.5px; }

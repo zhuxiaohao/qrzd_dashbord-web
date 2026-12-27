@@ -99,8 +99,9 @@ def page(page_num=1, page_size=20, q="", method="", status_min=None, start=None,
     params = []
     kw = (q or "").strip()
     if kw:
-        clauses.append("(username LIKE %s OR path LIKE %s OR query LIKE %s)")
-        like = f"%{kw}%"
+        clauses.append("(username LIKE %s ESCAPE '\\\\' OR path LIKE %s ESCAPE '\\\\' OR query LIKE %s ESCAPE '\\\\')")
+        escaped = kw.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        like = f"%{escaped}%"
         params.extend([like, like, like])
     m = (method or "").strip().upper()
     if m == "WRITE":
@@ -108,9 +109,13 @@ def page(page_num=1, page_size=20, q="", method="", status_min=None, start=None,
     elif m in ("GET", "POST", "PUT", "PATCH", "DELETE"):
         clauses.append("method = %s")
         params.append(m)
-    if status_min is not None and str(status_min) != "":
+    if status_min is not None and str(status_min).strip() != "":
+        try:
+            sm = int(status_min)
+        except (TypeError, ValueError):
+            raise ValueError("status_min 必须为整数")
         clauses.append("status_code >= %s")
-        params.append(int(status_min))
+        params.append(sm)
     if start:
         clauses.append("created_at >= %s")
         params.append(f"{str(start)[:10]} 00:00:00")

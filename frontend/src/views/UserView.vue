@@ -7,7 +7,7 @@ import SkeletonBlock from '../components/SkeletonBlock.vue'
 import EmptyState from '../components/EmptyState.vue'
 import EChart from '../components/EChart.vue'
 import AnalyticsRange from '../components/AnalyticsRange.vue'
-import { fmtNum, fmtMoney, escapeHtml, formatTrendLabels } from '../utils/format'
+import { fmtNum, fmtMoney, fmtPct, escapeHtml, formatTrendLabels } from '../utils/format'
 import {
   CHART_COLORS, BASE_TOOLTIP, SERIES_PALETTE, categoryAxis, valueAxis, topLegend,
   cartesianGrid, lineSeries, barSeries, donutOption
@@ -215,7 +215,11 @@ const kpis = computed(() => {
 const trendOption = computed(() => {
   const t = data.value?.new_user_trend || []
   return {
-    tooltip: { trigger: 'axis', ...BASE_TOOLTIP },
+    tooltip: {
+      trigger: 'axis',
+      ...BASE_TOOLTIP,
+      formatter: ps => ps?.length ? `${escapeHtml(ps[0].axisValue)}<br/>新订用户：${fmtNum(ps[0].value)} 人` : ''
+    },
     grid: cartesianGrid(20),
     xAxis: categoryAxis(formatTrendLabels(t.map(x => x.date))),
     yAxis: valueAxis(),
@@ -372,12 +376,12 @@ const semesterRetentionOption = computed(() => {
                     <td><b>{{ b.bucket }}</b></td>
                     <td class="num">{{ fmtNum(b.users) }}</td>
                     <td class="num">
-                      <span class="share-cell"><span class="inline-bar-track"><span class="inline-bar-fill" :style="{ width: Math.min(100, b.share_users) + '%' }"></span></span>{{ b.share_users }}%</span>
+                      <span class="share-cell"><span class="inline-bar-track"><span class="inline-bar-fill" :style="{ width: Math.min(100, b.share_users) + '%' }"></span></span>{{ fmtPct(b.share_users) }}</span>
                     </td>
                     <td class="num">{{ fmtNum(b.orders) }}</td>
-                    <td class="num">{{ b.share_orders }}%</td>
+                    <td class="num">{{ fmtPct(b.share_orders) }}</td>
                     <td class="num">¥{{ fmtMoney(b.gmv) }}</td>
-                    <td class="num">{{ b.share_gmv }}%</td>
+                    <td class="num">{{ fmtPct(b.share_gmv) }}</td>
                     <td class="num num-pad">¥{{ fmtMoney(b.avg_gmv_per_user) }}</td>
                   </tr>
                 </tbody>
@@ -407,9 +411,9 @@ const semesterRetentionOption = computed(() => {
                 <tr v-for="s in rfm.segments" :key="s.segment">
                   <td><span class="seg-dot" :style="{ background: rfmColors[s.segment] || CHART_COLORS.primary }"></span><b>{{ s.segment }}</b></td>
                   <td class="num">{{ fmtNum(s.users) }}</td>
-                  <td class="num">{{ s.share_users }}%</td>
+                  <td class="num">{{ fmtPct(s.share_users) }}</td>
                   <td class="num">¥{{ fmtMoney(s.gmv) }}</td>
-                  <td class="num">{{ s.share_gmv }}%</td>
+                  <td class="num">{{ fmtPct(s.share_gmv) }}</td>
                   <td class="num num-pad">¥{{ fmtMoney(s.avg_amount) }}</td>
                   <td><span class="advice-pill">{{ rfmAdvice(s.segment) }}</span></td>
                 </tr>

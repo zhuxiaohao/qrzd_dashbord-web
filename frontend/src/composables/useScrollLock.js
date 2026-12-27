@@ -8,6 +8,7 @@ function onGlobalKeydown(e) {
   if (e.key !== 'Escape' || !escStack.length) return
   const top = escStack[escStack.length - 1]
   if (typeof top === 'function') {
+    e.stopImmediatePropagation()
     e.stopPropagation()
     top(e)
   }

@@ -108,9 +108,9 @@ def generate(kind="weekly"):
          "观察期已满" if m["mature"] else "观察期未满"] for m in sub["monthly"]
     ])
     ws6.append([])
-    ws6.append(["续订时效分布（近1年）"])
+    ws6.append([core_service.sanitize_spreadsheet_cell("续订时效分布（近1年）")])
     for t in sub.get("timing", []):
-        ws6.append([t["label"], t["users"], f'{t["share"]}%'])
+        ws6.append([core_service.sanitize_spreadsheet_cell(t["label"]), t["users"], f'{t["share"]}%'])
 
     os.makedirs(REPORT_DIR, exist_ok=True)
     path = os.path.join(REPORT_DIR, fname)

@@ -121,7 +121,19 @@ onMounted(() => {
 const gmvWan = computed(() => Number(((overview.value?.total?.gmv || 0) / 10000).toFixed(1)))
 
 const trendOption = computed(() => ({
-  tooltip: { trigger: 'axis', ...BASE_TOOLTIP },
+  tooltip: {
+    trigger: 'axis',
+    ...BASE_TOOLTIP,
+    formatter: ps => {
+      if (!ps || !ps.length) return ''
+      const lines = [escapeHtml(ps[0].axisValue)]
+      for (const p of ps) {
+        const val = p.seriesName === 'GMV' ? '¥' + fmtMoney(p.value) : (p.seriesName === '下单用户' ? fmtNum(p.value) + ' 人' : fmtNum(p.value) + ' 笔')
+        lines.push(`${p.marker}${escapeHtml(p.seriesName)}：${val}`)
+      }
+      return lines.join('<br/>')
+    }
+  },
   legend: { data: ['订单量', '下单用户', 'GMV'], top: 0, left: 0, right: 36, type: 'scroll', textStyle: { color: CHART_COLORS.slate, fontSize: 11 } },
   grid: { left: 8, right: 16, bottom: 8, top: 40, containLabel: true },
   xAxis: {
@@ -144,7 +156,7 @@ const trendOption = computed(() => ({
 const channelOption = computed(() => donutOption(
   channels.value.map(c => ({ name: c.name, value: c.orders })),
   {
-    tooltipFormatter: '{b}: {c} 单 ({d}%)',
+    tooltipFormatter: '{b}: {c} 笔 ({d}%)',
     colors: [CHART_COLORS.primary, '#0EA5E9', '#8B5CF6', ...SERIES_PALETTE.slice(2)],
     centerTitle: '总订单',
     centerValue: fmtNum((overview.value?.total?.orders || channels.value.reduce((s, c) => s + c.orders, 0)))
@@ -193,7 +205,7 @@ const merchantOption = computed(() => {
         }),
         showBackground: true,
         backgroundStyle: { color: '#F1F5F9', borderRadius: [0, 6, 6, 0] },
-        label: { show: true, position: 'right', color: CHART_COLORS.slate, fontSize: 10, fontFamily: MONO_FONT, formatter: p => fmtMoney(p.value) }
+        label: { show: true, position: 'right', color: CHART_COLORS.slate, fontSize: 10, fontFamily: MONO_FONT, formatter: p => '¥' + fmtMoney(p.value) }
       }]
     }
   )
@@ -205,7 +217,11 @@ const peakHour = computed(() => {
   return best && best.orders > 0 ? best : null
 })
 const hourlyOption = computed(() => ({
-  tooltip: { trigger: 'axis', ...BASE_TOOLTIP },
+  tooltip: {
+    trigger: 'axis',
+    ...BASE_TOOLTIP,
+    formatter: ps => ps?.length ? `${escapeHtml(ps[0].axisValue)}<br/>订单：${fmtNum(ps[0].value)} 笔` : ''
+  },
   grid: { left: 8, right: 8, bottom: 4, top: 16, containLabel: true },
   xAxis: { type: 'category', data: hourly.value.map(h => h.hour + '时'), axisLabel: { color: CHART_COLORS.slate, fontSize: 10, fontFamily: MONO_FONT, interval: 3, hideOverlap: true }, axisLine: { lineStyle: { color: CHART_COLORS.axisLine } } },
   yAxis: { type: 'value', axisLabel: { color: CHART_COLORS.slate, fontSize: 10, fontFamily: MONO_FONT }, splitLine: { lineStyle: { color: CHART_COLORS.gridLine } } },

@@ -190,7 +190,7 @@ const healthKpis = computed(() => {
       decimals: 1,
       icon: 'shield',
       badge: checks.length ? `${passedCount}/${checks.length} 项` : '暂无数据',
-      badgeTone: dq.value?.all_ok === false ? 'err' : 'ok',
+      badgeTone: !checks.length ? 'neutral' : (dq.value?.all_ok === false ? 'err' : 'ok'),
       caption: dq.value?.check_date ? `校验日 ${dq.value.check_date}` : '等待每日 02:00 校验'
     },
     {
@@ -335,7 +335,7 @@ onMounted(loadAll)
                   <td>{{ c.check_name }}</td>
                   <td class="num">{{ fmtVal(c.wide_value) }}</td>
                   <td class="num">{{ fmtVal(c.live_value) }}</td>
-                  <td class="num" :class="{ 'diff-bad': c.diff_value !== 0 }">{{ fmtVal(c.diff_value) }}</td>
+                  <td class="num" :class="{ 'diff-bad': Number(c.diff_value || 0) !== 0 }">{{ fmtVal(c.diff_value) }}</td>
                   <td><span class="pill" :class="c.ok ? 'ok' : 'bad'">{{ c.ok ? '通过' : '异常' }}</span></td>
                   <td class="muted mono">{{ c.checked_at || dq.check_date }}</td>
                 </tr>
@@ -456,6 +456,9 @@ onMounted(loadAll)
         v-else-if="!visibleAudit.length"
         compact
         title="当前筛选下暂无审计记录"
+        :retry="auditFilter !== 'all'"
+        retry-text="查看全部"
+        @retry="auditFilter = 'all'"
       />
       <div v-else class="table-scroll table-sticky-first">
         <table class="data-table">
@@ -495,7 +498,20 @@ onMounted(loadAll)
       @update:page="p => { auditDrawer.page = p; loadAuditDrawer() }"
       @update:page-size="s => { auditDrawer.pageSize = s; auditDrawer.page = 1; loadAuditDrawer() }"
       @search="kw => { auditDrawer.q = kw; auditDrawer.page = 1; loadAuditDrawer() }"
-    />
+    >
+      <template #tools>
+        <div class="seg-track" role="group" aria-label="抽屉审计筛选">
+          <button
+            v-for="f in AUDIT_FILTERS"
+            :key="f.key"
+            type="button"
+            class="seg-btn"
+            :class="{ active: auditFilter === f.key }"
+            @click="auditFilter = f.key; auditDrawer.page = 1; loadAuditDrawer()"
+          >{{ f.label }}</button>
+        </div>
+      </template>
+    </DataDrawer>
   </div>
 </template>
 

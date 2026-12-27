@@ -7,7 +7,7 @@ import AnalyticsRange from '../components/AnalyticsRange.vue'
 import KpiCard from '../components/KpiCard.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 import EmptyState from '../components/EmptyState.vue'
-import { fmtNum, fmtMoney, formatTrendLabels } from '../utils/format'
+import { fmtNum, fmtMoney, fmtPct, escapeHtml, formatTrendLabels } from '../utils/format'
 import {
   CHART_COLORS, SERIES_PALETTE, MONO_FONT, BASE_TOOLTIP, categoryAxis, valueAxis, topLegend,
   cartesianGrid, lineSeries, barSeries, donutOption, verticalGradient
@@ -66,14 +66,26 @@ const pieOption = computed(() => {
   const ch = data.value?.channels || []
   return donutOption(
     ch.map((x, i) => ({ name: x.name, value: x.orders, itemStyle: { color: channelColor(i) } })),
-    { tooltipFormatter: '{b}: {c} 单 ({d}%)', centerValue: fmtNum(summary.value.orders), centerTitle: '总订单' }
+    { tooltipFormatter: '{b}: {c} 笔 ({d}%)', centerValue: fmtNum(summary.value.orders), centerTitle: '总订单' }
   )
 })
 
 const refundTrendOption = computed(() => {
   const t = data.value?.refund_trend || []
   return {
-    tooltip: { trigger: 'axis', ...BASE_TOOLTIP },
+    tooltip: {
+      trigger: 'axis',
+      ...BASE_TOOLTIP,
+      formatter: ps => {
+        if (!ps || !ps.length) return ''
+        const lines = [escapeHtml(ps[0].axisValue)]
+        for (const p of ps) {
+          const val = p.seriesName === '退款率' ? fmtPct(p.value) : '¥' + fmtMoney(p.value)
+          lines.push(`${p.marker}${escapeHtml(p.seriesName)}：${val}`)
+        }
+        return lines.join('<br/>')
+      }
+    },
     legend: topLegend(['退款金额', '退款率']),
     grid: cartesianGrid(36),
     xAxis: categoryAxis(formatTrendLabels(t.map(x => x.date))),
@@ -96,7 +108,11 @@ const refundTrendOption = computed(() => {
 const channelBarOption = computed(() => {
   const ch = data.value?.channels || []
   return {
-    tooltip: { trigger: 'axis', ...BASE_TOOLTIP },
+    tooltip: {
+      trigger: 'axis',
+      ...BASE_TOOLTIP,
+      formatter: ps => ps?.length ? `${escapeHtml(ps[0].axisValue)}<br/>订单数：${fmtNum(ps[0].value)} 笔` : ''
+    },
     grid: cartesianGrid(28),
     xAxis: categoryAxis(ch.map(x => x.name), { axisLabel: { color: CHART_COLORS.slateDark, fontSize: 11 } }),
     yAxis: valueAxis(),
@@ -123,7 +139,7 @@ const channelBarOption = computed(() => {
   <div class="analytics-page">
     <div v-if="error" class="error-banner">{{ error }}</div>
 
-    <AnalyticsRange :initial-days="90" initial-key="90d" :loading="loading" @change="onRangeChange" @refresh="refresh">
+    <AnalyticsRange :initial-days="90" initial-key="90d" :loading="loading" :data-as-of="data?.data_as_of || ''" @change="onRangeChange" @refresh="refresh">
       <template #actions>
         <button class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中...' : '导出明细 Excel' }}</button>
       </template>
@@ -211,9 +227,9 @@ const channelBarOption = computed(() => {
                     {{ c.name }}
                   </td>
                   <td class="num">{{ fmtNum(c.orders) }}</td>
-                  <td class="num">{{ c.share_orders }}%</td>
+                  <td class="num">{{ fmtPct(c.share_orders) }}</td>
                   <td class="num">¥{{ fmtMoney(c.gmv) }}</td>
-                  <td class="num">{{ c.share_gmv }}%</td>
+                  <td class="num">{{ fmtPct(c.share_gmv) }}</td>
                   <td class="num">¥{{ Number(c.aov || 0).toFixed(2) }}</td>
                 </tr>
                 <tr v-if="!data.channels?.length">

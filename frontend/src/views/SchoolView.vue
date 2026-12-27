@@ -84,7 +84,6 @@ async function openDetail(s, syncUrl = true) {
   detail.value = null
   detailError.value = ''
   detailLoading.value = true
-  error.value = ''
   try {
     const res = await api.getSchoolDetail(s.school_id, range.value.days, range.value.start, range.value.end)
     if (mySeq !== detailReqSeq) return
@@ -260,7 +259,7 @@ function rankClass(n) {
   <div class="analytics-page">
     <div v-if="error" class="error-banner">{{ error }}</div>
 
-    <AnalyticsRange :initial-days="90" initial-key="90d" :loading="loading" @change="onSchoolRangeChange" @refresh="refresh">
+    <AnalyticsRange :initial-days="90" initial-key="90d" :loading="loading" :data-as-of="data?.data_as_of || ''" @change="onSchoolRangeChange" @refresh="refresh">
       <template #actions>
         <button class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中...' : '导出学校分析 Excel' }}</button>
       </template>

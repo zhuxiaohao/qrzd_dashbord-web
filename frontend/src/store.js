@@ -136,6 +136,7 @@ function logout() {
   api.clearToken()
   clearAnalyticsCache()
   stopPolling()
+  pollInFlight = false
   for (const timer of toastTimers.values()) clearTimeout(timer)
   toastTimers.clear()
   state.toasts.splice(0, state.toasts.length)
@@ -217,9 +218,11 @@ function setCustomDate(which, value) {
 }
 
 async function refreshMerchants() {
+  const epoch = sessionEpoch
   state.merchantStatus = '正在连接数据库...'
   try {
     const res = await api.getMerchants(true)
+    if (!state.user || epoch !== sessionEpoch) return false
     if (res.ok) {
       state.merchants = res.merchants || []
       state.merchantMapping = res.mapping || {}
@@ -231,6 +234,7 @@ async function refreshMerchants() {
       return false
     }
   } catch (e) {
+    if (!state.user || epoch !== sessionEpoch) return false
     state.merchantStatus = '商户加载失败 (网络异常)'
     return false
   }
@@ -292,11 +296,14 @@ function startPolling() {
 }
 
 async function clearLogs() {
+  const epoch = sessionEpoch
   try {
     await api.clearLogs()
+    if (!state.user || epoch !== sessionEpoch) return
     state.logs = []
     state.lastLogId = 0
   } catch (e) {
+    if (!state.user || epoch !== sessionEpoch) return
     showToast(e.message || '清空日志失败', 'error')
   }
 }
@@ -307,38 +314,50 @@ function basePayload() {
 
 async function launch(kind, extra) {
   if (state.running) return false
+  const epoch = sessionEpoch
   state.error = ''
   const prevLogId = state.logs.length ? (state.logs[state.logs.length - 1].id || 0) : state.lastLogId
   try {
     const payload = { ...basePayload(), ...extra }
     if (kind === 'tax') {
       await api.startTax(payload)
+      if (!state.user || epoch !== sessionEpoch) return false
       state.activeTaskMode = extra?.mode || ''
       state.runStartLogId = prevLogId
     } else if (kind === 'detail') {
       await api.startDetail(payload)
+      if (!state.user || epoch !== sessionEpoch) return false
       state.activeTaskMode = ''
+      state.runStartLogId = 0
     } else if (kind === 'finance') {
       await api.startFinance(payload)
+      if (!state.user || epoch !== sessionEpoch) return false
       state.activeTaskMode = ''
+      state.runStartLogId = 0
     }
+    state.running = true
+    state.lastSuccess = null
     state.lastLaunchSeq += 1
     // 任务启动后立即取一次状态，随后自动进入 1 秒快轮询
     pollOnce()
     return true
   } catch (e) {
+    if (!state.user || epoch !== sessionEpoch) return false
     state.error = e.message || '任务启动失败'
     return false
   }
 }
 
 async function loadFiles(category) {
+  const epoch = sessionEpoch
   try {
     const res = await api.getFiles(category)
+    if (!state.user || epoch !== sessionEpoch) return { exists: false, files: [], packages: [], error: '' }
     state.fileCache[category] = res.files || []
     state.packageCache[category] = res.packages || []
     return { ...res, error: '' }
   } catch (e) {
+    if (!state.user || epoch !== sessionEpoch) return { exists: false, files: [], packages: [], error: '' }
     state.fileCache[category] = []
     state.packageCache[category] = []
     return { exists: false, files: [], packages: [], error: e.message || '文件列表加载失败' }
