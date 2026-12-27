@@ -8,7 +8,7 @@ import AnalyticsRange from '../components/AnalyticsRange.vue'
 import KpiCard from '../components/KpiCard.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 import EmptyState from '../components/EmptyState.vue'
-import { fmtNum, fmtMoney, escapeHtml } from '../utils/format'
+import { fmtNum, fmtMoney, fmtPct, escapeHtml, formatTrendLabels } from '../utils/format'
 import {
   CHART_COLORS, MONO_FONT, BASE_TOOLTIP, categoryAxis, valueAxis, topLegend,
   cartesianGrid, lineSeries, barSeries
@@ -65,15 +65,21 @@ function openSchoolDrawer() {
 const { range, data, loading, exporting, error, load, refresh, exportExcel } = useAnalytics(
   'school',
   (days, start, end) => api.getSchoolAnalytics(days, 20, start, end),
-  { autoLoad: false }
+  { autoLoad: false, onRangeSync: () => resetSchoolDetail() }
 )
+
+function resetSchoolDetail() {
+  ++detailReqSeq
+  detail.value = null
+  detailError.value = ''
+  detailLoading.value = false
+  activeSchoolId.value = null
+  patchQuery({ school_id: '' })
+}
 
 function onSchoolRangeChange(r) {
   range.value = r
-  detail.value = null
-  activeSchoolId.value = null
-  ++detailReqSeq
-  patchQuery({ school_id: '' })
+  resetSchoolDetail()
   load()
 }
 
@@ -154,7 +160,7 @@ const rankOption = computed(() => {
         if (!ps || !ps.length) return ''
         const s = list[ps[0].dataIndex]
         if (!s) return ''
-        return `${escapeHtml(s.school_name)}<br/>${escapeHtml(s.province_name)} ${escapeHtml(s.city_name)}<br/>订单 ${fmtNum(s.orders)} 笔<br/>GMV ¥${fmtMoney(s.gmv)}<br/>占比 ${s.share_gmv}%`
+        return `${escapeHtml(s.school_name)}<br/>${escapeHtml(s.province_name)} ${escapeHtml(s.city_name)}<br/>订单 ${fmtNum(s.orders)} 笔<br/>GMV ¥${fmtMoney(s.gmv)}<br/>占比 ${fmtPct(s.share_gmv)}`
       }
     },
     grid: { left: 8, right: 64, bottom: 4, top: 8, containLabel: true },
@@ -200,7 +206,7 @@ const detailTrendOption = computed(() => {
     },
     legend: topLegend(['订单数', 'GMV']),
     grid: cartesianGrid(36),
-    xAxis: categoryAxis(t.map(x => x.date.slice(5))),
+    xAxis: categoryAxis(formatTrendLabels(t.map(x => x.date))),
     yAxis: [
       valueAxis(),
       valueAxis({ formatter: v => v >= 10000 ? (v / 10000) + '万' : v, splitLine: false })
@@ -441,8 +447,7 @@ function rankClass(n) {
 .rank-2 { background: #E2E8F0; color: #475569; }
 .rank-3 { background: #FFEDD5; color: #C2410C; }
 .school-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.school-row.row-active td { border-left: 3px solid var(--primary); }
-.school-row.row-active td:first-child { padding-left: 9px; }
+.school-row.row-active td:first-child { border-left: 3px solid var(--primary); padding-left: 9px; }
 .table-empty { text-align: center; color: var(--text-muted); padding: 24px 12px !important; }
 .detail-head { align-items: center; flex-wrap: nowrap; margin-bottom: 0; }
 .detail-head-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; flex: 1; min-width: 0; word-break: break-word; }

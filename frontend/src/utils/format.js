@@ -59,6 +59,14 @@ export function escapeHtml(str) {
     .replace(/'/g, '&#39;')
 }
 
+// 本地日期解析：把 YYYY-MM-DD 解析为本地时区零点，避免 new Date(str) 按 UTC 解析导致跨日偏移
+export function parseLocalDate(val) {
+  const m = String(val || '').match(/^(\d{4})-(\d{2})-(\d{2})/)
+  if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
+  const d = new Date(val)
+  return Number.isNaN(d.getTime()) ? new Date() : d
+}
+
 // 趋势 X 轴标签：同年份返回 MM-DD，跨年自动保留 YY-MM-DD；非 ISO 标签原样返回
 export function formatTrendLabels(dates) {
   const list = Array.isArray(dates) ? dates : []

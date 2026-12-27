@@ -3,7 +3,7 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import * as api from '../api'
 import Icon from '../components/Icon.vue'
 import EChart from '../components/EChart.vue'
-import { fmtNum, fmtMoney, escapeHtml } from '../utils/format'
+import { fmtNum, fmtMoney, escapeHtml, formatTrendLabels } from '../utils/format'
 import { CHART_COLORS, MONO_FONT, BASE_TOOLTIP, verticalGradient } from '../utils/chartTheme'
 import { useCountUp } from '../composables/useCountUp'
 import { registerEscHandler } from '../composables/useScrollLock'
@@ -86,7 +86,7 @@ const trendOption = computed(() => {
     legend: { data: ['订单量', 'GMV'], top: 0, right: 20, textStyle: { color: darkText, fontSize: 12 } },
     grid: { left: 10, right: 10, bottom: 6, top: 34, containLabel: true },
     xAxis: {
-      type: 'category', data: t.map(x => x.label.slice(5)),
+      type: 'category', data: formatTrendLabels(t.map(x => x.label)),
       axisLabel: { color: darkText, fontSize: 11, fontFamily: MONO_FONT, hideOverlap: true }, axisLine: { lineStyle: { color: darkLine } }
     },
     yAxis: [
@@ -122,7 +122,7 @@ const channelOption = computed(() => {
   const valStr = fmtNum(total)
   const valFontSize = valStr.length >= 9 ? 16 : (valStr.length >= 7 ? 18 : 20)
   return {
-    tooltip: { trigger: 'item', ...DARK_TOOLTIP, formatter: '{b}: {c} 笔 ({d}%)' },
+    tooltip: { trigger: 'item', ...DARK_TOOLTIP, formatter: p => `${escapeHtml(p.name)}: ${fmtNum(p.value)} 笔 (${p.percent ?? 0}%)` },
     legend: { bottom: 0, textStyle: { color: darkText, fontSize: 12 } },
     color: [CYAN, INDIGO],
     title: {

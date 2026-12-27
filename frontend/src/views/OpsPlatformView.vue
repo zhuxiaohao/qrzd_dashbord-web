@@ -507,6 +507,7 @@ onMounted(loadAll)
             type="button"
             class="seg-btn"
             :class="{ active: auditFilter === f.key }"
+            :aria-pressed="auditFilter === f.key"
             @click="auditFilter = f.key; auditDrawer.page = 1; loadAuditDrawer()"
           >{{ f.label }}</button>
         </div>

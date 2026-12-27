@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """操作审计日志：导出 / 名单查询 / 目标修改 / 报表生成 等敏感操作留痕。"""
-from datetime import datetime
+from datetime import datetime, date
 
 import core_service
 
@@ -117,9 +117,11 @@ def page(page_num=1, page_size=20, q="", method="", status_min=None, start=None,
         clauses.append("status_code >= %s")
         params.append(sm)
     if start:
+        date.fromisoformat(str(start)[:10])
         clauses.append("created_at >= %s")
         params.append(f"{str(start)[:10]} 00:00:00")
     if end:
+        date.fromisoformat(str(end)[:10])
         clauses.append("created_at <= %s")
         params.append(f"{str(end)[:10]} 23:59:59")
     where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""

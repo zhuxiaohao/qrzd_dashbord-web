@@ -221,7 +221,7 @@ select.btn-mini {
 .screen-root {
   position: fixed;
   inset: 0;
-  z-index: 100;
+  z-index: var(--z-screen);
   background: #0B1220;
   overflow: hidden;
 }
@@ -484,7 +484,7 @@ select.btn-mini {
 }
 .hm-tooltip {
   position: fixed;
-  z-index: 95;
+  z-index: var(--z-tooltip);
   pointer-events: none;
   background: rgba(15, 23, 42, 0.92);
   color: #F8FAFC;

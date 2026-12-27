@@ -156,7 +156,7 @@ const trendOption = computed(() => ({
 const channelOption = computed(() => donutOption(
   channels.value.map(c => ({ name: c.name, value: c.orders })),
   {
-    tooltipFormatter: '{b}: {c} 笔 ({d}%)',
+    tooltipFormatter: p => `${escapeHtml(p.name)}: ${fmtNum(p.value)} 笔 (${p.percent ?? 0}%)`,
     colors: [CHART_COLORS.primary, '#0EA5E9', '#8B5CF6', ...SERIES_PALETTE.slice(2)],
     centerTitle: '总订单',
     centerValue: fmtNum((overview.value?.total?.orders || channels.value.reduce((s, c) => s + c.orders, 0)))

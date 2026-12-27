@@ -1433,7 +1433,8 @@ def api_task_finance(req: TaskRequest):
     if selected and "全部" not in selected:
         for m in core_service.FINANCE_FIXED_MERCHANTS:
             mname = m.get("merchant_name", "")
-            if mname and (mname in selected or selected in mname):
+            # 仅接受精确商户名，或前端下拉框完整标签「商户名（渠道）」；禁止单字包含误命中
+            if mname and (selected == mname or selected.startswith(mname + "（")):
                 selected_name = mname
                 break
         if not selected_name:

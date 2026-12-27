@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import Icon from './Icon.vue'
+import { registerEscHandler } from '../composables/useScrollLock'
 
 const props = defineProps({
   modelValue: { type: String, default: '' },
@@ -19,6 +20,22 @@ const open = ref(false)
 const openUp = ref(false)
 const keyword = ref('')
 const activeIdx = ref(0)
+let releaseEsc = null
+
+function closeDropdown(refocus = true) {
+  if (!open.value) return
+  open.value = false
+  if (refocus) nextTick(() => triggerRef.value && triggerRef.value.focus())
+}
+
+watch(open, (isOpen) => {
+  if (isOpen) {
+    if (!releaseEsc) releaseEsc = registerEscHandler(() => closeDropdown(true))
+  } else if (releaseEsc) {
+    releaseEsc()
+    releaseEsc = null
+  }
+})
 
 function updateDirection() {
   if (!rootRef.value) return
@@ -76,8 +93,7 @@ function onKeydown(e) {
   if (e.key === 'Escape') {
     e.preventDefault()
     e.stopPropagation()
-    open.value = false
-    nextTick(() => triggerRef.value && triggerRef.value.focus())
+    closeDropdown(true)
   } else if (e.key === 'ArrowDown') {
     e.preventDefault()
     activeIdx.value = Math.min(filtered.value.length - 1, activeIdx.value + 1)
@@ -98,7 +114,10 @@ function onDocClick(e) {
 }
 
 onMounted(() => document.addEventListener('pointerdown', onDocClick))
-onUnmounted(() => document.removeEventListener('pointerdown', onDocClick))
+onUnmounted(() => {
+  document.removeEventListener('pointerdown', onDocClick)
+  if (releaseEsc) { releaseEsc(); releaseEsc = null }
+})
 </script>
 
 <template>

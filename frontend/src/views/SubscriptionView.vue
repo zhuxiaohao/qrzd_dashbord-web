@@ -10,7 +10,7 @@ import KpiCard from '../components/KpiCard.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 import EmptyState from '../components/EmptyState.vue'
 import { useStore } from '../store'
-import { fmtNum, escapeHtml } from '../utils/format'
+import { fmtNum, fmtPct, escapeHtml } from '../utils/format'
 import {
   CHART_COLORS, MONO_FONT, BASE_TOOLTIP, categoryAxis, valueAxis, topLegend,
   cartesianGrid, lineSeries
@@ -149,6 +149,8 @@ const { range, data, loading, exporting, error, refresh, onRangeChange, exportEx
       } else {
         selectedMonth.value = ''
         unrenewed.value = null
+        followupMap.value = {}
+        unrenewedError.value = ''
       }
     }
   })
@@ -238,7 +240,7 @@ const monthlyOption = computed(() => {
         const m = ms[ps[0].dataIndex]
         if (!m) return ''
         return `${escapeHtml(m.month)}（${escapeHtml(m.term)}）${m.mature ? '' : ' · 观察期未满'}<br/>`
-          + `期满 ${fmtNum(m.expired_users)} 人<br/>续订 ${fmtNum(m.renewed_users)} 人<br/>续订率 ${m.renewal_rate}%`
+          + `期满 ${fmtNum(m.expired_users)} 人<br/>续订 ${fmtNum(m.renewed_users)} 人<br/>续订率 ${fmtPct(m.renewal_rate)}`
       }
     },
     legend: topLegend(['已续订', '未续订', '续订率']),
@@ -284,7 +286,7 @@ const timingOption = computed(() => {
         if (!ps || !ps.length) return ''
         const t = ts[ps[0].dataIndex]
         if (!t) return ''
-        return `${escapeHtml(t.label)}<br/>续订 ${fmtNum(t.users)} 人 · 占比 ${t.share}%`
+        return `${escapeHtml(t.label)}<br/>续订 ${fmtNum(t.users)} 人 · 占比 ${fmtPct(t.share)}`
       }
     },
     grid: { left: 8, right: 108, bottom: 16, top: 28, containLabel: true },
@@ -315,7 +317,7 @@ const gradeOption = computed(() => {
         if (!ps || !ps.length) return ''
         const g = gs[ps[0].dataIndex]
         if (!g) return ''
-        return `${escapeHtml(g.grade_name)}<br/>期满 ${fmtNum(g.expired_users)} 人<br/>续订 ${fmtNum(g.renewed_users)} 人<br/>续订率 ${g.renewal_rate}%`
+        return `${escapeHtml(g.grade_name)}<br/>期满 ${fmtNum(g.expired_users)} 人<br/>续订 ${fmtNum(g.renewed_users)} 人<br/>续订率 ${fmtPct(g.renewal_rate)}`
       }
     },
     grid: { left: 8, right: 56, bottom: 12, top: 28, containLabel: true },

@@ -2,7 +2,7 @@
 import { ref, watch, onUnmounted, nextTick } from 'vue'
 import * as api from '../api'
 import { useStore } from '../store'
-import { lockBodyScroll, registerEscHandler } from '../composables/useScrollLock'
+import { lockBodyScroll, registerEscHandler, createFocusTrap } from '../composables/useScrollLock'
 import Icon from './Icon.vue'
 
 const props = defineProps({
@@ -32,8 +32,10 @@ const history = ref([])
 const historyLoading = ref(false)
 const historyError = ref('')
 const assigneeInputRef = ref(null)
+const dialogRef = ref(null)
 let unlockScroll = null
 let unregisterEsc = null
+let unregisterTrap = null
 let prevFocusEl = null
 let historyReqSeq = 0
 
@@ -59,6 +61,7 @@ watch(() => props.open, (isOpen) => {
   if (isOpen) {
     if (!unlockScroll) unlockScroll = lockBodyScroll()
     if (!unregisterEsc) unregisterEsc = registerEscHandler(() => emit('close'))
+    if (!unregisterTrap) unregisterTrap = createFocusTrap(() => dialogRef.value)
     prevFocusEl = typeof document !== 'undefined' ? document.activeElement : null
     error.value = ''
     status.value = props.initialRecord?.status || 'pending'
@@ -68,6 +71,7 @@ watch(() => props.open, (isOpen) => {
     nextTick(() => assigneeInputRef.value?.focus())
   } else {
     ++historyReqSeq
+    if (unregisterTrap) { unregisterTrap(); unregisterTrap = null }
     if (unregisterEsc) { unregisterEsc(); unregisterEsc = null }
     if (unlockScroll) { unlockScroll(); unlockScroll = null }
     if (prevFocusEl && typeof prevFocusEl.focus === 'function') {
@@ -88,6 +92,7 @@ watch(() => props.entityKey, () => {
 
 onUnmounted(() => {
   ++historyReqSeq
+  if (unregisterTrap) { unregisterTrap(); unregisterTrap = null }
   if (unregisterEsc) { unregisterEsc(); unregisterEsc = null }
   if (unlockScroll) { unlockScroll(); unlockScroll = null }
 })
@@ -120,13 +125,13 @@ async function submit() {
   <Teleport to="body">
     <Transition name="modal-scale">
       <div v-if="open" class="fu-mask" @click.self="emit('close')">
-        <div class="fu-dialog modal-panel" role="dialog" aria-modal="true" :aria-label="`跟进记录 - ${entityName || entityKey}`">
+        <div ref="dialogRef" class="fu-dialog modal-panel" role="dialog" aria-modal="true" :aria-label="`跟进记录 - ${entityName || entityKey}`">
           <header class="fu-head">
             <div class="fu-title-wrap">
               <h3>跟进记录</h3>
               <p class="fu-sub" :title="`${entityName} (${entityKey})`">{{ entityName || entityKey }}</p>
             </div>
-            <button class="icon-btn" type="button" title="关闭" @click="emit('close')">
+            <button class="icon-btn" type="button" title="关闭" aria-label="关闭" @click="emit('close')">
               <Icon name="close" :size="16" />
             </button>
           </header>

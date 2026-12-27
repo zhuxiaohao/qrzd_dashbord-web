@@ -33,7 +33,7 @@ function stepStatus(key) {
       .filter(l => (l.id || 0) > runStartLogId.value)
       .map(l => String(l.msg || l.message || l.text || ''))
       .join('\n')
-    if (key === 'abc' && /(开始.*连连|连连.*(?:拉取|开始)|去重合并|GBK)/.test(logs)) return 'done'
+    if (key === 'abc' && /(查询到有效连连商户|开始.*连连|连连.*(?:拉取|开始)|去重合并|开始合并|GBK)/.test(logs)) return 'done'
     if (key === 'll' && /(去重合并|开始合并|GBK)/.test(logs)) return 'done'
     return 'active'
   }
@@ -206,7 +206,7 @@ watch(() => state.running, (running, prev) => {
 .confirm-mask {
   position: fixed;
   inset: 0;
-  z-index: 1100;
+  z-index: var(--z-modal);
   background: rgba(15, 23, 42, 0.42);
   backdrop-filter: blur(4px);
   display: flex;

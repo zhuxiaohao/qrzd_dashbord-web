@@ -100,18 +100,23 @@ async function ensureMap() {
 const { range, data, loading, exporting, error, load, refresh, onRangeChange, exportExcel } = useAnalytics(
   'region',
   (days, start, end) => api.getRegionAnalytics(days, start, end),
-  { autoLoad: false }
+  { autoLoad: false, onRangeSync: () => resetRegionDrill() }
 )
 
-// 切换时间范围时清空下钻状态
-function onRegionRangeChange(r) {
+// 重置下钻状态（切范围或浏览器前进/后退同步区间时调用）
+function resetRegionDrill() {
   ++cityReqSeq
   cityLoading.value = false
-  range.value = r
   selectedProvince.value = null
   cityRows.value = []
   cityError.value = ''
   patchQuery({ province_id: '' })
+}
+
+// 切换时间范围时清空下钻状态
+function onRegionRangeChange(r) {
+  range.value = r
+  resetRegionDrill()
   load()
 }
 

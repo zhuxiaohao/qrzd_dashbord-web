@@ -1,9 +1,11 @@
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRouteState } from '../composables/useRouteState'
+import { parseLocalDate } from '../utils/format'
 import Icon from './Icon.vue'
 
-const { routeQuery, patchQuery } = useRouteState()
+const { routeView, routeQuery, patchQuery } = useRouteState()
+const ownerView = routeView.value
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const PRESET_DAYS = { today: 1, '7d': 7, '30d': 30, '90d': 90, '365d': 365 }
 
@@ -41,10 +43,6 @@ const customRange = ref(null)
 const customError = ref('')
 
 function pad(n) { return String(n).padStart(2, '0') }
-function parseLocalDate(str) {
-  const [y, m, d] = String(str).split('-').map(Number)
-  return new Date(y, m - 1, d)
-}
 function fmtDate(d) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
@@ -207,7 +205,10 @@ onMounted(() => {
   customStart.value = fmtDate(addDays(t, -29))
   syncFromQuery(routeQuery.value)
 })
-watch(routeQuery, (q) => syncFromQuery(q), { deep: true })
+watch(routeQuery, (q) => {
+  if (routeView.value !== ownerView) return
+  syncFromQuery(q)
+}, { deep: true })
 </script>
 
 <template>

@@ -151,6 +151,7 @@ def _record(name, group="refresh"):
                                     "duration": round(time.time() - t0, 1),
                                     "error": f"GET_LOCK 失败: {lerr}",
                                 }
+                                _persist_state(name, _status[name])
                                 return
                     if not got_db_lock:
                         print(f"[INFO] scheduler: 跳过 {name}（其他实例持有 qrzd_stats_refresh 锁）", flush=True)

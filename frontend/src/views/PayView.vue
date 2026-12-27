@@ -10,7 +10,7 @@ import KpiCard from '../components/KpiCard.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 import EmptyState from '../components/EmptyState.vue'
 import { useStore, showToast } from '../store'
-import { fmtNum, fmtMoney, fmtMoneyFull, escapeHtml, formatTrendLabels } from '../utils/format'
+import { fmtNum, fmtMoney, fmtMoneyFull, fmtPct, escapeHtml, formatTrendLabels } from '../utils/format'
 import {
   CHART_COLORS, MONO_FONT, BASE_TOOLTIP, categoryAxis, valueAxis, topLegend,
   cartesianGrid, lineSeries, barSeries
@@ -123,14 +123,27 @@ async function loadUnpaid(r = range.value) {
   }
 }
 
-const { range, data, loading, exporting, error, refresh, onRangeChange, exportExcel } = useAnalytics('pay',
-  (days, start, end) => api.getPayAnalytics(days, start, end),
-  { onLoaded: (_d, r) => loadUnpaid(r) })
-
-function onPayRangeChange(r) {
+function resetPaySecondary(refreshDrawer = false) {
   unpaid.value = null
   followupMap.value = {}
+  followupFilter.value = 'all'
+  if (refreshDrawer && drawer.value.open) {
+    drawer.value.page = 1
+    loadUnpaidDrawer()
+  }
+}
+
+const { range, data, loading, exporting, error, refresh, onRangeChange, exportExcel } = useAnalytics('pay',
+  (days, start, end) => api.getPayAnalytics(days, start, end),
+  { onLoaded: (_d, r) => loadUnpaid(r), onRangeSync: () => resetPaySecondary(true) })
+
+function onPayRangeChange(r) {
+  resetPaySecondary()
   onRangeChange(r)
+  if (drawer.value.open) {
+    drawer.value.page = 1
+    loadUnpaidDrawer()
+  }
 }
 
 async function exportUnpaid() {
@@ -176,7 +189,7 @@ const trendOption = computed(() => {
         if (!ps || !ps.length) return ''
         const r = t[ps[0].dataIndex]
         if (!r) return ''
-        return `${escapeHtml(r.date)}<br/>下单 ${fmtNum(r.orders_total)} 笔<br/>已支付 ${fmtNum(r.orders_paid)} 笔<br/>未支付 ${fmtNum(r.orders_unpaid)} 笔<br/>转化率 ${r.conv_rate}%`
+        return `${escapeHtml(r.date)}<br/>下单 ${fmtNum(r.orders_total)} 笔<br/>已支付 ${fmtNum(r.orders_paid)} 笔<br/>未支付 ${fmtNum(r.orders_unpaid)} 笔<br/>转化率 ${fmtPct(r.conv_rate)}`
       }
     },
     legend: topLegend(['未支付单量', '支付转化率']),
@@ -227,7 +240,7 @@ const channelOption = computed(() => {
         if (!ps || !ps.length) return ''
         const c = ch[ps[0].dataIndex]
         if (!c) return ''
-        return `${escapeHtml(c.name)}<br/>下单 ${fmtNum(c.orders_total)} 笔<br/>已支付 ${fmtNum(c.orders_paid)} 笔<br/>未支付 ${fmtNum(c.orders_unpaid)} 笔<br/>转化率 ${c.conv_rate}%<br/>已支付GMV ¥${fmtMoney(c.gmv_paid)}`
+        return `${escapeHtml(c.name)}<br/>下单 ${fmtNum(c.orders_total)} 笔<br/>已支付 ${fmtNum(c.orders_paid)} 笔<br/>未支付 ${fmtNum(c.orders_unpaid)} 笔<br/>转化率 ${fmtPct(c.conv_rate)}<br/>已支付GMV ¥${fmtMoney(c.gmv_paid)}`
       }
     },
     grid: { left: 8, right: 56, top: 24, bottom: 16, containLabel: true },

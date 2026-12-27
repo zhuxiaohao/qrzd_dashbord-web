@@ -1,5 +1,5 @@
 <script setup>
-import { ref, watch, nextTick, onMounted } from 'vue'
+import { ref, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useStore } from '../store'
 import Icon from './Icon.vue'
 
@@ -22,6 +22,7 @@ async function copyLogs() {
 }
 const bodyRef = ref(null)
 const showJumpBottom = ref(false)
+let resizeObserver = null
 
 function updateJumpFlag() {
   const el = bodyRef.value
@@ -47,6 +48,17 @@ onMounted(async () => {
   await nextTick()
   if (bodyRef.value) bodyRef.value.scrollTop = bodyRef.value.scrollHeight
   updateJumpFlag()
+  if (typeof ResizeObserver !== 'undefined' && bodyRef.value) {
+    resizeObserver = new ResizeObserver(() => updateJumpFlag())
+    resizeObserver.observe(bodyRef.value)
+  }
+})
+
+onUnmounted(() => {
+  if (resizeObserver) {
+    resizeObserver.disconnect()
+    resizeObserver = null
+  }
 })
 
 watch(() => state.lastLogId, async () => {
@@ -76,7 +88,7 @@ watch(() => state.lastLogId, async () => {
       </div>
     </div>
     <div class="console-body-wrap">
-      <div class="console-body" ref="bodyRef" @scroll="updateJumpFlag">
+      <div class="console-body" :class="{ 'has-jump-btn': showJumpBottom }" ref="bodyRef" @scroll="updateJumpFlag">
         <div v-if="!state.logs.length" class="console-empty">等待任务执行，运行日志将在此处输出。</div>
         <div v-for="log in state.logs" :key="log.id" class="log-line" :class="levelClass(log.level)">
           <span class="log-time">[{{ log.time }}]</span>
@@ -105,10 +117,12 @@ watch(() => state.lastLogId, async () => {
 .console-actions { display: flex; align-items: center; gap: 6px; }
 .console-body-wrap { position: relative; }
 .console-body { background: #0B1220; }
+.console-body.has-jump-btn { padding-bottom: 36px; }
 .jump-bottom-btn {
   position: absolute;
-  right: 12px;
-  bottom: 10px;
+  z-index: 2;
+  right: 14px;
+  bottom: 14px;
   border: 1px solid #334155;
   border-radius: var(--radius-pill);
   background: rgba(15, 23, 42, 0.92);

@@ -20,6 +20,9 @@ const { range, data, loading, exporting, error, refresh, onRangeChange, exportEx
   {
     onLoaded: (_d, r) => {
       if (freqScope.value === 'period') loadFreq(r)
+    },
+    onRangeSync: (r) => {
+      if (freqScope.value === 'period') loadFreq(r, 'period')
     }
   }
 )
@@ -100,9 +103,9 @@ const freqOption = computed(() => {
         const b = buckets[ps[0].dataIndex]
         if (!b) return ''
         return `下单 ${escapeHtml(b.bucket)}<br/>`
-          + `用户数：${fmtNum(b.users)} 人（${b.share_users}%）<br/>`
-          + `订单数：${fmtNum(b.orders)} 笔（${b.share_orders}%）<br/>`
-          + `实收 GMV：¥${fmtMoney(b.gmv)}（${b.share_gmv}%）<br/>`
+          + `用户数：${fmtNum(b.users)} 人（${fmtPct(b.share_users)}）<br/>`
+          + `订单数：${fmtNum(b.orders)} 笔（${fmtPct(b.share_orders)}）<br/>`
+          + `实收 GMV：¥${fmtMoney(b.gmv)}（${fmtPct(b.share_gmv)}）<br/>`
           + `人均消费：¥${fmtMoney(b.avg_gmv_per_user)}`
       }
     },
@@ -152,7 +155,7 @@ const rfmOption = computed(() => {
         if (!ps || !ps.length) return ''
         const s = segs[ps[0].dataIndex]
         if (!s) return ''
-        return `${escapeHtml(s.segment)}<br/>人数 ${fmtNum(s.users)}（${s.share_users}%）<br/>GMV ¥${fmtMoney(s.gmv)}（${s.share_gmv}%）<br/>人均 ¥${fmtMoney(s.avg_amount)}`
+        return `${escapeHtml(s.segment)}<br/>人数 ${fmtNum(s.users)}（${fmtPct(s.share_users)}）<br/>GMV ¥${fmtMoney(s.gmv)}（${fmtPct(s.share_gmv)}）<br/>人均 ¥${fmtMoney(s.avg_amount)}`
       }
     },
     legend: topLegend(['人数占比', 'GMV占比'], { top: 0, left: 0 }),
@@ -235,7 +238,7 @@ const newOldOption = computed(() => {
       { name: '历史用户', value: s.old_users || 0 }
     ],
     {
-      tooltipFormatter: '{b}: {c} 人 ({d}%)',
+      tooltipFormatter: p => `${escapeHtml(p.name)}: ${fmtNum(p.value)} 人 (${p.percent ?? 0}%)`,
       colors: [SERIES_PALETTE[0], SERIES_PALETTE[2]],
       centerTitle: '总用户',
       centerValue: fmtNum(s.period_users || 0)
@@ -258,7 +261,7 @@ const semesterRetentionOption = computed(() => {
           + `对比上学期：${escapeHtml(x.prev_semester)}（${fmtNum(x.prev_users)} 人）<br/>`
           + `本学期下单：${fmtNum(x.cur_users)} 人<br/>`
           + `上学期续订：${fmtNum(x.retained_users)} 人<br/>`
-          + `跨学期续订率：${x.retention_rate}%`
+          + `跨学期续订率：${fmtPct(x.retention_rate)}`
       }
     },
     legend: topLegend(['上学期续订', '本学期新订/回流', '跨学期续订率']),
@@ -296,7 +299,7 @@ const semesterRetentionOption = computed(() => {
   <div class="analytics-page">
     <div v-if="error" class="error-banner">{{ error }}</div>
 
-    <AnalyticsRange :initial-days="365" initial-key="365d" :loading="loading" @change="onUserRangeChange" @refresh="refreshAll">
+    <AnalyticsRange :initial-days="365" initial-key="365d" :loading="loading" :data-as-of="data?.data_as_of || ''" @change="onUserRangeChange" @refresh="refreshAll">
       <template #actions>
         <button class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中...' : '导出明细 Excel' }}</button>
       </template>

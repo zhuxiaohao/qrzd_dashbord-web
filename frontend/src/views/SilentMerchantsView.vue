@@ -147,7 +147,9 @@ function selectTriage(nextLevel) {
     if (nextLevel === 'danger' && minDays.value < 90) minDays.value = 90
     else if (nextLevel !== 'danger') minDays.value = 30
   }
-  onFilter()
+  page.value = 1
+  syncQuery()
+  load()
 }
 
 const hasFilter = computed(() => Boolean(appliedQ.value || channel.value || level.value || minDays.value !== 30))

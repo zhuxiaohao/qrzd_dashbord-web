@@ -427,7 +427,7 @@ function jumpToAlert(alert) {
 .tm-mask {
   position: fixed;
   inset: 0;
-  z-index: 1100;
+  z-index: var(--z-modal);
   background: rgba(15, 23, 42, 0.42);
   backdrop-filter: blur(4px);
   display: flex;

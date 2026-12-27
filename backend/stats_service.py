@@ -74,7 +74,10 @@ def clear_cache():
 
 
 def _cache(key, ttl, fn):
-    """Single-Flight + 有界 LRU + TTL 缓存（DATA-09：引用计数释放 _inflight_locks 防泄漏）。"""
+    """Single-Flight + 有界 LRU + TTL 缓存（DATA-09：引用计数释放 _inflight_locks 防泄漏）。
+
+    ttl 可为数字或 callable(value)->数字（用于按结果动态决定缓存时长，例如降级快照短缓存）。
+    """
     if os.environ.get("QRZD_RUN_SCHEDULER", "1").strip().lower() in ("0", "false", "no", "off"):
         _maybe_invalidate_for_worker()
     day_key = f"{date.today().isoformat()}:{key}"
@@ -100,8 +103,9 @@ def _cache(key, ttl, fn):
                     _cache_store.move_to_end(day_key)
                     return copy.deepcopy(item[1])
             val = fn()
+            effective_ttl = ttl(val) if callable(ttl) else ttl
             with _cache_lock:
-                _cache_store[day_key] = (time.time() + ttl, copy.deepcopy(val))
+                _cache_store[day_key] = (time.time() + effective_ttl, copy.deepcopy(val))
                 _cache_store.move_to_end(day_key)
                 while len(_cache_store) > CACHE_MAX_SIZE:
                     _cache_store.popitem(last=False)
@@ -737,6 +741,7 @@ def get_business_analytics(days=180, start=None, end=None):
         "semester": _cache("semester", TTL_HISTORY, _semester),
         "weekday": _cache("weekday", TTL_HISTORY, _weekday),
         "hourly": _cache("hourly_business", TTL_HISTORY, lambda: _hourly_business(90)),
+        "data_as_of": (date.today() - timedelta(days=1)).isoformat(),
         "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
     }
 
@@ -1355,7 +1360,15 @@ def _product_snapshot_read(days, limit, start, end):
         comp = r.get("computed_at")
         if comp is not None and (datetime.now() - comp).total_seconds() > PRODUCT_SNAPSHOT_MAX_AGE_SEC:
             return None
-        return json.loads(r["payload"])
+        data = json.loads(r["payload"])
+        # 旧快照（发布前无出版社字段）自动失效回源，避免继续返回空出版社
+        if isinstance(data, dict):
+            mags = data.get("magazines")
+            if isinstance(mags, list) and mags:
+                first = mags[0]
+                if not isinstance(first, dict) or "press" not in first:
+                    return None
+        return data
     except Exception:
         return None
 
@@ -1452,7 +1465,7 @@ def get_product_analytics(days=90, limit=10, start=None, end=None, max_limit=50)
     limit = max(1, min(int(limit), cap))
     start_d, end_d = _resolve_range(days, start, end)
     span = (end_d - start_d).days + 1
-    is_preset = (start is None and end is None and span in PRODUCT_SNAPSHOT_PRESETS and limit <= 50)
+    is_preset = (start is None and end is None and span in PRODUCT_SNAPSHOT_PRESETS and limit <= 10)
 
     def _load():
         if is_preset:
@@ -1461,7 +1474,10 @@ def get_product_analytics(days=90, limit=10, start=None, end=None, max_limit=50)
                 return snap
         return _compute_product_analytics_live(start_d, end_d, span, limit, exact_grade_users=False)
 
-    return _cache(f"product_analytics_v2:{start_d}:{end_d}:{limit}", TTL_HEAVY, _load)
+    res = _cache(f"product_analytics_v2:{start_d}:{end_d}:{limit}", TTL_HEAVY, _load)
+    if isinstance(res, dict):
+        res.setdefault("data_as_of", (date.today() - timedelta(days=1)).isoformat())
+    return res
 
 
 # ==============================================================================
@@ -1536,9 +1552,10 @@ def write_user_period_snapshots(presets=USER_PERIOD_PRESETS):
                 seen.add(pair)
                 targets.append(pair)
 
-    conn = _conn()
+    # 1) 短连接建表后立即归还，避免持有连接期间再取第二条连接导致连接池自锁
+    ddl_conn = _conn()
     try:
-        cur = conn.cursor()
+        cur = ddl_conn.cursor()
         cur.execute(f"""
             CREATE TABLE IF NOT EXISTS `{USER_PERIOD_SNAPSHOT_TABLE}` (
               `start_date`   DATE     NOT NULL COMMENT '区间开始日期',
@@ -1551,8 +1568,21 @@ def write_user_period_snapshots(presets=USER_PERIOD_PRESETS):
               PRIMARY KEY (`start_date`, `end_date`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='运营统计-常用周期用户指标快照'
         """)
-        for s, e in targets:
-            m = _user_period_metrics_live(s, e)
+        ddl_conn.commit()
+        cur.close()
+    finally:
+        ddl_conn.close()
+
+    # 2) 无连接状态下计算全部目标区间
+    computed = []
+    for s, e in targets:
+        computed.append((s, e, _user_period_metrics_live(s, e)))
+
+    # 3) 单连接批量 upsert 提交
+    conn = _conn()
+    try:
+        cur = conn.cursor()
+        for s, e, m in computed:
             cur.execute(f"""
                 INSERT INTO {USER_PERIOD_SNAPSHOT_TABLE}
                   (start_date, end_date, period_users, new_users, old_users, repeat_users, updated_at)
@@ -1973,6 +2003,7 @@ def get_user_analytics(days=90, weeks=8, start=None, end=None):
         "new_user_trend": _cache(f"new_user_trend:{start}:{end}", TTL_HISTORY, new_user_trend),
         "retention": _retention(weeks),
         "semester_retention": _semester_retention(6),
+        "data_as_of": (date.today() - timedelta(days=1)).isoformat(),
         "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
     }
 
@@ -2129,6 +2160,9 @@ def _user_order_frequency_snapshot_read(scope, start, end):
         res = _format_user_order_frequency(rows, total_users_all, scope, start, end, upd_str, "snapshot")
         if is_stale:
             res["stale"] = True
+            # 透出真实快照区间（昨日），避免前端误以为是今日数据
+            res["snapshot_start"] = (start - timedelta(days=1)).isoformat()
+            res["snapshot_end"] = (end - timedelta(days=1)).isoformat()
         return res
     except Exception as ex:
         msg = str(ex).lower()
@@ -2169,25 +2203,32 @@ def write_user_freq_snapshots(presets=USER_FREQ_PRESETS):
             seen.add(sk)
             targets.append(("period", s, e))
 
-    ddl_conn = _conn()
+    # 仅在表不存在时建表（MySQL 5.6 频繁 DDL 会触发元数据锁，避免每次定时任务都跑 CREATE TABLE）
     try:
-        with ddl_conn.cursor() as cur:
-            cur.execute(f"""
-                CREATE TABLE IF NOT EXISTS `{USER_FREQ_SNAPSHOT_TABLE}` (
-                  `scope_key`   VARCHAR(48)    NOT NULL COMMENT '范围键：all 或 p:YYYY-MM-DD:YYYY-MM-DD',
-                  `sort_order`  INT            NOT NULL COMMENT '档位排序 1-7',
-                  `bucket`      VARCHAR(24)    NOT NULL COMMENT '下单次数档位：1次/2次/3次/4次/5次/6-10次/10次以上',
-                  `users`       INT            NOT NULL DEFAULT 0 COMMENT '去重下单用户数',
-                  `orders`      INT            NOT NULL DEFAULT 0 COMMENT '订单数合计',
-                  `gmv`         DECIMAL(16, 2) NOT NULL DEFAULT 0.00 COMMENT '实收金额合计(receipt)',
-                  `total_users` INT            NOT NULL DEFAULT 0 COMMENT '全历史累计总用户数（首单表计数）',
-                  `updated_at`  DATETIME       NOT NULL COMMENT '快照写入时间',
-                  PRIMARY KEY (`scope_key`, `sort_order`)
-                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='运营统计-用户下单次数分布快照'
-            """)
-        ddl_conn.commit()
-    finally:
-        ddl_conn.close()
+        _query(f"SELECT 1 FROM {USER_FREQ_SNAPSHOT_TABLE} LIMIT 1")
+    except Exception as ex:
+        msg = str(ex)
+        if "1146" not in msg and "doesn't exist" not in msg.lower():
+            raise
+        ddl_conn = _conn()
+        try:
+            with ddl_conn.cursor() as cur:
+                cur.execute(f"""
+                    CREATE TABLE IF NOT EXISTS `{USER_FREQ_SNAPSHOT_TABLE}` (
+                      `scope_key`   VARCHAR(48)    NOT NULL COMMENT '范围键：all 或 p:YYYY-MM-DD:YYYY-MM-DD',
+                      `sort_order`  INT            NOT NULL COMMENT '档位排序 1-7',
+                      `bucket`      VARCHAR(24)    NOT NULL COMMENT '下单次数档位：1次/2次/3次/4次/5次/6-10次/10次以上',
+                      `users`       INT            NOT NULL DEFAULT 0 COMMENT '去重下单用户数',
+                      `orders`      INT            NOT NULL DEFAULT 0 COMMENT '订单数合计',
+                      `gmv`         DECIMAL(16, 2) NOT NULL DEFAULT 0.00 COMMENT '实收金额合计(receipt)',
+                      `total_users` INT            NOT NULL DEFAULT 0 COMMENT '全历史累计总用户数（首单表计数）',
+                      `updated_at`  DATETIME       NOT NULL COMMENT '快照写入时间',
+                      PRIMARY KEY (`scope_key`, `sort_order`)
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='运营统计-用户下单次数分布快照'
+                """)
+            ddl_conn.commit()
+        finally:
+            ddl_conn.close()
 
     computed = []
     for scope, s, e in targets:
@@ -2230,7 +2271,10 @@ def get_user_order_frequency(days=365, start=None, end=None, scope="period"):
             return snap
         return _user_order_frequency_live(norm_scope, s, e)
 
-    return _cache(cache_key, TTL_HEAVY, compute)
+    def ttl_of(res):
+        return 60 if isinstance(res, dict) and res.get("stale") else TTL_HEAVY
+
+    return _cache(cache_key, ttl_of, compute)
 
 
 # ==============================================================================
@@ -2596,7 +2640,7 @@ def get_unrenewed_accounts(month, limit=200):
                      MAX(created_at)               AS last_created,
                      MAX(school_id)                AS school_id,
                      COALESCE(MAX(grade_name), '') AS grade_name,
-                     MAX(child_mobile)             AS mobile
+                     COALESCE(NULLIF(MAX(child_mobile), ''), MAX(consignee_mobile)) AS mobile
               FROM qrzd_trade
               WHERE status = 0
                 AND trade_status IN {STATUS_SQL}
@@ -3789,6 +3833,7 @@ def get_own_magazines_analytics(days=90, start=None, end=None):
             "items": items,
             "trend": trend,
             "breakdown": names,
+            "data_as_of": (date.today() - timedelta(days=1)).isoformat(),
             "note": "口径：订单明细（每个商品单独计销量/销售额），与全站有效交易状态一致；库内「漫话国学」归入漫画国学、「看图说画」归入看图说话（含注音版与组合包）。",
         }
 
@@ -3898,8 +3943,8 @@ def get_unpaid_orders_page(days=90, start=None, end=None, page=1, page_size=20, 
     where_kw = ""
     params = [s_dt, e_dt]
     if kw:
-        where_kw = " AND (t.no LIKE %s OR s.name LIKE %s OR p.title LIKE %s)"
-        like = f"%{kw}%"
+        where_kw = " AND (t.no LIKE %s ESCAPE '\\\\' OR s.name LIKE %s ESCAPE '\\\\' OR p.title LIKE %s ESCAPE '\\\\')"
+        like = f"%{_escape_like(kw)}%"
         params.extend([like, like, like])
 
     total_row = _one(f"""

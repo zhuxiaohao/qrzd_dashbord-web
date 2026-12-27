@@ -4,6 +4,7 @@ import { ref, onMounted, watch } from 'vue'
 import * as api from '../api'
 import { useRouteState } from './useRouteState'
 import { showToast } from '../store'
+import { parseLocalDate } from '../utils/format'
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const PRESET_KEYS = { today: 1, '7d': 7, '30d': 30, '90d': 90, '365d': 365 }
@@ -62,7 +63,7 @@ function resolveInitialRange(defaultDays, query) {
   if (DATE_RE.test(q.start || '') && DATE_RE.test(q.end || '')) {
     const s = q.start <= q.end ? q.start : q.end
     const e = q.start <= q.end ? q.end : q.start
-    const d = Math.round((new Date(e).getTime() - new Date(s).getTime()) / 86400000) + 1
+    const d = Math.round((parseLocalDate(e).getTime() - parseLocalDate(s).getTime()) / 86400000) + 1
     if (d >= 1 && d <= 1095) return { days: d, start: s, end: e }
   }
   const qDays = Number(q.days)
@@ -96,12 +97,14 @@ function resolveInitialRange(defaultDays, query) {
  * @param {number} [options.days=90] 默认时间跨度
  * @param {boolean} [options.autoLoad=true] 挂载后是否自动加载（页面有前置异步逻辑时设 false）
  * @param {(data:any)=>Promise<void>|void} [options.onLoaded] 数据就绪后的页面特有处理
+ * @param {(nextRange:any)=>void} [options.onRangeSync] 浏览器前进/后退同步范围时、load 前触发
  * @returns {{range, data, loading, error, load, onRangeChange, exportExcel}}
  */
 export function useAnalytics(topic, fetcher, options = {}) {
-  const { days = 90, autoLoad = true, onLoaded = null } = options
+  const { days = 90, autoLoad = true, onLoaded = null, onRangeSync = null } = options
 
-  const { routeQuery } = useRouteState()
+  const { routeView, routeQuery } = useRouteState()
+  const ownerView = routeView.value
   const range = ref(resolveInitialRange(days, routeQuery.value))
   const data = ref(null)
   const loading = ref(false)
@@ -204,6 +207,7 @@ export function useAnalytics(topic, fetcher, options = {}) {
   if (autoLoad) onMounted(() => load())
 
   watch(routeQuery, (q) => {
+    if (routeView.value !== ownerView) return
     const next = resolveInitialRange(days, q)
     if (
       next.days !== range.value.days ||
@@ -211,6 +215,9 @@ export function useAnalytics(topic, fetcher, options = {}) {
       (next.end || null) !== (range.value.end || null)
     ) {
       range.value = next
+      if (onRangeSync) {
+        try { onRangeSync(next) } catch (_) {}
+      }
       load()
     }
   }, { deep: true })

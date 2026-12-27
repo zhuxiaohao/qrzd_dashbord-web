@@ -89,11 +89,14 @@ async function bootstrap() {
     state.authReady = true
     return
   }
+  const epoch = sessionEpoch
   try {
     const res = await api.getMe()
+    if (epoch !== sessionEpoch) return
     state.user = res.user
     api.startAutoRefresh()
   } catch (e) {
+    if (epoch !== sessionEpoch) return
     api.clearToken()
     state.user = null
   }
@@ -103,7 +106,9 @@ async function bootstrap() {
 
 async function login(username, password) {
   state.error = ''
+  const epoch = sessionEpoch
   const res = await api.login(username, password)
+  if (epoch !== sessionEpoch) return
   api.setToken(res.token)
   state.user = res.user
   api.startAutoRefresh()
@@ -276,7 +281,7 @@ async function pollOnce() {
   } catch (_) {
     // 401 已由 api 层清理登录态并停止轮询；其它错误下次按节奏重试
   } finally {
-    pollInFlight = false
+    if (epoch === sessionEpoch) pollInFlight = false
     if (state.user && epoch === sessionEpoch && ['admin', 'finance'].includes(state.user?.role)) {
       scheduleNextPoll()
     }

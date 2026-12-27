@@ -516,7 +516,8 @@ def merge_identity_df(df1, df2, headers, log=print):
     df_comb = pd.concat([df1, df2], ignore_index=True)
     if df_comb.empty:
         return pd.DataFrame(columns=headers)
-    df_comb = df_comb.replace(r'^\s*$', np.nan, regex=True)
+    with pd.option_context("future.no_silent_downcasting", True):
+        df_comb = df_comb.replace(r'^\s*$', np.nan, regex=True).infer_objects(copy=False)
     key_col = '名称（姓名）' if '名称（姓名）' in df_comb.columns else (
         '店铺（用户）名称*' if '店铺（用户）名称*' in df_comb.columns else None
     )

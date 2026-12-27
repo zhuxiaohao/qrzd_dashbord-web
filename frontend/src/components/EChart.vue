@@ -206,8 +206,7 @@ function scheduleRender() {
   })
 }
 
-onMounted(async () => {
-  await nextTick()
+onMounted(() => {
   if (unmounted || !el.value) return
   render()
   resizeObserver = new ResizeObserver(() => {
@@ -219,7 +218,7 @@ onMounted(async () => {
 
 watch(() => [props.option, props.dark], () => scheduleRender())
 watch(() => [props.loading, props.empty], () => {
-  if (!props.loading && !props.empty) nextTick(render)
+  if (!props.loading && !props.empty) scheduleRender()
 })
 
 onUnmounted(() => {

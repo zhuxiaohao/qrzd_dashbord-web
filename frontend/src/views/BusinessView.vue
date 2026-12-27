@@ -133,7 +133,7 @@ const hourlyOption = computed(() => {
     <div v-if="error" class="error-banner">{{ error }}</div>
 
     <AnalyticsRange
-      :initial-days="90" initial-key="90d" :loading="loading"
+      :initial-days="90" initial-key="90d" :loading="loading" :data-as-of="data?.data_as_of || ''"
       @change="onRangeChange" @refresh="refresh"
     >
       <template #actions>

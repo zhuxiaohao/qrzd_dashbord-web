@@ -66,7 +66,7 @@ const pieOption = computed(() => {
   const ch = data.value?.channels || []
   return donutOption(
     ch.map((x, i) => ({ name: x.name, value: x.orders, itemStyle: { color: channelColor(i) } })),
-    { tooltipFormatter: '{b}: {c} 笔 ({d}%)', centerValue: fmtNum(summary.value.orders), centerTitle: '总订单' }
+    { tooltipFormatter: p => `${escapeHtml(p.name)}: ${fmtNum(p.value)} 笔 (${p.percent ?? 0}%)`, centerValue: fmtNum(summary.value.orders), centerTitle: '总订单' }
   )
 })
 

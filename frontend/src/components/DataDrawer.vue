@@ -2,7 +2,7 @@
 import { ref, watch, onUnmounted, nextTick } from 'vue'
 import Icon from './Icon.vue'
 import EmptyState from './EmptyState.vue'
-import { lockBodyScroll, registerEscHandler } from '../composables/useScrollLock'
+import { lockBodyScroll, registerEscHandler, createFocusTrap } from '../composables/useScrollLock'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -25,18 +25,22 @@ const emit = defineEmits(['close', 'update:page', 'update:pageSize', 'search', '
 
 const query = ref('')
 const closeBtnRef = ref(null)
+const panelRef = ref(null)
 let timer = null
 let unlockScroll = null
 let unregisterEsc = null
+let unregisterTrap = null
 let prevFocusEl = null
 
 function lockScroll(locked) {
   if (locked) {
     if (!unlockScroll) unlockScroll = lockBodyScroll()
     if (!unregisterEsc) unregisterEsc = registerEscHandler(() => emit('close'))
+    if (!unregisterTrap) unregisterTrap = createFocusTrap(() => panelRef.value)
     prevFocusEl = typeof document !== 'undefined' ? document.activeElement : null
     nextTick(() => closeBtnRef.value?.focus())
   } else {
+    if (unregisterTrap) { unregisterTrap(); unregisterTrap = null }
     if (unregisterEsc) { unregisterEsc(); unregisterEsc = null }
     if (unlockScroll) { unlockScroll(); unlockScroll = null }
     if (prevFocusEl && typeof prevFocusEl.focus === 'function') {
@@ -108,6 +112,7 @@ function cellText(col, row) {
         @touchmove.prevent.stop
       >
         <aside
+          ref="panelRef"
           class="drawer-panel"
           role="dialog"
           aria-modal="true"
