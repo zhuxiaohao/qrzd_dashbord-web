@@ -796,6 +796,20 @@ def api_analytics_user(days: int = Query(90, ge=1, le=1095), weeks: int = Query(
         traceback.print_exc(); raise HTTPException(status_code=500, detail="用户分析查询失败，请稍后重试")
 
 
+@app.get("/api/analytics/user/frequency")
+def api_analytics_user_frequency(
+    days: int = Query(365, ge=1, le=1095),
+    start: Optional[str] = Query(None),
+    end: Optional[str] = Query(None),
+    scope: str = Query("period"),
+):
+    """用户下单次数分布（优先读快照实现秒开；支持 period/all）"""
+    try:
+        return {"ok": True, "data": stats_service.get_user_order_frequency(days, start=start, end=end, scope=scope)}
+    except Exception as ex:
+        traceback.print_exc(); raise HTTPException(status_code=500, detail="用户下单频次查询失败，请稍后重试")
+
+
 @app.get("/api/analytics/region")
 def api_analytics_region(days: int = Query(90, ge=1, le=1095), start: Optional[str] = Query(None), end: Optional[str] = Query(None)):
     try:

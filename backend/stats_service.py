@@ -1919,11 +1919,13 @@ def get_user_analytics(days=90, weeks=8, start=None, end=None):
     prev_u = _user_period_metrics(prev_start, prev_end)
     summ = _summary(start, end)
     prev_summ = _summary(prev_start, prev_end)
+    total_users = _total_users_all()
 
     def rate(u):
         return round(u["repeat_users"] / u["period_users"] * 100, 2) if u["period_users"] else 0
 
     summary = {
+        "total_users": total_users,
         "period_users": cur_u["period_users"],
         "new_users": cur_u["new_users"],
         "old_users": cur_u["old_users"],
@@ -1968,6 +1970,214 @@ def get_user_analytics(days=90, weeks=8, start=None, end=None):
         "semester_retention": _semester_retention(6),
         "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
     }
+
+
+USER_FREQ_SNAPSHOT_TABLE = "qrzd_stats_user_freq_snapshot"
+USER_FREQ_PRESETS = (30, 90, 365)
+USER_FREQ_BUCKETS = (
+    (1, "1次"),
+    (2, "2次"),
+    (3, "3次"),
+    (4, "4次"),
+    (5, "5次"),
+    (6, "6-10次"),
+    (7, "10次以上"),
+)
+
+
+def _total_users_all():
+    """历史累计去重下单总用户数（首单表计数，毫秒级）。"""
+    def compute():
+        row = _one("SELECT COUNT(*) AS c FROM qrzd_stats_user_first_order")
+        return int(_num(row.get("c")))
+    return _cache("total_users_all", TTL_HEAVY, compute)
+
+
+def _user_freq_scope_key(scope, start, end):
+    if scope == "all":
+        return "all"
+    return f"p:{start.isoformat()}:{end.isoformat()}"
+
+
+def _format_user_order_frequency(rows, total_users_all, scope, start, end, updated_at, source):
+    by_order = {}
+    for r in rows or []:
+        so = int(_num(r.get("sort_order")))
+        by_order[so] = {
+            "users": int(_num(r.get("users"))),
+            "orders": int(_num(r.get("orders"))),
+            "gmv": float(r.get("gmv") or 0),
+        }
+    total_bucket_users = sum(v["users"] for v in by_order.values())
+    total_orders = sum(v["orders"] for v in by_order.values())
+    total_gmv = sum(v["gmv"] for v in by_order.values())
+    repeat_users = sum(v["users"] for k, v in by_order.items() if k >= 2)
+    buckets = []
+    for so, label in USER_FREQ_BUCKETS:
+        item = by_order.get(so, {"users": 0, "orders": 0, "gmv": 0.0})
+        u = item["users"]
+        o = item["orders"]
+        g = round(item["gmv"], 2)
+        buckets.append({
+            "sort_order": so,
+            "bucket": label,
+            "users": u,
+            "share_users": round(u / total_bucket_users * 100, 2) if total_bucket_users else 0,
+            "orders": o,
+            "share_orders": round(o / total_orders * 100, 2) if total_orders else 0,
+            "gmv": g,
+            "share_gmv": round(g / total_gmv * 100, 2) if total_gmv else 0,
+            "avg_gmv_per_user": round(g / u, 2) if u else 0,
+        })
+    period_info = (
+        {"days": None, "start": None, "end": None}
+        if scope == "all"
+        else {"days": (end - start).days + 1, "start": start.isoformat(), "end": end.isoformat()}
+    )
+    return {
+        "scope": scope,
+        "period": period_info,
+        "total_users": int(total_users_all or 0),
+        "active_users": total_bucket_users,
+        "repeat_users": repeat_users,
+        "repeat_rate": round(repeat_users / total_bucket_users * 100, 2) if total_bucket_users else 0,
+        "total_orders": total_orders,
+        "total_gmv": round(total_gmv, 2),
+        "buckets": buckets,
+        "updated_at": updated_at,
+        "source": source,
+    }
+
+
+def _user_order_frequency_live(scope, start, end):
+    """实时聚合用户下单次数分布（兼容 MySQL 5.6.16，使用实收 receipt 口径）。"""
+    params = []
+    date_where = ""
+    if scope != "all":
+        sdt = start.strftime("%Y-%m-%d 00:00:00")
+        edt = (end + timedelta(days=1)).strftime("%Y-%m-%d 00:00:00")
+        date_where = "created_at >= %s AND created_at < %s AND "
+        params.extend([sdt, edt])
+    rows = _query(f"""
+        SELECT
+          CASE
+            WHEN cnt = 1 THEN 1
+            WHEN cnt = 2 THEN 2
+            WHEN cnt = 3 THEN 3
+            WHEN cnt = 4 THEN 4
+            WHEN cnt = 5 THEN 5
+            WHEN cnt BETWEEN 6 AND 10 THEN 6
+            ELSE 7
+          END AS sort_order,
+          CASE
+            WHEN cnt = 1 THEN '1次'
+            WHEN cnt = 2 THEN '2次'
+            WHEN cnt = 3 THEN '3次'
+            WHEN cnt = 4 THEN '4次'
+            WHEN cnt = 5 THEN '5次'
+            WHEN cnt BETWEEN 6 AND 10 THEN '6-10次'
+            ELSE '10次以上'
+          END AS bucket,
+          COUNT(*) AS users,
+          COALESCE(SUM(cnt), 0) AS orders,
+          COALESCE(SUM(gmv), 0) AS gmv
+        FROM (
+          SELECT uid, COUNT(*) AS cnt, COALESCE(SUM(receipt), 0) AS gmv
+          FROM qrzd_trade
+          WHERE {date_where}status = 0 AND trade_status IN {STATUS_SQL} AND uid IS NOT NULL
+          GROUP BY uid
+        ) x
+        GROUP BY sort_order, bucket
+        ORDER BY sort_order
+    """, tuple(params))
+    total_users_all = _total_users_all()
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    return _format_user_order_frequency(rows, total_users_all, scope, start, end, now_str, "live")
+
+
+def _user_order_frequency_snapshot_read(scope, start, end):
+    """从快照表毫秒级读取用户下单次数分布。"""
+    key = _user_freq_scope_key(scope, start, end)
+    try:
+        rows = _query(f"""
+            SELECT sort_order, bucket, users, orders, gmv, total_users, updated_at
+            FROM {USER_FREQ_SNAPSHOT_TABLE}
+            WHERE scope_key = %s
+            ORDER BY sort_order
+        """, (key,))
+        if not rows:
+            return None
+        first = rows[0]
+        upd = first.get("updated_at")
+        upd_str = upd.strftime("%Y-%m-%d %H:%M:%S") if hasattr(upd, "strftime") else str(upd or "")
+        total_users_all = int(_num(first.get("total_users"))) or _total_users_all()
+        return _format_user_order_frequency(rows, total_users_all, scope, start, end, upd_str, "snapshot")
+    except Exception:
+        return None
+
+
+def write_user_freq_snapshots(presets=USER_FREQ_PRESETS):
+    """写入全历史及常用周期（30/90/365 天）的用户下单次数分布快照，供前端秒开读取。"""
+    targets = [("all", None, None)]
+    seen = {"all"}
+    for d in presets:
+        s, e = _resolve_range(d, None, None)
+        sk = _user_freq_scope_key("period", s, e)
+        if sk not in seen:
+            seen.add(sk)
+            targets.append(("period", s, e))
+
+    conn = _conn()
+    try:
+        cur = conn.cursor()
+        cur.execute(f"""
+            CREATE TABLE IF NOT EXISTS `{USER_FREQ_SNAPSHOT_TABLE}` (
+              `scope_key`   VARCHAR(48)    NOT NULL COMMENT '范围键：all 或 p:YYYY-MM-DD:YYYY-MM-DD',
+              `sort_order`  INT            NOT NULL COMMENT '档位排序 1-7',
+              `bucket`      VARCHAR(24)    NOT NULL COMMENT '下单次数档位：1次/2次/3次/4次/5次/6-10次/10次以上',
+              `users`       INT            NOT NULL DEFAULT 0 COMMENT '去重下单用户数',
+              `orders`      INT            NOT NULL DEFAULT 0 COMMENT '订单数合计',
+              `gmv`         DECIMAL(16, 2) NOT NULL DEFAULT 0.00 COMMENT '实收金额合计(receipt)',
+              `total_users` INT            NOT NULL DEFAULT 0 COMMENT '全历史累计总用户数（首单表计数）',
+              `updated_at`  DATETIME       NOT NULL COMMENT '快照写入时间',
+              PRIMARY KEY (`scope_key`, `sort_order`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='运营统计-用户下单次数分布快照'
+        """)
+        for scope, s, e in targets:
+            res = _user_order_frequency_live(scope, s, e)
+            sk = _user_freq_scope_key(scope, s, e)
+            cur.execute(f"DELETE FROM {USER_FREQ_SNAPSHOT_TABLE} WHERE scope_key = %s", (sk,))
+            for b in res["buckets"]:
+                cur.execute(f"""
+                    INSERT INTO {USER_FREQ_SNAPSHOT_TABLE}
+                      (scope_key, sort_order, bucket, users, orders, gmv, total_users, updated_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, NOW())
+                """, (sk, b["sort_order"], b["bucket"], b["users"], b["orders"], b["gmv"], res["total_users"]))
+        conn.commit()
+    finally:
+        conn.close()
+    clear_cache()
+    return len(targets)
+
+
+def get_user_order_frequency(days=365, start=None, end=None, scope="period"):
+    """获取用户下单次数分布（优先读快照表实现秒开，未命中回退实时聚合）。"""
+    norm_scope = "all" if str(scope or "").strip().lower() == "all" else "period"
+    if norm_scope == "all":
+        s, e = None, None
+        cache_key = "user_freq:all"
+    else:
+        days = max(1, min(int(days), 1095))
+        s, e = _resolve_range(days, start, end)
+        cache_key = f"user_freq:p:{s}:{e}"
+
+    def compute():
+        snap = _user_order_frequency_snapshot_read(norm_scope, s, e)
+        if snap is not None:
+            return snap
+        return _user_order_frequency_live(norm_scope, s, e)
+
+    return _cache(cache_key, TTL_HEAVY, compute)
 
 
 # ==============================================================================

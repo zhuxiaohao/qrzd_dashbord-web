@@ -344,6 +344,10 @@ export function getUserAnalytics(days = 90, weeks = 8, start = null, end = null)
   return request(`/api/analytics/user?${rangeQS(days, start, end)}&weeks=${weeks}`)
 }
 
+export function getUserOrderFrequency(days = 365, start = null, end = null, scope = 'period') {
+  return request(`/api/analytics/user/frequency?${rangeQS(days, start, end)}&scope=${encodeURIComponent(scope)}`)
+}
+
 export function getRegionAnalytics(days = 90, start = null, end = null) {
   return request(`/api/analytics/region?${rangeQS(days, start, end)}`)
 }

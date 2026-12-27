@@ -220,6 +220,7 @@ def run_daily_refresh():
         ("28_refresh_product_daily.sql", lambda: _run_sql_file("28_refresh_product_daily.sql")),
         ("write_semester_retention_snapshot", lambda: stats_service.write_semester_retention_snapshot(8)),
         ("write_user_period_snapshots", lambda: stats_service.write_user_period_snapshots()),
+        ("write_user_freq_snapshots", lambda: stats_service.write_user_freq_snapshots()),
         ("write_product_period_snapshots", lambda: stats_service.write_product_period_snapshots()),
         ("write_rfm_snapshot", lambda: stats_service.write_rfm_snapshot()),
     ):
@@ -447,7 +448,7 @@ def status():
 
 def main():
     ap = argparse.ArgumentParser(description="QRZD 定时任务 Worker / 手动触发")
-    ap.add_argument("--once", choices=["daily", "today", "repair", "weekly", "monthly", "preg", "rfm", "product_snap"],
+    ap.add_argument("--once", choices=["daily", "today", "repair", "weekly", "monthly", "preg", "rfm", "product_snap", "user_freq"],
                     help="立即执行一次指定任务后退出")
     args = ap.parse_args()
     if args.once:
@@ -460,6 +461,7 @@ def main():
             "preg": lambda: _run_sql_file("17_refresh_preg_daily.sql"),
             "rfm": lambda: stats_service.write_rfm_snapshot(),
             "product_snap": lambda: stats_service.write_product_period_snapshots(),
+            "user_freq": lambda: stats_service.write_user_freq_snapshots(),
         }[args.once]
         res = fn()
         key_map = {

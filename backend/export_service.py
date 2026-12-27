@@ -138,6 +138,7 @@ def _build_user(days, start=None, end=None):
     ws = wb.active
     ws.title = "用户概览"
     rows = [
+        ["历史累计总用户数", s.get("total_users", 0), "全历史首单去重", ""],
         ["下单用户数", s["period_users"], "环比(%)", c.get("period_users")],
         ["新客数", s["new_users"], "环比(%)", c.get("new_users")],
         ["老客数", s["old_users"], "环比(%)", c.get("old_users")],
@@ -161,6 +162,16 @@ def _build_user(days, start=None, end=None):
         [[r["semester"], r["prev_semester"], r["prev_users"], r["cur_users"],
           r["retained_users"], r["retention_rate"], "进行中" if r.get("ongoing") else "已结束"]
          for r in d.get("semester_retention") or []],
+    )
+
+    freq = stats_service.get_user_order_frequency(days, start=start, end=end, scope="period")
+    ws4 = wb.create_sheet("下单次数分布")
+    _style_sheet(
+        ws4,
+        ["下单次数", "用户数", "用户占比(%)", "订单数", "订单占比(%)", "实收GMV(元)", "GMV占比(%)", "人均消费(元)"],
+        [[b["bucket"], b["users"], b["share_users"], b["orders"], b["share_orders"],
+          b["gmv"], b["share_gmv"], b["avg_gmv_per_user"]]
+         for b in freq.get("buckets") or []],
     )
     return _save(wb), f"用户分析_{_today_str()}.xlsx"
 

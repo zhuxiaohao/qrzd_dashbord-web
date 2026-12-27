@@ -14,10 +14,56 @@ import {
 } from '../utils/chartTheme'
 import { useAnalytics } from '../composables/useAnalytics'
 
-const { data, loading, exporting, error, refresh, onRangeChange, exportExcel } = useAnalytics(
+const { range, data, loading, exporting, error, refresh, onRangeChange, exportExcel } = useAnalytics(
   'user',
-  (days, start, end) => api.getUserAnalytics(days, 8, start, end)
+  (days, start, end) => api.getUserAnalytics(days, 8, start, end),
+  {
+    onLoaded: (_d, r) => {
+      if (freqScope.value === 'period') loadFreq(r)
+    }
+  }
 )
+
+// 用户下单次数分布（独立异步加载，优先读快照实现秒开）
+const freqScope = ref('period')
+const freq = ref(null)
+const freqLoading = ref(false)
+const freqError = ref('')
+let freqReqSeq = 0
+
+async function loadFreq(r = range.value, scope = freqScope.value) {
+  const mySeq = ++freqReqSeq
+  freqLoading.value = true
+  freqError.value = ''
+  try {
+    const target = r || range.value
+    const res = await api.getUserOrderFrequency(target.days, target.start, target.end, scope)
+    if (mySeq !== freqReqSeq) return
+    freq.value = res.data
+  } catch (e) {
+    if (mySeq !== freqReqSeq) return
+    freq.value = null
+    freqError.value = e.message || '下单次数分布加载失败，请稍后重试'
+  } finally {
+    if (mySeq === freqReqSeq) freqLoading.value = false
+  }
+}
+
+function setFreqScope(nextScope) {
+  if (freqScope.value === nextScope) return
+  freqScope.value = nextScope
+  loadFreq(range.value, nextScope)
+}
+
+function onUserRangeChange(r) {
+  onRangeChange(r)
+  if (freqScope.value === 'period') loadFreq(r, 'period')
+}
+
+function refreshAll() {
+  refresh()
+  loadFreq(range.value, freqScope.value)
+}
 
 // RFM 分层（近 365 天，独立加载，不随时间筛选变化）
 const rfm = ref(null)
@@ -36,7 +82,62 @@ async function loadRfm() {
     rfmLoading.value = false
   }
 }
-onMounted(loadRfm)
+onMounted(() => {
+  loadRfm()
+  loadFreq(range.value, freqScope.value)
+})
+
+const freqOption = computed(() => {
+  const buckets = freq.value?.buckets || []
+  if (!buckets.length) return null
+  return {
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+      ...BASE_TOOLTIP,
+      formatter: (ps) => {
+        if (!ps || !ps.length) return ''
+        const b = buckets[ps[0].dataIndex]
+        if (!b) return ''
+        return `下单 ${escapeHtml(b.bucket)}<br/>`
+          + `用户数：${fmtNum(b.users)} 人（${b.share_users}%）<br/>`
+          + `订单数：${fmtNum(b.orders)} 笔（${b.share_orders}%）<br/>`
+          + `实收 GMV：¥${fmtMoney(b.gmv)}（${b.share_gmv}%）<br/>`
+          + `人均消费：¥${fmtMoney(b.avg_gmv_per_user)}`
+      }
+    },
+    legend: topLegend(['用户占比', '订单占比', 'GMV占比'], { top: 0, left: 0 }),
+    grid: cartesianGrid(48, 20),
+    xAxis: categoryAxis(buckets.map(b => b.bucket), {
+      interval: 0,
+      axisLabel: { color: CHART_COLORS.slateDark, fontSize: 11 }
+    }),
+    yAxis: valueAxis({ percent: true }),
+    series: [
+      barSeries('用户占比', buckets.map(b => b.share_users), {
+        color: CHART_COLORS.primary,
+        barMaxWidth: 28,
+        barGap: '16%',
+        labelLayout: { hideOverlap: true },
+        label: { show: true, position: 'top', formatter: '{c}%', fontSize: 10, color: CHART_COLORS.slate }
+      }),
+      barSeries('订单占比', buckets.map(b => b.share_orders), {
+        color: '#0EA5E9',
+        barMaxWidth: 28,
+        labelLayout: { hideOverlap: true },
+        label: { show: true, position: 'top', formatter: '{c}%', fontSize: 10, color: CHART_COLORS.slate }
+      }),
+      barSeries('GMV占比', buckets.map(b => b.share_gmv), {
+        color: CHART_COLORS.slateLight,
+        barMaxWidth: 28,
+        labelLayout: { hideOverlap: true },
+        label: { show: true, position: 'top', formatter: '{c}%', fontSize: 10, color: CHART_COLORS.slate }
+      })
+    ]
+  }
+})
+
+const totalUsersAll = computed(() => Number(data.value?.summary?.total_users ?? freq.value?.total_users ?? 0))
 
 const rfmOption = computed(() => {
   const segs = rfm.value?.segments || []
@@ -191,7 +292,7 @@ const semesterRetentionOption = computed(() => {
   <div class="analytics-page">
     <div v-if="error" class="error-banner">{{ error }}</div>
 
-    <AnalyticsRange :initial-days="365" initial-key="365d" :loading="loading" @change="onRangeChange" @refresh="refresh">
+    <AnalyticsRange :initial-days="365" initial-key="365d" :loading="loading" @change="onUserRangeChange" @refresh="refreshAll">
       <template #actions>
         <button class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中...' : '导出明细 Excel' }}</button>
       </template>
@@ -219,7 +320,10 @@ const semesterRetentionOption = computed(() => {
           <EChart :option="trendOption" :empty="!(data.new_user_trend || []).length" height="280px" mobile-height="220px" name="用户分析-新订趋势" />
         </div>
         <div class="card chart-card span-4">
-          <div class="chart-head"><div class="card-title"><Icon name="database" :size="16" />新老用户占比</div></div>
+          <div class="chart-head">
+            <div class="card-title"><Icon name="database" :size="16" />新老用户占比</div>
+            <span v-if="totalUsersAll" class="meta-right total-users-pill">历史总用户 {{ fmtNum(totalUsersAll) }} 人</span>
+          </div>
           <EChart :option="newOldOption" :empty="!((data.summary?.new_users || 0) + (data.summary?.old_users || 0))" height="280px" mobile-height="220px" name="用户分析-新老用户" />
         </div>
       </div>
@@ -234,6 +338,54 @@ const semesterRetentionOption = computed(() => {
         </div>
         <EChart v-if="(data.semester_retention || []).length" :option="semesterRetentionOption" height="300px" mobile-height="240px" name="用户分析-跨学期续订率" />
         <div v-else class="chart-empty">暂无数据</div>
+      </div>
+
+      <div class="card chart-card">
+        <div class="chart-head">
+          <div class="card-title"><Icon name="users" :size="16" />用户下单次数分布</div>
+          <div class="freq-head-right">
+            <span v-if="freq" class="meta-right freq-meta">
+              总用户 <b>{{ fmtNum(totalUsersAll) }}</b> 人 · 本口径活跃 <b>{{ fmtNum(freq.active_users) }}</b> 人 · 多单率 <b>{{ freq.repeat_rate }}%</b>
+            </span>
+            <div class="seg-track" role="group" aria-label="下单次数统计口径">
+              <button type="button" class="seg-btn" :class="{ active: freqScope === 'period' }" :aria-pressed="freqScope === 'period'" @click="setFreqScope('period')">当前周期</button>
+              <button type="button" class="seg-btn" :class="{ active: freqScope === 'all' }" :aria-pressed="freqScope === 'all'" @click="setFreqScope('all')">历史累计</button>
+            </div>
+          </div>
+        </div>
+        <div class="retention-note">
+          口径：按已支付有效订单（status=0）按账号 uid 去重统计下单次数；GMV 为实收金额（receipt）。每日凌晨预计算快照，毫秒级直读。
+        </div>
+        <SkeletonBlock v-if="freqLoading && !freq" preset="lines" :count="4" />
+        <EmptyState v-else-if="freqError" tone="error" icon="alert" title="下单次数分布加载失败"
+          :description="freqError" retry retry-text="重新加载" @retry="loadFreq(range, freqScope)" />
+        <template v-else-if="freqOption">
+          <div :class="{ 'is-refetching': freqLoading }">
+            <EChart :option="freqOption" height="290px" mobile-height="230px" name="用户分析-下单次数分布" />
+            <div class="table-scroll table-sticky-first rfm-table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr><th>下单次数</th><th class="num">用户数</th><th class="num">用户占比</th><th class="num">订单数</th><th class="num">订单占比</th><th class="num">实收 GMV</th><th class="num">GMV 占比</th><th class="num num-pad">人均消费</th></tr>
+                </thead>
+                <tbody>
+                  <tr v-for="b in freq.buckets" :key="b.sort_order">
+                    <td><b>{{ b.bucket }}</b></td>
+                    <td class="num">{{ fmtNum(b.users) }}</td>
+                    <td class="num">
+                      <span class="share-cell"><span class="inline-bar-track"><span class="inline-bar-fill" :style="{ width: Math.min(100, b.share_users) + '%' }"></span></span>{{ b.share_users }}%</span>
+                    </td>
+                    <td class="num">{{ fmtNum(b.orders) }}</td>
+                    <td class="num">{{ b.share_orders }}%</td>
+                    <td class="num">¥{{ fmtMoney(b.gmv) }}</td>
+                    <td class="num">{{ b.share_gmv }}%</td>
+                    <td class="num num-pad">¥{{ fmtMoney(b.avg_gmv_per_user) }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </template>
+        <EmptyState v-else compact title="暂无下单次数分布数据" />
       </div>
 
       <div class="card chart-card">
@@ -274,6 +426,28 @@ const semesterRetentionOption = computed(() => {
 
 <style scoped>
 .retention-note { font-size: 12px; color: var(--text-muted); margin-bottom: 8px; line-height: 1.5; }
+.total-users-pill {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--primary);
+  background: var(--primary-soft);
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+}
+.freq-head-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.freq-meta b {
+  font-family: var(--font-mono);
+  color: var(--text-main);
+  font-weight: 600;
+}
+.share-cell { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.share-cell .inline-bar-track { width: 46px; }
 .rfm-table-wrap { margin-top: 12px; }
 .seg-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 7px; vertical-align: middle; }
 .advice-pill {
