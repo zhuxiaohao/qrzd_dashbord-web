@@ -348,6 +348,7 @@ onMounted(() => {
         </div>
       </div>
     </template>
+    <EmptyState v-else tone="error" title="沉默商户数据加载失败" :description="error || '请检查网络后重试'" retry @retry="load" />
 
     <FollowupModal
       :open="followupModal.open"

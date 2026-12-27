@@ -9,6 +9,7 @@
 """
 import copy
 import json
+import math
 import os
 import re
 import threading
@@ -557,20 +558,43 @@ def _range_from_days(days):
 
 
 def _resolve_range(days, start=None, end=None):
-    """优先使用显式 start/end（YYYY-MM-DD），否则按 days 取近 N 天（含今日）。"""
-    if start and end:
-        try:
-            s = date.fromisoformat(str(start)[:10])
-            e = date.fromisoformat(str(end)[:10])
-            if s > e:
-                s, e = e, s
-            # 限制最大跨度 1095 天（3 年）
-            if (e - s).days > 1095:
-                s = e - timedelta(days=1095)
-            return s, e
-        except Exception:
-            pass
+    """优先使用显式 start/end（严格 YYYY-MM-DD），否则按 days 取近 N 天（含今日）。
+
+    显式传入非空的 start/end 时严格校验格式与日历合法性，非法直接抛 ValueError
+    （由路由映射为 HTTP 400），避免静默忽略错误入参或截断脏后缀。
+    """
+    s = _parse_strict_date_param(start, "start") if start else None
+    e = _parse_strict_date_param(end, "end") if end else None
+    if s and e:
+        if s > e:
+            s, e = e, s
+        # 限制最大跨度 1095 天（3 年）
+        if (e - s).days > 1095:
+            s = e - timedelta(days=1095)
+        return s, e
     return _range_from_days(days)
+
+
+_DATE_PARAM_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+
+
+def _parse_strict_date_param(val, name="date"):
+    """严格校验 YYYY-MM-DD 日期参数，非法抛 ValueError。"""
+    s = str(val).strip()
+    if not _DATE_PARAM_RE.match(s):
+        raise ValueError(f"{name} 参数格式应为 YYYY-MM-DD")
+    try:
+        return date.fromisoformat(s)
+    except ValueError:
+        raise ValueError(f"{name} 参数格式应为 YYYY-MM-DD")
+
+
+def validate_date_range_params(start=None, end=None):
+    """仅校验显式传入的 start/end 是否合法（供路由先做 400 判定，不触发数据查询）。"""
+    if start:
+        _parse_strict_date_param(start, "start")
+    if end:
+        _parse_strict_date_param(end, "end")
 
 
 def _wide_sum(start, end):
@@ -2629,11 +2653,8 @@ def get_subscription_analytics(days=365, start=None, end=None):
 
 def get_unrenewed_accounts(month, limit=200):
     """某到期批次（YYYY-MM）中未续订的账号名单（手机号脱敏，取前 limit 条）。"""
-    try:
-        m0 = date.fromisoformat(str(month)[:7] + "-01")
-    except Exception:
-        raise ValueError("month 参数格式应为 YYYY-MM")
-    m_str = m0.strftime("%Y-%m")
+    m_str = _parse_month_param(month)
+    m0 = date.fromisoformat(m_str + "-01")
     limit = max(1, min(int(limit), 5000))
     nxt = date(m0.year + 1, 1, 1) if m0.month == 12 else date(m0.year, m0.month + 1, 1)
 
@@ -2889,6 +2910,10 @@ def get_school_analytics(days=90, start=None, end=None, limit=20):
     return _cache(f"school_ana:{start}:{end}:{limit}", TTL_HISTORY, compute)
 
 
+class SchoolNotFoundError(LookupError):
+    """单校档案查询目标不存在（与参数非法 ValueError 区分，路由映射 404）。"""
+
+
 def get_school_detail(school_id, days=90, start=None, end=None):
     """单校档案：汇总 + 日趋势 + 年级结构。"""
     days = max(1, min(int(days), 1095))
@@ -2902,7 +2927,7 @@ def get_school_detail(school_id, days=90, start=None, end=None):
             FROM qrzd_school WHERE id = %s
         """, (school_id,))
         if not info:
-            raise ValueError(f"学校不存在: {school_id}")
+            raise SchoolNotFoundError(f"学校不存在: {school_id}")
         tot = _one("""
             SELECT COALESCE(SUM(orders), 0)        AS orders,
                    COALESCE(SUM(gmv), 0)           AS gmv,
@@ -2956,11 +2981,11 @@ def get_school_detail(school_id, days=90, start=None, end=None):
         return {
             "school": {
                 "school_id": school_id,
-                "school_name": info["name"] or f"学校#{school_id}",
-                "province_name": info["province_name"] or "",
-                "city_name": info["city_name"] or "",
-                "region_name": info["region_name"] or "",
-                "promotion_type": info["promotion_type"] or "",
+                "school_name": info.get("name") or f"学校#{school_id}",
+                "province_name": info.get("province_name") or "",
+                "city_name": info.get("city_name") or "",
+                "region_name": info.get("region_name") or "",
+                "promotion_type": info.get("promotion_type") or "",
             },
             "period": {"days": (end - start).days + 1, "start": start.isoformat(), "end": end.isoformat()},
             "summary": {
@@ -3056,13 +3081,46 @@ def get_forecast(months=3):
     return _cache(f"forecast:{months}:{date.today()}", TTL_HISTORY, compute)
 
 
+_MONTH_RE = re.compile(r"^[0-9]{4}-(0[1-9]|1[0-2])$")
+# 目标值上限：与 MySQL DECIMAL 精度匹配，避免超限值落库溢出
+TARGET_VALUE_LIMITS = {"orders": 10 ** 9, "gmv": 10 ** 12}
+
+
+def _parse_month_param(m):
+    """严格校验 YYYY-MM（拒绝尾部脏字符与非法月份），返回规范化月份字符串。"""
+    s = str(m or "").strip()
+    if not _MONTH_RE.match(s):
+        raise ValueError("month 参数格式应为 YYYY-MM")
+    try:
+        date.fromisoformat(s + "-01")
+    except ValueError:
+        raise ValueError("month 参数格式应为 YYYY-MM")
+    return s
+
+
+def _validate_target_value(metric, v):
+    """目标值校验：拒绝 bool、非有限浮点（NaN/inf）、负数与超限值。"""
+    if isinstance(v, bool):
+        raise ValueError("目标值不能为布尔值")
+    try:
+        fv = float(v)
+    except (TypeError, ValueError):
+        raise ValueError("目标值必须为数字")
+    if not math.isfinite(fv):
+        raise ValueError("目标值必须为有限数字")
+    if fv < 0:
+        raise ValueError("目标值不能为负数")
+    limit = TARGET_VALUE_LIMITS.get(metric, 10 ** 12)
+    if fv > limit:
+        raise ValueError(f"目标值超出上限（{metric} <= {limit}）")
+    return fv
+
+
 def _target_month_range(month=None):
     today = date.today()
     if month:
-        try:
-            m0 = date.fromisoformat(str(month)[:7] + "-01")
-        except Exception:
-            raise ValueError("month 参数格式应为 YYYY-MM")
+        m_str = _parse_month_param(month)
+        m0 = date.fromisoformat(m_str + "-01")
     else:
         m0 = today.replace(day=1)
     m_str = m0.strftime("%Y-%m")
@@ -3127,14 +3185,11 @@ def save_target(month, orders=None, gmv=None, username=""):
     _today, _m0, _nxt, m_str = _target_month_range(month)
     vals = []
     if orders is not None:
-        vals.append(("orders", float(orders)))
+        vals.append(("orders", _validate_target_value("orders", orders)))
     if gmv is not None:
-        vals.append(("gmv", float(gmv)))
+        vals.append(("gmv", _validate_target_value("gmv", gmv)))
     if not vals:
         raise ValueError("至少提供一个目标值（orders 或 gmv）")
-    for _metric, v in vals:
-        if v < 0:
-            raise ValueError("目标值不能为负数")
 
     conn = _conn()
     try:
@@ -3995,11 +4050,8 @@ def _escape_like(val):
 
 def get_unrenewed_accounts_page(month, page=1, page_size=20, q=""):
     """到期未续订名单分页查询（按月缓存基础集合减少翻页重扫，并兜底收货手机号）。"""
-    try:
-        m0 = date.fromisoformat(str(month)[:7] + "-01")
-    except Exception:
-        raise ValueError("month 参数格式应为 YYYY-MM")
-    m_str = m0.strftime("%Y-%m")
+    m_str = _parse_month_param(month)
+    m0 = date.fromisoformat(m_str + "-01")
     page = max(1, int(page or 1))
     page_size = max(1, min(int(page_size or 20), 200))
     nxt = date(m0.year + 1, 1, 1) if m0.month == 12 else date(m0.year, m0.month + 1, 1)

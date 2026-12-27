@@ -32,13 +32,23 @@ const iconName = computed(() => {
   >
     <Icon :name="iconName" :size="16" :class="'status-' + statusClass" class="status-icon" />
     <span class="status-text" :class="'status-' + statusClass" :title="state.statusText">{{ state.statusText }}</span>
-    <div v-if="open || state.running" class="progress-track">
-      <div
+    <span
+      v-if="open || state.running"
+      class="progress-track"
+      style="display: block"
+      role="progressbar"
+      :aria-label="state.statusText"
+      :aria-valuenow="Math.round(Math.min(100, Math.max(0, state.progress * 100)))"
+      aria-valuemin="0"
+      aria-valuemax="100"
+    >
+      <span
         class="progress-fill"
+        style="display: block"
         :class="{ indeterminate: state.indeterminate && state.running }"
         :style="{ width: Math.min(100, Math.max(0, state.progress * 100)) + '%' }"
-      ></div>
-    </div>
+      ></span>
+    </span>
     <span v-if="open || state.running" class="status-pct">
       {{ state.running && state.indeterminate ? '处理中' : Math.round(Math.min(100, Math.max(0, state.progress * 100))) + '%' }}
     </span>

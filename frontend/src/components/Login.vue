@@ -90,12 +90,16 @@ function selectModule(idx) {
   beamAngle.value += delta
 }
 
-/** tablist 左右方向键循环切换模块并同步焦点 */
+/** tablist 方向键 / Home / End 循环切换模块并同步焦点 */
 function onModuleTabsKeydown(e) {
-  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
-  e.preventDefault()
   const n = ORBIT_MODULES.length
-  const next = (activeIdx.value + (e.key === 'ArrowRight' ? 1 : n - 1)) % n
+  let next = null
+  if (e.key === 'ArrowLeft') next = (activeIdx.value + n - 1) % n
+  else if (e.key === 'ArrowRight') next = (activeIdx.value + 1) % n
+  else if (e.key === 'Home') next = 0
+  else if (e.key === 'End') next = n - 1
+  if (next === null) return
+  e.preventDefault()
   selectModule(next)
   const tabs = e.currentTarget?.querySelectorAll('[role="tab"]')
   if (tabs && tabs[next]) tabs[next].focus()
@@ -501,6 +505,7 @@ onUnmounted(() => {
               :key="item.key"
               type="button"
               role="tab"
+              :tabindex="idx === activeIdx ? 0 : -1"
               :aria-selected="idx === activeIdx"
               :data-tone="item.tone"
               class="login-module-pill"

@@ -38,6 +38,16 @@ let unregisterEsc = null
 let unregisterTrap = null
 let prevFocusEl = null
 let historyReqSeq = 0
+// 遮罩关闭需 mousedown 与 click 均落在遮罩本身，避免文本框内拖选文字到遮罩松手时误关
+let downOnMask = false
+function onMaskMouseDown(e) {
+  downOnMask = e.target === e.currentTarget
+}
+function onMaskClick(e) {
+  const shouldClose = downOnMask && e.target === e.currentTarget
+  downOnMask = false
+  if (shouldClose) emit('close')
+}
 
 async function loadHistory() {
   const mySeq = ++historyReqSeq
@@ -124,8 +134,23 @@ async function submit() {
 <template>
   <Teleport to="body">
     <Transition name="modal-scale">
-      <div v-if="open" class="fu-mask" @click.self="emit('close')">
-        <div ref="dialogRef" class="fu-dialog modal-panel" role="dialog" aria-modal="true" :aria-label="`跟进记录 - ${entityName || entityKey}`">
+      <div
+        v-if="open"
+        class="fu-mask"
+        @click.stop="onMaskClick"
+        @mousedown.stop="onMaskMouseDown"
+        @wheel.prevent.stop
+        @touchmove.prevent.stop
+      >
+        <div
+          ref="dialogRef"
+          class="fu-dialog modal-panel"
+          role="dialog"
+          aria-modal="true"
+          :aria-label="`跟进记录 - ${entityName || entityKey}`"
+          @wheel.stop
+          @touchmove.stop
+        >
           <header class="fu-head">
             <div class="fu-title-wrap">
               <h3>跟进记录</h3>
@@ -224,6 +249,7 @@ async function submit() {
   align-items: center;
   justify-content: center;
   padding: 12px;
+  overscroll-behavior: contain;
 }
 .fu-dialog {
   width: min(480px, calc(100vw - 24px));
@@ -247,7 +273,7 @@ async function submit() {
 .fu-title-wrap { min-width: 0; flex: 1; }
 .fu-head h3 { margin: 0; font-size: 15px; font-weight: 600; color: var(--text-main); }
 .fu-sub { margin: 2px 0 0; font-size: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fu-body { padding: 14px 16px 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+.fu-body { padding: 14px 16px 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; overscroll-behavior: contain; }
 .fu-error { margin-bottom: 0; }
 .fu-field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--text-sub); }
 .fu-status-pills { display: flex; gap: 6px; flex-wrap: wrap; }

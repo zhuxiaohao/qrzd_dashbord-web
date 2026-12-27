@@ -10,10 +10,13 @@ const REFRESH_CHECK_MS = 60 * 1000
 export function getToken() {
   try { return localStorage.getItem(TOKEN_KEY) || '' } catch (_) { return '' }
 }
+// 会话代际：clearToken() 时递增；登出后仍在途的续签/响应不得再写回 token
+let authEpoch = 0
 export function setToken(token) {
   try { localStorage.setItem(TOKEN_KEY, token || '') } catch (_) {}
 }
 export function clearToken() {
+  authEpoch += 1
   try { localStorage.removeItem(TOKEN_KEY) } catch (_) {}
 }
 
@@ -54,6 +57,7 @@ export function getTokenExp(token) {
 let refreshPromise = null
 
 async function callRefresh(token) {
+  const epoch = authEpoch
   const resp = await fetch(BASE + '/api/auth/refresh', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }
@@ -61,6 +65,8 @@ async function callRefresh(token) {
   if (!resp.ok) return null
   const body = await resp.json().catch(() => null)
   if (body && body.ok && body.token) {
+    // 登出后（authEpoch 已变）丢弃在途续签结果，避免 localStorage 中的 token 复活
+    if (epoch !== authEpoch) return null
     setToken(body.token)
     return body.token
   }
@@ -111,8 +117,9 @@ export function stopAutoRefresh() {
 }
 
 // 响应头携带续签后的 token（滑动续签）：任何业务请求都会顺带拿到新 token 并替换本地
-function absorbNewToken(resp) {
+function absorbNewToken(resp, epoch) {
   try {
+    if (epoch !== authEpoch) return
     const fresh = resp.headers.get('X-New-Token')
     if (fresh) setToken(fresh)
   } catch (_) {}
@@ -121,15 +128,36 @@ function absorbNewToken(resp) {
 async function request(path, options = {}) {
   // skipUnauthorized: 退出登录等特殊请求不再触发 401 事件，避免与 logout 相互递归
   // _authRetried: 401 后已用新 token 重试过一次，避免无限递归
-  const { skipUnauthorized = false, _authRetried = false, ...fetchOptions } = options
+  // timeoutMs: 单次请求超时（默认 45s），超时按 AbortError 转为友好提示
+  const { skipUnauthorized = false, _authRetried = false, timeoutMs = 45000, ...fetchOptions } = options
   const hasBody = fetchOptions.body !== undefined && fetchOptions.body !== null
   const headers = hasBody
     ? { 'Content-Type': 'application/json', ...(fetchOptions.headers || {}) }
     : { ...(fetchOptions.headers || {}) }
   const token = getToken()
   if (token) headers.Authorization = `Bearer ${token}`
-  const resp = await fetch(BASE + path, { ...fetchOptions, headers })
-  absorbNewToken(resp)
+  const epoch = authEpoch
+  const fetchOpts = { ...fetchOptions, headers }
+  let timeoutId = null
+  if (timeoutMs > 0) {
+    const ctrl = new AbortController()
+    fetchOpts.signal = ctrl.signal
+    timeoutId = setTimeout(() => ctrl.abort(), timeoutMs)
+  }
+  let resp
+  try {
+    resp = await fetch(BASE + path, fetchOpts)
+  } catch (err) {
+    if (err && err.name === 'AbortError') {
+      const e = new Error('请求超时，请稍后重试')
+      e.status = 0
+      throw e
+    }
+    throw err
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId)
+  }
+  absorbNewToken(resp, epoch)
 
   if (resp.status === 401) {
     // FE-09：若其他并发请求已刷新出新 token，直接用新 token 重试，避免重复 refresh
@@ -185,7 +213,7 @@ export function getStatsOverview() {
 }
 
 export function getStatsTrend(days = 30, unit = 'day') {
-  return request(`/api/stats/trend?days=${days}&unit=${unit}`)
+  return request(`/api/stats/trend?days=${days}&unit=${encodeURIComponent(unit)}`)
 }
 
 export function getStatsChannels() {
@@ -233,15 +261,16 @@ export function startFinance(payload) {
 }
 
 export function getFiles(category) {
-  return request(`/api/files?category=${category}`)
+  return request(`/api/files?category=${encodeURIComponent(category)}`)
 }
 
 export function openDir(category) {
-  return request(`/api/open-dir?category=${category}`, { method: 'POST' })
+  return request(`/api/open-dir?category=${encodeURIComponent(category)}`, { method: 'POST' })
 }
 
 // 通用 blob 下载：fetch 带鉴权头后触发浏览器下载
-async function _blobDownload(url, fallbackName, timeoutMs = 0) {
+async function _blobDownload(url, fallbackName, timeoutMs = 120000) {
+  const epoch = authEpoch
   const sentToken = getToken()
   const doFetch = () => {
     const token = getToken()
@@ -260,17 +289,23 @@ async function _blobDownload(url, fallbackName, timeoutMs = 0) {
       .finally(() => { if (tid) clearTimeout(tid) })
   }
   let resp = await doFetch()
-  absorbNewToken(resp)
+  absorbNewToken(resp, epoch)
   if (resp.status === 401) {
+    // 会话已退出：不再续签或重试，直接按未登录处理
+    if (epoch !== authEpoch) {
+      const err = new Error('未登录或登录已过期')
+      err.status = 401
+      throw err
+    }
     const cur = getToken()
     if (cur && cur !== sentToken) {
       resp = await doFetch()
-      absorbNewToken(resp)
+      absorbNewToken(resp, epoch)
     } else {
       const fresh = await refreshToken()
       if (fresh) {
         resp = await doFetch()
-        absorbNewToken(resp)
+        absorbNewToken(resp, epoch)
       }
     }
   }
@@ -303,10 +338,10 @@ async function _blobDownload(url, fallbackName, timeoutMs = 0) {
 // 下载输出目录文件
 export function downloadFile(category, relPath) {
   return _blobDownload(
-    `${BASE}/api/download?category=${category}&rel_path=${encodeURIComponent(relPath)}`,
+    `${BASE}/api/download?category=${encodeURIComponent(category)}&rel_path=${encodeURIComponent(relPath)}`,
     (relPath || '').split('/').pop() || 'download',
-    // 任务打包 zip 可能较大，单独放宽超时
-    /\.zip$/i.test(relPath || '') ? 300000 : 0
+    // 任务打包 zip 可能较大，单独放宽超时；其余导出走默认 120s
+    /\.zip$/i.test(relPath || '') ? 300000 : 120000
   )
 }
 
@@ -319,7 +354,7 @@ function rangeQS(days, start, end) {
 
 // 下载分析明细 Excel（extra 为附加查询串，如 &month=2025-06）
 export function downloadExport(topic, days = 90, start = null, end = null, extra = '') {
-  return _blobDownload(`${BASE}/api/export/${topic}?${rangeQS(days, start, end)}${extra}`, `${topic}.xlsx`)
+  return _blobDownload(`${BASE}/api/export/${encodeURIComponent(topic)}?${rangeQS(days, start, end)}${extra}`, `${topic}.xlsx`)
 }
 
 // ===== 运营分析（经营 / 商品 / 用户 / 区域 / 渠道 / 大屏） =====
@@ -353,7 +388,7 @@ export function getRegionAnalytics(days = 90, start = null, end = null) {
 }
 
 export function getRegionCities(provinceId, days = 90, start = null, end = null) {
-  return request(`/api/analytics/region/cities?province_id=${provinceId}&${rangeQS(days, start, end)}`)
+  return request(`/api/analytics/region/cities?province_id=${encodeURIComponent(provinceId)}&${rangeQS(days, start, end)}`)
 }
 
 export function getChannelAnalytics(days = 90, start = null, end = null) {
@@ -390,7 +425,7 @@ export function getSchoolAnalytics(days = 90, limit = 20, start = null, end = nu
 }
 
 export function getSchoolDetail(schoolId, days = 90, start = null, end = null) {
-  return request(`/api/analytics/school/detail?school_id=${schoolId}&${rangeQS(days, start, end)}`)
+  return request(`/api/analytics/school/detail?school_id=${encodeURIComponent(schoolId)}&${rangeQS(days, start, end)}`)
 }
 
 // ===== 平台工程（数据质量 / 报表订阅 / 审计日志） =====
@@ -448,7 +483,7 @@ export function getProductRankPage(dim, days = 90, start = null, end = null, pag
 }
 
 export function getRegionRankPage(level, provinceId = null, days = 90, start = null, end = null, page = 1, pageSize = 20, q = '') {
-  const pid = provinceId ? `&province_id=${provinceId}` : ''
+  const pid = provinceId ? `&province_id=${encodeURIComponent(provinceId)}` : ''
   return request(`/api/analytics/region/rank?level=${encodeURIComponent(level)}${pid}&${rangeQS(days, start, end)}&${pageQS(page, pageSize, q)}`)
 }
 

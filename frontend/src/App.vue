@@ -1,10 +1,10 @@
 <script setup>
-import { ref, onMounted, onUnmounted, computed, watch, defineAsyncComponent } from 'vue'
+import { ref, onMounted, onUnmounted, computed, watch, nextTick, defineAsyncComponent } from 'vue'
 import * as api from './api'
 import { useStore } from './store'
 import { useRouteState } from './composables/useRouteState'
 import { prefetchAnalytics } from './composables/useAnalytics'
-import { lockBodyScroll, registerEscHandler } from './composables/useScrollLock'
+import { lockBodyScroll, registerEscHandler, createFocusTrap } from './composables/useScrollLock'
 import Icon from './components/Icon.vue'
 import TimeRangeCard from './components/TimeRangeCard.vue'
 import StatusPanel from './components/StatusPanel.vue'
@@ -73,6 +73,9 @@ let tabletMq = null
 let desktopMq = null
 let releaseMenuScroll = null
 let releaseMenuEsc = null
+let releaseMenuTrap = null
+const sidebarRef = ref(null)
+const menuToggleRef = ref(null)
 
 function isMobileViewport() {
   return typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches
@@ -111,11 +114,25 @@ watch(mobileMenuOpen, (open) => {
   if (open) {
     if (!releaseMenuScroll) releaseMenuScroll = lockBodyScroll()
     if (!releaseMenuEsc) releaseMenuEsc = registerEscHandler(closeMobileMenu)
+    if (!releaseMenuTrap) {
+      releaseMenuTrap = createFocusTrap(() => sidebarRef.value)
+      nextTick(() => {
+        const target = sidebarRef.value?.querySelector('.nav-item, .sidebar-close-btn, button')
+        if (target && typeof target.focus === 'function') {
+          try { target.focus() } catch (_) {}
+        }
+      })
+    }
   } else {
     if (releaseMenuEsc) { releaseMenuEsc(); releaseMenuEsc = null }
+    if (releaseMenuTrap) { releaseMenuTrap(); releaseMenuTrap = null }
     if (releaseMenuScroll) {
       releaseMenuScroll()
       releaseMenuScroll = null
+    }
+    // 关闭抽屉后把焦点还给菜单按钮，避免焦点丢到文档根节点
+    if (typeof document !== 'undefined' && menuToggleRef.value) {
+      try { menuToggleRef.value.focus() } catch (_) {}
     }
   }
 })
@@ -304,6 +321,7 @@ onUnmounted(() => {
   tabletMq?.removeEventListener?.('change', syncTabletSidebar)
   desktopMq?.removeEventListener?.('change', syncDesktopMenu)
   if (releaseMenuEsc) { releaseMenuEsc(); releaseMenuEsc = null }
+  if (releaseMenuTrap) { releaseMenuTrap(); releaseMenuTrap = null }
   if (releaseMenuScroll) { releaseMenuScroll(); releaseMenuScroll = null }
 })
 
@@ -332,7 +350,7 @@ function avatarText() {
     <Transition name="fade">
       <div v-if="mobileMenuOpen" class="sidebar-mask" @click="closeMobileMenu"></div>
     </Transition>
-    <aside class="sidebar" :class="{ open: mobileMenuOpen }" :inert="isMobile && !mobileMenuOpen" :role="mobileMenuOpen ? 'dialog' : undefined" :aria-modal="mobileMenuOpen ? 'true' : undefined" aria-label="导航菜单" @click="onSidebarClick">
+    <aside ref="sidebarRef" class="sidebar" :class="{ open: mobileMenuOpen }" :inert="isMobile && !mobileMenuOpen" :role="mobileMenuOpen ? 'dialog' : undefined" :aria-modal="mobileMenuOpen ? 'true' : undefined" aria-label="导航菜单" @click="onSidebarClick">
       <div class="brand">
         <div class="brand-logo" aria-hidden="true">
           <Icon name="chart" :size="17" />
@@ -382,7 +400,7 @@ function avatarText() {
     <div class="main-wrap">
       <header class="topbar">
         <div class="topbar-inner">
-          <button class="menu-toggle-btn" type="button" :title="mobileMenuOpen ? '关闭菜单' : '打开菜单'" :aria-label="mobileMenuOpen ? '关闭菜单' : '打开菜单'" @click="openMobileMenu">
+          <button ref="menuToggleRef" class="menu-toggle-btn" type="button" :title="mobileMenuOpen ? '关闭菜单' : '打开菜单'" :aria-label="mobileMenuOpen ? '关闭菜单' : '打开菜单'" @click="openMobileMenu">
             <Icon name="menu" :size="18" />
           </button>
           <div class="topbar-title-group">

@@ -139,9 +139,18 @@ class TestPropertyInvariants(unittest.TestCase):
             self.assertLessEqual(s, e)
             self.assertLessEqual((e - s).days, 1095)
 
-        # 非法字符串回退不崩溃
-        s, e = stats_service._resolve_range(30, "invalid", "2026-99-99")
-        self.assertLessEqual(s, e)
+        # 显式非法字符串不再静默回退，直接抛 ValueError（由路由映射 400）
+        with self.assertRaises(ValueError):
+            stats_service._resolve_range(30, "invalid", "2026-99-99")
+        with self.assertRaises(ValueError):
+            stats_service._resolve_range(30, "2026-01-01garbage", "2026-01-31")
+        with self.assertRaises(ValueError):
+            stats_service._resolve_range(30, None, "2026-02-30")
+        # 未显式传日期时仍按 days 回退
+        s, e = stats_service._resolve_range(30)
+        self.assertEqual((e - s).days + 1, 30)
+        # 仅传一侧合法日期时维持默认 days 回退
+        s, e = stats_service._resolve_range(30, "2026-01-01", None)
         self.assertEqual((e - s).days + 1, 30)
 
         # 半开区间：23:59:59 推进到次日 00:00:00

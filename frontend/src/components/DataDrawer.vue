@@ -31,6 +31,16 @@ let unlockScroll = null
 let unregisterEsc = null
 let unregisterTrap = null
 let prevFocusEl = null
+// 遮罩关闭需 mousedown 与 click 均落在遮罩本身，避免面板内拖选文字到遮罩松手时误关
+let downOnMask = false
+function onMaskMouseDown(e) {
+  downOnMask = e.target === e.currentTarget
+}
+function onMaskClick(e) {
+  const shouldClose = downOnMask && e.target === e.currentTarget
+  downOnMask = false
+  if (shouldClose) emit('close')
+}
 
 function lockScroll(locked) {
   if (locked) {
@@ -106,8 +116,8 @@ function cellText(col, row) {
       <div
         v-if="open"
         class="drawer-mask"
-        @click.stop.self="emit('close')"
-        @mousedown.stop.self
+        @click.stop="onMaskClick"
+        @mousedown.stop="onMaskMouseDown"
         @wheel.prevent.stop
         @touchmove.prevent.stop
       >

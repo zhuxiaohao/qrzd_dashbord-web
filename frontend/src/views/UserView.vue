@@ -349,7 +349,7 @@ const semesterRetentionOption = computed(() => {
           <div class="card-title"><Icon name="users" :size="16" />用户下单次数分布</div>
           <div class="freq-head-right">
             <span v-if="freq" class="meta-right freq-meta">
-              总用户 <b>{{ fmtNum(totalUsersAll) }}</b> 人 · 本口径活跃 <b>{{ fmtNum(freq.active_users) }}</b> 人 · 多单率 <b>{{ freq.repeat_rate }}%</b>
+              总用户 <b>{{ fmtNum(totalUsersAll) }}</b> 人 · 本口径活跃 <b>{{ fmtNum(freq.active_users) }}</b> 人 · 多单率 <b>{{ fmtPct(freq.repeat_rate) }}</b>
             </span>
             <div class="seg-track" role="group" aria-label="下单次数统计口径">
               <button type="button" class="seg-btn" :class="{ active: freqScope === 'period' }" :aria-pressed="freqScope === 'period'" @click="setFreqScope('period')">当前周期</button>

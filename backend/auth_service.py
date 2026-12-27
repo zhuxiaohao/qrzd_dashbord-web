@@ -146,6 +146,11 @@ LOGIN_IP_FAIL_MAX = 50
 LOGIN_FAIL_MAX_KEYS = 4096
 
 # Token jti 吊销黑名单（V2-BE-03：内存热缓存 + 仅淘汰已过期条目 + 可选 MySQL 持久化）
+# 收敛策略：_REVOKED_JTIS 按每条记录 expires_at 到期惰性淘汰自动收敛，非固定硬上限截断
+# （REVOKED_MAX_KEYS 仅作为清理触发阈值，超限时先剔除已过期条目）。
+# 多 worker 权衡：_REVOKED_NEG_CACHE 为单进程负缓存（未吊销查询结果），TTL=REVOKED_NEG_TTL(60s)；
+# 某 worker 上完成的吊销最多需 60s 才会在其它 worker 的负缓存失效，这是为降低 DB 查询压力
+# 接受的短暂一致性窗口（可调小 TTL 或关闭负缓存换取更强一致性）。
 _REVOKED_JTIS = OrderedDict()
 _REVOKED_NEG_CACHE = OrderedDict()
 _REVOKED_LOCK = threading.Lock()
@@ -677,7 +682,9 @@ def refresh_token(token: str):
       - 相比「延迟吊销」方案（保留短暂重叠窗口），立即吊销把重放面收敛到 0，代价是
         多标签页并发请求若恰好携带刚被换掉的旧 token 会收到 401 并触发前端一次续签，
         由前端统一 401 处理兜底，故选择即时吊销。
-      - 吊销记录保留到旧 token 的 exp + 宽限期，过期后由缓存惰性淘汰，不会无限增长。
+      - 内存吊销缓存（_REVOKED_JTIS）按每条记录 exp + 宽限期到期惰性淘汰自动收敛，
+        非固定硬上限截断；未吊销负缓存（_REVOKED_NEG_CACHE）TTL 为 REVOKED_NEG_TTL（60s），
+        多 worker 部署时各进程缓存独立，吊销最多 60s 后在其它 worker 生效（一致性换 DB 压力的权衡）。
 
     返回 (new_token|None, reason)：
       - AUTH_OK：成功，new_token 为新 token，user 为公开用户信息

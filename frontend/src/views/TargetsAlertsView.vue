@@ -5,7 +5,7 @@ import Icon from '../components/Icon.vue'
 import EChart from '../components/EChart.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 import EmptyState from '../components/EmptyState.vue'
-import { fmtNum, fmtMoney, fmtGrowth, escapeHtml } from '../utils/format'
+import { fmtNum, fmtMoney, fmtGrowth, fmtPct, escapeHtml } from '../utils/format'
 import { CHART_COLORS, MONO_FONT, BASE_TOOLTIP, categoryAxis, valueAxis, topLegend, cartesianGrid, lineSeries, barSeries } from '../utils/chartTheme'
 import { useStore, showToast } from '../store'
 import { useRouteState } from '../composables/useRouteState'
@@ -24,6 +24,9 @@ const alerts = ref([])
 const forecast = ref(null)
 const barReady = ref(false)
 const alertFilter = ref('all')
+let targetReqSeq = 0
+let alertsReqSeq = 0
+let forecastReqSeq = 0
 
 async function loadAll() {
   loading.value = true
@@ -34,29 +37,44 @@ async function loadAll() {
 }
 
 async function loadTarget() {
+  const mySeq = ++targetReqSeq
   try {
     const r = await api.getTargetProgress()
+    if (mySeq !== targetReqSeq) return
     target.value = r.data
   } catch (e) {
+    if (mySeq !== targetReqSeq) return
     error.value = e.message || '目标进度加载失败'
   } finally {
-    await nextTick()
-    requestAnimationFrame(() => requestAnimationFrame(() => { barReady.value = true }))
+    if (mySeq === targetReqSeq) {
+      await nextTick()
+      requestAnimationFrame(() => requestAnimationFrame(() => { barReady.value = true }))
+    }
   }
 }
 
 async function loadAlerts() {
+  const mySeq = ++alertsReqSeq
   try {
     const r = await api.getAlerts()
+    if (mySeq !== alertsReqSeq) return
     alerts.value = r.data.alerts || []
-  } catch (e) { error.value = error.value || (e.message || '预警加载失败') }
+  } catch (e) {
+    if (mySeq !== alertsReqSeq) return
+    error.value = error.value || (e.message || '预警加载失败')
+  }
 }
 
 async function loadForecast() {
+  const mySeq = ++forecastReqSeq
   try {
     const r = await api.getForecast(3)
+    if (mySeq !== forecastReqSeq) return
     forecast.value = r.data
-  } catch (e) { error.value = error.value || (e.message || '预测加载失败') }
+  } catch (e) {
+    if (mySeq !== forecastReqSeq) return
+    error.value = error.value || (e.message || '预测加载失败')
+  }
 }
 
 const editOpen = ref(false)
@@ -108,6 +126,8 @@ async function saveTarget() {
   notice.value = ''
   try {
     const r = await api.saveTarget({ month, orders: ordersRaw, gmv: gmvRaw })
+    // 使在途 loadTarget 的旧响应失效，避免旧目标进度覆盖刚保存的新目标
+    ++targetReqSeq
     target.value = r.data
     notice.value = `已保存 ${month} 月度目标`
     showToast(`已保存 ${month} 月度目标`, 'success')
@@ -153,6 +173,8 @@ const forecastOption = computed(() => {
   if (!f) return null
   const hist = f.history || []
   const fc = f.forecast || []
+  // 历史与预测均为空时不渲染空白坐标轴
+  if (!hist.length && !fc.length) return null
   const months = [...hist.map(h => h.month), ...fc.map(x => x.month)]
   const orders = [...hist.map(h => h.orders), ...fc.map(() => null)]
   const fcOrders = [...hist.map(() => null), ...fc.map(x => x.orders)]
@@ -283,7 +305,7 @@ function jumpToAlert(alert) {
                 class="target-fill"
                 :style="{ width: barReady ? Math.min(100, it.completion || 0) + '%' : '0%', background: isAhead(it, target.time_progress) ? 'var(--primary)' : 'var(--status-warn)' }"
               ></div>
-              <div class="target-mark" :style="{ left: `clamp(0px, calc(${Math.min(100, Math.max(0, target.time_progress || 0))}% - 1px), calc(100% - 2px))` }" :title="`时间进度 ${target.time_progress}%`"></div>
+              <div class="target-mark" :style="{ left: `clamp(0px, calc(${Math.min(100, Math.max(0, target.time_progress || 0))}% - 1px), calc(100% - 2px))` }" :title="`时间进度 ${fmtPct(target.time_progress)}`"></div>
             </div>
             <div v-if="it.has_target" class="target-scale"><span>0%</span><span>时间进度 {{ pct(target.time_progress) }}</span><span>100%</span></div>
           </div>

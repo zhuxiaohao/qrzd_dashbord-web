@@ -60,7 +60,7 @@
   /* 全局统一 z-index 层级 */
   --z-topbar: 20;
   --z-sidebar: 30;
-  --z-pop-mask: 49;
+  --z-pop-mask: 119;
   --z-sidebar-mask: 60;
   --z-sidebar-mobile: 70;
   --z-screen: 100;
@@ -901,6 +901,7 @@ textarea:focus-visible {
   box-shadow: var(--shadow-pop);
   width: 296px;
   padding: 12px;
+  overscroll-behavior: contain;
 }
 .date-pop-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-size: 13px; }
 .date-pop-head button {

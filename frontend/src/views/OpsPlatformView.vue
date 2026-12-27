@@ -27,6 +27,10 @@ const reportsError = ref('')
 const audit = ref([])
 const auditLoading = ref(false)
 const auditError = ref('')
+let schedReqSeq = 0
+let dqReqSeq = 0
+let reportsReqSeq = 0
+let auditReqSeq = 0
 
 const auditFilter = ref('all')
 const AUDIT_FILTERS = [
@@ -83,52 +87,64 @@ const auditDrawerSubtitle = computed(() => {
 
 async function loadSched() {
   if (!isAdmin.value) return
+  const mySeq = ++schedReqSeq
   schedLoading.value = true
   schedError.value = ''
   try {
     const r = await api.getSchedulerStatus()
+    if (mySeq !== schedReqSeq) return
     sched.value = r.data
   } catch (e) {
+    if (mySeq !== schedReqSeq) return
     schedError.value = e.message || '调度状态加载失败'
   } finally {
-    schedLoading.value = false
+    if (mySeq === schedReqSeq) schedLoading.value = false
   }
 }
 async function loadDq() {
+  const mySeq = ++dqReqSeq
   dqLoading.value = true
   dqError.value = ''
   try {
     const r = await api.getDqLatest()
+    if (mySeq !== dqReqSeq) return
     dq.value = r.data
   } catch (e) {
+    if (mySeq !== dqReqSeq) return
     dqError.value = e.message || '数据质量结果加载失败'
   } finally {
-    dqLoading.value = false
+    if (mySeq === dqReqSeq) dqLoading.value = false
   }
 }
 async function loadReports() {
+  const mySeq = ++reportsReqSeq
   reportsLoading.value = true
   reportsError.value = ''
   try {
     const r = await api.getReportsList()
+    if (mySeq !== reportsReqSeq) return
     reports.value = r.reports || []
   } catch (e) {
+    if (mySeq !== reportsReqSeq) return
     reportsError.value = e.message || '报表列表加载失败'
   } finally {
-    reportsLoading.value = false
+    if (mySeq === reportsReqSeq) reportsLoading.value = false
   }
 }
 async function loadAudit() {
   if (!isAdmin.value) return
+  const mySeq = ++auditReqSeq
   auditLoading.value = true
   auditError.value = ''
   try {
     const r = await api.getAuditLogs(100)
+    if (mySeq !== auditReqSeq) return
     audit.value = r.logs || []
   } catch (e) {
+    if (mySeq !== auditReqSeq) return
     auditError.value = e.message || '审计日志加载失败'
   } finally {
-    auditLoading.value = false
+    if (mySeq === auditReqSeq) auditLoading.value = false
   }
 }
 
@@ -145,6 +161,9 @@ async function runDq() {
   notice.value = ''
   try {
     const r = await api.runDqChecks()
+    // 使在途 loadDq 的旧响应失效，避免旧状态覆盖刚完成的手动校验结果
+    ++dqReqSeq
+    dqLoading.value = false
     dq.value = r.data
     notice.value = `校验完成：${r.data.passed}/${r.data.checked} 项通过（${r.data.check_date}）`
     showToast(notice.value, 'success')
@@ -181,6 +200,7 @@ const healthKpis = computed(() => {
   const passedCount = dq.value?.passed ?? checks.filter(c => c.ok).length
   const passRate = checks.length ? (passedCount / checks.length * 100) : null
   const workerAlive = Boolean(sched.value?.started || sched.value?.mode === 'web(no-scheduler)')
+  const schedPending = sched.value === null
   const abnormal = audit.value.filter(l => Number(l.status_code) >= 400).length
   return [
     {
@@ -195,12 +215,16 @@ const healthKpis = computed(() => {
     },
     {
       label: 'Worker 心跳',
-      value: isAdmin.value ? (workerAlive ? '在线' : '离线') : '—',
+      value: isAdmin.value ? (schedPending ? '—' : (workerAlive ? '在线' : '离线')) : '—',
       icon: 'server',
-      pulse: isAdmin.value && !workerAlive,
-      badge: isAdmin.value ? (workerAlive ? '正常' : '需检查') : '无权限',
-      badgeTone: isAdmin.value ? (workerAlive ? 'ok' : 'err') : 'neutral',
-      caption: isAdmin.value ? (sched.value?.mode === 'web(no-scheduler)' ? '独立 Worker 托管' : (sched.value?.started_at || '调度器运行中')) : '仅管理员可见'
+      pulse: isAdmin.value && !schedPending && !workerAlive,
+      badge: isAdmin.value ? (schedPending ? (schedLoading.value ? '加载中' : '不可用') : (workerAlive ? '正常' : '需检查')) : '无权限',
+      badgeTone: isAdmin.value ? (schedPending ? 'neutral' : (workerAlive ? 'ok' : 'err')) : 'neutral',
+      caption: isAdmin.value
+        ? (schedPending
+          ? (schedLoading.value ? '正在读取调度状态' : '调度状态暂不可用')
+          : (sched.value?.mode === 'web(no-scheduler)' ? '独立 Worker 托管' : (sched.value?.started_at || '调度器运行中')))
+        : '仅管理员可见'
     },
     {
       label: '经营报表归档',

@@ -5,11 +5,40 @@
   - 校验项：日宽表订单数/GMV、学校日表订单数、支付漏斗下单总数/已支付
   - 结果写 qrzd_stats_dq_log，可通过 /api/dq/latest 查看
 """
+import re
 from datetime import date, datetime, timedelta
+from decimal import Decimal, ROUND_HALF_UP
 
 import core_service
 
 VALID = "status = 0 AND trade_status IN (2,3,4,5,9,14)"
+_DAY_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+
+
+def _parse_day(day):
+    """严格校验 YYYY-MM-DD（拒绝脏后缀与非法日历日期），未传时默认昨日。"""
+    if day is None:
+        return date.today() - timedelta(days=1)
+    if isinstance(day, datetime):
+        return day.date()
+    if isinstance(day, date):
+        return day
+    s = str(day).strip()
+    if not _DAY_RE.match(s):
+        raise ValueError("day 参数格式应为 YYYY-MM-DD")
+    return date.fromisoformat(s)
+
+
+def _first(rows):
+    """聚合查询取值：空结果返回空字典，避免 rows[0] 越界抛 IndexError。"""
+    return rows[0] if rows else {}
+
+
+def _decimal_diff(wv, lv):
+    """对账差值使用 Decimal 精确计算（四舍五入到分），杜绝二进制浮点舍入误差。"""
+    w = Decimal(str(wv if wv is not None else 0))
+    l = Decimal(str(lv if lv is not None else 0))
+    return (w - l).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
 def _conn():
@@ -31,31 +60,29 @@ def _q(sql, args=None):
 
 def run_checks(day=None):
     """对指定数据日（默认昨天）做宽表 vs 明细校验并落库。"""
-    d = day or (date.today() - timedelta(days=1))
-    if isinstance(d, str):
-        d = date.fromisoformat(d[:10])
+    d = _parse_day(day)
     nxt = d + timedelta(days=1)
     ds, ns = d.isoformat(), nxt.isoformat()
 
     checks = []
-    wide = _q("SELECT COALESCE(SUM(orders),0) o, COALESCE(SUM(gmv),0) g FROM qrzd_stats_daily WHERE channel=0 AND stat_date=%s", (d,))[0]
-    live = _q(f"SELECT COUNT(*) o, COALESCE(SUM(receipt),0) g FROM qrzd_trade WHERE {VALID} AND created_at>=%s AND created_at<%s", (d.isoformat(), nxt.isoformat()))[0]
-    checks.append(("日宽表-订单数", wide["o"], live["o"]))
-    checks.append(("日宽表-GMV", wide["g"], live["g"]))
+    wide = _first(_q("SELECT COALESCE(SUM(orders),0) o, COALESCE(SUM(gmv),0) g FROM qrzd_stats_daily WHERE channel=0 AND stat_date=%s", (d,)))
+    live = _first(_q(f"SELECT COUNT(*) o, COALESCE(SUM(receipt),0) g FROM qrzd_trade WHERE {VALID} AND created_at>=%s AND created_at<%s", (d.isoformat(), nxt.isoformat())))
+    checks.append(("日宽表-订单数", wide.get("o", 0), live.get("o", 0)))
+    checks.append(("日宽表-GMV", wide.get("g", 0), live.get("g", 0)))
 
-    sw = _q("SELECT COALESCE(SUM(orders),0) o FROM qrzd_stats_school_daily WHERE stat_date=%s", (d,))[0]
-    sl = _q(f"SELECT COUNT(*) o FROM qrzd_trade WHERE {VALID} AND school_id>0 AND created_at>=%s AND created_at<%s", (d.isoformat(), nxt.isoformat()))[0]
-    checks.append(("学校日表-订单数", sw["o"], sl["o"]))
+    sw = _first(_q("SELECT COALESCE(SUM(orders),0) o FROM qrzd_stats_school_daily WHERE stat_date=%s", (d,)))
+    sl = _first(_q(f"SELECT COUNT(*) o FROM qrzd_trade WHERE {VALID} AND school_id>0 AND created_at>=%s AND created_at<%s", (d.isoformat(), nxt.isoformat())))
+    checks.append(("学校日表-订单数", sw.get("o", 0), sl.get("o", 0)))
 
-    pw = _q("SELECT COALESCE(SUM(orders_total),0) o, COALESCE(SUM(orders_paid),0) p FROM qrzd_stats_pay_funnel WHERE channel=0 AND stat_date=%s", (d,))[0]
-    pl = _q("SELECT COUNT(*) o, SUM(CASE WHEN pay_status=2 THEN 1 ELSE 0 END) p FROM qrzd_trade WHERE status=0 AND created_at>=%s AND created_at<%s", (d.isoformat(), nxt.isoformat()))[0]
-    checks.append(("支付漏斗-下单总数", pw["o"], pl["o"]))
-    checks.append(("支付漏斗-已支付", pw["p"], pl["p"]))
+    pw = _first(_q("SELECT COALESCE(SUM(orders_total),0) o, COALESCE(SUM(orders_paid),0) p FROM qrzd_stats_pay_funnel WHERE channel=0 AND stat_date=%s", (d,)))
+    pl = _first(_q("SELECT COUNT(*) o, SUM(CASE WHEN pay_status=2 THEN 1 ELSE 0 END) p FROM qrzd_trade WHERE status=0 AND created_at>=%s AND created_at<%s", (d.isoformat(), nxt.isoformat())))
+    checks.append(("支付漏斗-下单总数", pw.get("o", 0), pl.get("o", 0)))
+    checks.append(("支付漏斗-已支付", pw.get("p", 0), pl.get("p", 0)))
 
     # 通道加总守恒校验：channel=1 + channel=2 == channel=0
-    ch_sum = _q("SELECT COALESCE(SUM(orders),0) o, COALESCE(SUM(gmv),0) g FROM qrzd_stats_daily WHERE channel IN (1,2) AND stat_date=%s", (d,))[0]
-    checks.append(("渠道守恒-订单数", wide["o"], ch_sum["o"]))
-    checks.append(("渠道守恒-GMV", wide["g"], ch_sum["g"]))
+    ch_sum = _first(_q("SELECT COALESCE(SUM(orders),0) o, COALESCE(SUM(gmv),0) g FROM qrzd_stats_daily WHERE channel IN (1,2) AND stat_date=%s", (d,)))
+    checks.append(("渠道守恒-订单数", wide.get("o", 0), ch_sum.get("o", 0)))
+    checks.append(("渠道守恒-GMV", wide.get("g", 0), ch_sum.get("g", 0)))
 
     conn = _conn()
     try:
@@ -64,15 +91,16 @@ def run_checks(day=None):
         now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         res = []
         for name, wv, lv in checks:
-            w, l = float(wv or 0), float(lv or 0)
-            diff = round(w - l, 2)
-            ok = abs(diff) <= 0.01 if "GMV" in name else diff == 0
+            w = float(wv if wv is not None else 0)
+            l = float(lv if lv is not None else 0)
+            diff = _decimal_diff(wv, lv)
+            ok = abs(diff) <= Decimal("0.01") if "GMV" in name else diff == 0
             cur.execute(
                 "INSERT INTO qrzd_stats_dq_log (check_date, check_name, wide_value, live_value, diff_value, ok, checked_at) "
                 "VALUES (%s, %s, %s, %s, %s, %s, %s)",
-                (d.isoformat(), name, w, l, diff, 1 if ok else 0, now),
+                (d.isoformat(), name, w, l, float(diff), 1 if ok else 0, now),
             )
-            res.append({"check_name": name, "wide_value": w, "live_value": l, "diff_value": diff, "ok": bool(ok)})
+            res.append({"check_name": name, "wide_value": w, "live_value": l, "diff_value": float(diff), "ok": bool(ok)})
         conn.commit()
     finally:
         conn.close()

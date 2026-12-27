@@ -119,6 +119,11 @@ def generate(kind="weekly"):
         fd, tmp_path = tempfile.mkstemp(dir=REPORT_DIR, suffix=".part")
         os.close(fd)
         wb.save(tmp_path)
+        try:
+            # mkstemp 默认 0600；跨用户 / nginx 读取报表时需可读权限
+            os.chmod(tmp_path, 0o644)
+        except OSError:
+            pass
         os.replace(tmp_path, path)
         tmp_path = None
     finally:
@@ -146,6 +151,9 @@ def list_reports():
         if not n.lower().endswith(".xlsx"):
             continue
         p = os.path.join(REPORT_DIR, n)
+        # 仅枚举真实文件，跳过同名目录 / 断链，避免 getmtime/getsize 抛 OSError
+        if not os.path.isfile(p):
+            continue
         items.append({
             "file": n,
             "kind": "monthly" if "月报" in n else "weekly",

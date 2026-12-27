@@ -15,6 +15,7 @@ from collections import deque
 import os
 import sys
 import re
+import math
 import calendar
 import ipaddress
 import mimetypes
@@ -22,7 +23,7 @@ import threading
 import argparse
 import traceback
 import zipfile
-from datetime import datetime
+from datetime import datetime, date
 from typing import Optional
 from urllib.parse import quote
 
@@ -54,7 +55,7 @@ from fastapi import FastAPI, HTTPException, Query, Request, Response  # noqa: E4
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
 from starlette.concurrency import run_in_threadpool  # noqa: E402
-from pydantic import BaseModel  # noqa: E402
+from pydantic import BaseModel, field_validator  # noqa: E402
 from dateutil.relativedelta import relativedelta  # noqa: E402
 
 # ==============================================================================
@@ -760,6 +761,8 @@ def api_stats_hourly():
 def api_analytics_business(days: int = Query(180, ge=1, le=1095), start: Optional[str] = Query(None), end: Optional[str] = Query(None)):
     try:
         return {"ok": True, "data": stats_service.get_business_analytics(days, start=start, end=end)}
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
     except Exception as ex:
         traceback.print_exc(); raise HTTPException(status_code=500, detail="经营分析查询失败，请稍后重试")
 
@@ -776,6 +779,8 @@ def api_analytics_annual():
 def api_analytics_product(days: int = Query(90, ge=1, le=1095), limit: int = Query(10, ge=1, le=50), start: Optional[str] = Query(None), end: Optional[str] = Query(None)):
     try:
         return {"ok": True, "data": stats_service.get_product_analytics(days, limit, start=start, end=end)}
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
     except Exception as ex:
         traceback.print_exc(); raise HTTPException(status_code=500, detail="商品分析查询失败，请稍后重试")
 
@@ -784,6 +789,8 @@ def api_analytics_product(days: int = Query(90, ge=1, le=1095), limit: int = Que
 def api_analytics_own_magazines(days: int = Query(90, ge=1, le=1095), start: Optional[str] = Query(None), end: Optional[str] = Query(None)):
     try:
         return {"ok": True, "data": stats_service.get_own_magazines_analytics(days, start=start, end=end)}
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
     except Exception as ex:
         traceback.print_exc(); raise HTTPException(status_code=500, detail="自研杂志统计查询失败，请稍后重试")
 
@@ -792,6 +799,8 @@ def api_analytics_own_magazines(days: int = Query(90, ge=1, le=1095), start: Opt
 def api_analytics_user(days: int = Query(90, ge=1, le=1095), weeks: int = Query(8, ge=1, le=12), start: Optional[str] = Query(None), end: Optional[str] = Query(None)):
     try:
         return {"ok": True, "data": stats_service.get_user_analytics(days, weeks, start=start, end=end)}
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
     except Exception as ex:
         traceback.print_exc(); raise HTTPException(status_code=500, detail="用户分析查询失败，请稍后重试")
 
@@ -806,6 +815,8 @@ def api_analytics_user_frequency(
     """用户下单次数分布（优先读快照实现秒开；支持 period/all）"""
     try:
         return {"ok": True, "data": stats_service.get_user_order_frequency(days, start=start, end=end, scope=scope)}
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
     except Exception as ex:
         traceback.print_exc(); raise HTTPException(status_code=500, detail="用户下单频次查询失败，请稍后重试")
 
@@ -814,6 +825,8 @@ def api_analytics_user_frequency(
 def api_analytics_region(days: int = Query(90, ge=1, le=1095), start: Optional[str] = Query(None), end: Optional[str] = Query(None)):
     try:
         return {"ok": True, "data": stats_service.get_region_analytics(days, start=start, end=end)}
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
     except Exception as ex:
         traceback.print_exc(); raise HTTPException(status_code=500, detail="区域分析查询失败，请稍后重试")
 
@@ -822,6 +835,8 @@ def api_analytics_region(days: int = Query(90, ge=1, le=1095), start: Optional[s
 def api_analytics_region_cities(province_id: int = Query(...), days: int = Query(90, ge=1, le=1095), start: Optional[str] = Query(None), end: Optional[str] = Query(None)):
     try:
         return {"ok": True, "data": stats_service.get_region_cities(province_id, days, start=start, end=end)}
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
     except Exception as ex:
         traceback.print_exc(); raise HTTPException(status_code=500, detail="城市下钻查询失败，请稍后重试")
 
@@ -830,6 +845,8 @@ def api_analytics_region_cities(province_id: int = Query(...), days: int = Query
 def api_analytics_channel(days: int = Query(90, ge=1, le=1095), start: Optional[str] = Query(None), end: Optional[str] = Query(None)):
     try:
         return {"ok": True, "data": stats_service.get_channel_analytics(days, start=start, end=end)}
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
     except Exception as ex:
         traceback.print_exc(); raise HTTPException(status_code=500, detail="渠道与质量查询失败，请稍后重试")
 
@@ -850,6 +867,8 @@ def api_analytics_subscription(days: int = Query(365, ge=1, le=1095), start: Opt
     """订阅到期续订（账号口径）"""
     try:
         return {"ok": True, "data": stats_service.get_subscription_analytics(days, start=start, end=end)}
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
     except Exception as ex:
         traceback.print_exc(); raise HTTPException(status_code=500, detail="订阅续订查询失败，请稍后重试")
 
@@ -870,6 +889,8 @@ def api_analytics_pay(days: int = Query(90, ge=1, le=1095), start: Optional[str]
     """支付转化漏斗（下单口径）"""
     try:
         return {"ok": True, "data": stats_service.get_pay_analytics(days, start=start, end=end)}
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
     except Exception as ex:
         traceback.print_exc(); raise HTTPException(status_code=500, detail="支付转化查询失败，请稍后重试")
 
@@ -879,6 +900,8 @@ def api_analytics_unpaid(days: int = Query(90, ge=1, le=1095), limit: int = Quer
     """未支付订单名单（手机号脱敏）"""
     try:
         return {"ok": True, "data": stats_service.get_unpaid_orders(days, start=start, end=end, limit=limit)}
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
     except Exception as ex:
         traceback.print_exc(); raise HTTPException(status_code=500, detail="未支付名单查询失败，请稍后重试")
 
@@ -888,16 +911,21 @@ def api_analytics_school(days: int = Query(90, ge=1, le=1095), limit: int = Quer
     """学校排行（学校日宽表）"""
     try:
         return {"ok": True, "data": stats_service.get_school_analytics(days, start=start, end=end, limit=limit)}
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
     except Exception as ex:
         traceback.print_exc(); raise HTTPException(status_code=500, detail="学校分析查询失败，请稍后重试")
 
 
 @app.get("/api/analytics/school/detail")
-def api_analytics_school_detail(school_id: int = Query(...), days: int = Query(90, ge=1, le=1095), start: Optional[str] = Query(None), end: Optional[str] = Query(None)):
+def api_analytics_school_detail(school_id: int = Query(..., ge=1), days: int = Query(90, ge=1, le=1095), start: Optional[str] = Query(None), end: Optional[str] = Query(None)):
     """单校档案：汇总 + 日趋势 + 年级结构"""
     try:
+        stats_service.validate_date_range_params(start, end)
         return {"ok": True, "data": stats_service.get_school_detail(school_id, days, start=start, end=end)}
     except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
+    except stats_service.SchoolNotFoundError as ex:
         raise HTTPException(status_code=404, detail=str(ex))
     except Exception as ex:
         traceback.print_exc(); raise HTTPException(status_code=500, detail="单校档案查询失败，请稍后重试")
@@ -939,7 +967,10 @@ def api_analytics_schools_page(
     page_size: int = Query(20, ge=1, le=200),
     q: Optional[str] = Query(""),
 ):
-    return {"ok": True, "data": stats_service.get_schools_page(days=days, start=start, end=end, page=page, page_size=page_size, q=q)}
+    try:
+        return {"ok": True, "data": stats_service.get_schools_page(days=days, start=start, end=end, page=page, page_size=page_size, q=q)}
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
 
 
 @app.get("/api/analytics/product/rank")
@@ -969,7 +1000,10 @@ def api_analytics_region_rank_page(
     page_size: int = Query(20, ge=1, le=200),
     q: Optional[str] = Query(""),
 ):
-    return {"ok": True, "data": stats_service.get_region_page(level=level, province_id=province_id, days=days, start=start, end=end, page=page, page_size=page_size, q=q)}
+    try:
+        return {"ok": True, "data": stats_service.get_region_page(level=level, province_id=province_id, days=days, start=start, end=end, page=page, page_size=page_size, q=q)}
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
 
 
 @app.get("/api/analytics/subscription/schools")
@@ -981,7 +1015,10 @@ def api_analytics_subscription_schools_page(
     page_size: int = Query(20, ge=1, le=200),
     q: Optional[str] = Query(""),
 ):
-    return {"ok": True, "data": stats_service.get_subscription_schools_page(days=days, start=start, end=end, page=page, page_size=page_size, q=q)}
+    try:
+        return {"ok": True, "data": stats_service.get_subscription_schools_page(days=days, start=start, end=end, page=page, page_size=page_size, q=q)}
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
 
 
 @app.get("/api/analytics/unpaid/page")
@@ -993,7 +1030,10 @@ def api_analytics_unpaid_page(
     page_size: int = Query(20, ge=1, le=200),
     q: Optional[str] = Query(""),
 ):
-    return {"ok": True, "data": stats_service.get_unpaid_orders_page(days=days, start=start, end=end, page=page, page_size=page_size, q=q)}
+    try:
+        return {"ok": True, "data": stats_service.get_unpaid_orders_page(days=days, start=start, end=end, page=page, page_size=page_size, q=q)}
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
 
 
 @app.get("/api/analytics/unrenewed/page")
@@ -1150,10 +1190,34 @@ def api_targets_get(month: Optional[str] = Query(None)):
         traceback.print_exc(); raise HTTPException(status_code=500, detail="目标进度查询失败，请稍后重试")
 
 
+# 目标值上限：与 MySQL DECIMAL 精度匹配，避免超限值落库溢出
+TARGET_VALUE_LIMITS = {"orders": 10 ** 9, "gmv": 10 ** 12}
+
+
 class TargetRequest(BaseModel):
     month: Optional[str] = None
     orders: Optional[float] = None
     gmv: Optional[float] = None
+
+    @field_validator("orders", "gmv", mode="before")
+    @classmethod
+    def _validate_target_value(cls, v, info):
+        if v is None:
+            return None
+        if isinstance(v, bool):
+            raise ValueError("目标值不能为布尔值")
+        try:
+            fv = float(v)
+        except (TypeError, ValueError):
+            raise ValueError("目标值必须为数字")
+        if not math.isfinite(fv):
+            raise ValueError("目标值必须为有限数字")
+        if fv < 0:
+            raise ValueError("目标值不能为负数")
+        limit = TARGET_VALUE_LIMITS.get(info.field_name, 10 ** 12)
+        if fv > limit:
+            raise ValueError(f"目标值超出上限（{info.field_name} <= {limit}）")
+        return fv
 
 
 @app.post("/api/targets")
@@ -1275,6 +1339,26 @@ def api_clear_logs():
     return {"ok": True}
 
 
+_TASK_DATE_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+
+
+def _validate_task_dates(start_date, end_date):
+    """后台任务日期入参同步校验：严格 YYYY-MM-DD 且 start_date <= end_date，非法直接 400。"""
+    def parse(val, label):
+        s = str(val or "").strip()
+        if not _TASK_DATE_RE.match(s):
+            raise HTTPException(status_code=400, detail=f"{label} 格式应为 YYYY-MM-DD")
+        try:
+            return date.fromisoformat(s)
+        except ValueError:
+            raise HTTPException(status_code=400, detail=f"{label} 不是合法日期")
+
+    s = parse(start_date, "start_date")
+    e = parse(end_date, "end_date")
+    if s > e:
+        raise HTTPException(status_code=400, detail="start_date 不能晚于 end_date")
+
+
 def _start_task(status_text, target_fn, indeterminate=True):
     """统一任务启动器：原子加锁保证同一时刻只有一个任务运行（P1-04）。"""
     if not TASK.try_start(status_text, indeterminate=indeterminate):
@@ -1295,6 +1379,7 @@ def _start_task(status_text, target_fn, indeterminate=True):
 # ---- 模块一：税局报送 -------------------------------------------------------
 @app.post("/api/task/tax")
 def api_task_tax(req: TaskRequest):
+    _validate_task_dates(req.start_date, req.end_date)
     mode = (req.mode or "all").strip().lower()
     if mode not in ("all", "abc", "ll", "merge"):
         raise HTTPException(status_code=400, detail=f"不支持的任务模式: {mode}")
@@ -1376,6 +1461,7 @@ def _resolve_detail_filters(target_info: Optional[dict], is_all: bool) -> tuple:
 # ---- 模块二：商户明细导出 ---------------------------------------------------
 @app.post("/api/task/detail")
 def api_task_detail(req: TaskRequest):
+    _validate_task_dates(req.start_date, req.end_date)
     selected = (req.merchant_name or "").strip()
     is_all = ("【全部商户】" in selected) or (not selected)
 
@@ -1432,6 +1518,7 @@ def api_task_detail(req: TaskRequest):
 # ---- 模块三：财务对账导出 ---------------------------------------------------
 @app.post("/api/task/finance")
 def api_task_finance(req: TaskRequest):
+    _validate_task_dates(req.start_date, req.end_date)
     selected = (req.finance_selection or "").strip()
     selected_name = None
     if selected and "全部" not in selected:

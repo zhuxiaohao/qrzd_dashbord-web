@@ -343,11 +343,11 @@ const filteredUnpaid = computed(() => {
                   <td>
                     <div class="conv-cell">
                       <div class="inline-bar-track"><div class="inline-bar-fill" :style="{ width: Math.min(100, Number(c.conv_rate || 0)) + '%' }"></div></div>
-                      <b class="mono">{{ c.conv_rate }}%</b>
+                      <b class="mono">{{ fmtPct(c.conv_rate) }}</b>
                     </div>
                   </td>
                   <td class="num">¥{{ fmtMoney(c.gmv_paid) }}</td>
-                  <td class="num">{{ c.share_orders }}%</td>
+                  <td class="num">{{ fmtPct(c.share_orders) }}</td>
                 </tr>
                 <tr v-if="!data.channels || !data.channels.length"><td colspan="7" class="table-empty">暂无数据</td></tr>
               </tbody>

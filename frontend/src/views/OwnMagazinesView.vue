@@ -173,10 +173,10 @@ watch(data, (d) => {
                 <td class="num">{{ fmtNum(r.quantity) }}</td>
                 <td class="num">¥{{ fmtMoney(r.gmv) }}</td>
                 <td class="num">
-                  <span class="share-cell"><span class="inline-bar-track"><span class="inline-bar-fill" :style="{ width: Math.min(100, r.order_share) + '%', background: r.color }"></span></span>{{ fmtPct(r.order_share) }}</span>
+                  <span class="share-cell"><span class="inline-bar-track"><span class="inline-bar-fill" :style="{ width: Math.min(100, Number(r.order_share || 0)) + '%', background: r.color }"></span></span>{{ fmtPct(r.order_share) }}</span>
                 </td>
                 <td class="num">
-                  <span class="share-cell"><span class="inline-bar-track"><span class="inline-bar-fill" :style="{ width: Math.min(100, r.gmv_share) + '%', background: r.color }"></span></span>{{ fmtPct(r.gmv_share) }}</span>
+                  <span class="share-cell"><span class="inline-bar-track"><span class="inline-bar-fill" :style="{ width: Math.min(100, Number(r.gmv_share || 0)) + '%', background: r.color }"></span></span>{{ fmtPct(r.gmv_share) }}</span>
                 </td>
                 <td class="num num-pad">{{ r.name_count }}</td>
                 <td><button class="btn-mini" type="button" @click.stop="openNames(r.key)">查看明细</button></td>

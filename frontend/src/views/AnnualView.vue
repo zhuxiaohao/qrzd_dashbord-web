@@ -280,7 +280,7 @@ const monthlyRows = computed(() => {
       <div class="chart-grid-2">
         <div class="card chart-card">
           <div class="card-title"><Icon name="calendar" :size="16" />各年逐月 GMV 对比</div>
-          <EChart :option="monthOption" :empty="!monthlyRows.length" :not-merge="true" height="280px" mobile-height="220px" name="年度对比-逐月GMV" />
+          <EChart :option="monthOption" :empty="!(data.monthly || []).length" :not-merge="true" height="280px" mobile-height="220px" name="年度对比-逐月GMV" />
         </div>
         <div class="card chart-card">
           <div class="card-title"><Icon name="chart" :size="16" />{{ data.ytd.year }}年各月 GMV / 订单同比</div>

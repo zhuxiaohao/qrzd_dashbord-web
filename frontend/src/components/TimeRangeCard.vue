@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, onUnmounted, nextTick } from 'vue'
 import { useStore } from '../store'
-import { registerEscHandler } from '../composables/useScrollLock'
+import { registerEscHandler, createFocusTrap, lockBodyScroll } from '../composables/useScrollLock'
 import Icon from './Icon.vue'
 
 const { state, onPeriodChange, setCustomDate } = useStore()
@@ -11,6 +11,8 @@ const pickerPos = ref(null)
 const popRef = ref(null)
 const triggerRefs = { start: null, end: null }
 let releaseEsc = null
+let releaseTrap = null
+let releasePickerScroll = null
 const viewYear = ref(new Date().getFullYear())
 const viewMonth = ref(new Date().getMonth())
 const draft = ref('')
@@ -108,6 +110,12 @@ function unbindPickerListeners() {
   }
 }
 
+/** 释放日期弹层的焦点陷阱与滚动锁（切换/关闭/卸载时调用） */
+function releasePickerAids() {
+  if (releaseTrap) { releaseTrap(); releaseTrap = null }
+  if (releasePickerScroll) { releasePickerScroll(); releasePickerScroll = null }
+}
+
 function openPicker(which, ev) {
   if (picker.value === which) {
     closePicker()
@@ -121,10 +129,25 @@ function openPicker(which, ev) {
   // 先同步算出坐标再挂载弹窗，避免首帧按默认 top:100% 渲染在 body 底部闪跳
   pickerPos.value = null
   updatePickerPos(which)
+  releasePickerAids()
   picker.value = which
   if (!releaseEsc) releaseEsc = registerEscHandler(() => closePicker())
   bindPickerListeners()
-  nextTick(() => { if (picker.value === which) updatePickerPos(which) })
+  releaseTrap = createFocusTrap(() => popRef.value)
+  // 移动端弹层为居中模态框，额外锁定背景滚动防止穿透
+  if (typeof window !== 'undefined' && window.innerWidth <= 768) {
+    releasePickerScroll = lockBodyScroll()
+  }
+  nextTick(() => {
+    if (picker.value !== which) return
+    updatePickerPos(which)
+    const el = popRef.value?.querySelector('.day.selected')
+      || popRef.value?.querySelector('.day:not(.empty)')
+      || popRef.value?.querySelector('.date-pop-head button')
+    if (el && typeof el.focus === 'function') {
+      try { el.focus({ preventScroll: true }) } catch (_) { el.focus() }
+    }
+  })
 }
 
 function closePicker() {
@@ -132,6 +155,7 @@ function closePicker() {
   picker.value = null
   pickerPos.value = null
   unbindPickerListeners()
+  releasePickerAids()
   if (releaseEsc) { releaseEsc(); releaseEsc = null }
   if (which && typeof document !== 'undefined') {
     const btn = triggerRefs[which]
@@ -141,6 +165,7 @@ function closePicker() {
 
 onUnmounted(() => {
   unbindPickerListeners()
+  releasePickerAids()
   if (releaseEsc) { releaseEsc(); releaseEsc = null }
 })
 
@@ -229,7 +254,7 @@ function isSelected(d) {
   </div>
 
   <Teleport to="body">
-    <div v-if="picker" class="date-pop-mask" @click="closePicker"></div>
+    <div v-if="picker" class="date-pop-mask" @click="closePicker" @wheel.prevent.stop @touchmove.prevent.stop></div>
     <div
       v-if="picker"
       ref="popRef"

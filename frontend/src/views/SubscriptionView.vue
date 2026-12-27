@@ -9,7 +9,7 @@ import AnalyticsRange from '../components/AnalyticsRange.vue'
 import KpiCard from '../components/KpiCard.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 import EmptyState from '../components/EmptyState.vue'
-import { useStore } from '../store'
+import { useStore, showToast } from '../store'
 import { fmtNum, fmtPct, escapeHtml } from '../utils/format'
 import {
   CHART_COLORS, MONO_FONT, BASE_TOOLTIP, categoryAxis, valueAxis, topLegend,
@@ -144,7 +144,16 @@ const { range, data, loading, exporting, error, refresh, onRangeChange, exportEx
       const mature = opts.filter(m => m.mature)
       const pick = mature.length ? mature[mature.length - 1] : opts[opts.length - 1]
       if (pick) {
-        if (!opts.some(m => m.month === selectedMonth.value)) selectedMonth.value = pick.month
+        // 自动回退/切换月份时同步重置筛选，并刷新已打开的未续订抽屉第 1 页
+        const monthChanged = !opts.some(m => m.month === selectedMonth.value)
+        if (monthChanged) {
+          selectedMonth.value = pick.month
+          followupFilter.value = 'all'
+          if (unrenewedDrawer.value.open) {
+            unrenewedDrawer.value.page = 1
+            loadUnrenewedDrawer()
+          }
+        }
         loadUnrenewed()
       } else {
         selectedMonth.value = ''
@@ -207,7 +216,7 @@ async function exportUnrenewed() {
     await api.downloadExport('unrenewed', range.value.days, range.value.start, range.value.end,
       '&month=' + encodeURIComponent(selectedMonth.value))
   } catch (e) {
-    error.value = e.message || '导出失败'
+    showToast(e.message || '导出失败', 'error')
   } finally {
     exportingUnrenewed.value = false
   }

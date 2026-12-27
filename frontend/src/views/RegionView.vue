@@ -205,7 +205,7 @@ const kpis = computed(() => {
 
 const mapOption = computed(() => {
   const list = data.value?.provinces || []
-  const max = Math.max(1, ...list.map(p => p.gmv))
+  const max = Math.max(1, ...list.map(p => Number(p.gmv) || 0))
   const selectedName = selectedProvince.value ? normalizeProvince(selectedProvince.value.province_name) : null
   const mapData = list.map(p => {
     const name = normalizeProvince(p.province_name)

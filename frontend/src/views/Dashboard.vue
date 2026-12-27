@@ -74,6 +74,8 @@ function openMerchantDrawer() {
 
 async function loadStats() {
   const mySeq = ++statsReqSeq
+  // 与 onTrendChange 共用趋势序号：较慢返回的 loadStats 不得覆盖新周期趋势
+  const myTrendSeq = ++trendReqSeq
   loading.value = true
   statsError.value = ''
   try {
@@ -86,7 +88,7 @@ async function loadStats() {
     ])
     if (mySeq !== statsReqSeq) return
     overview.value = ov.data
-    trend.value = tr.data
+    if (myTrendSeq === trendReqSeq) trend.value = tr.data
     channels.value = ch.data
     topMerchants.value = tm.data
     hourly.value = hr.data

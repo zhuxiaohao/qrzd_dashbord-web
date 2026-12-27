@@ -339,8 +339,8 @@ function rankClass(n) {
                   <td>{{ s.province_name }} {{ s.city_name }}</td>
                   <td class="num">{{ fmtNum(s.orders) }}</td>
                   <td class="num">¥{{ fmtMoney(s.gmv) }}</td>
-                  <td class="num">{{ s.share_gmv }}%</td>
-                  <td class="num">{{ s.refund_rate }}%</td>
+                  <td class="num">{{ fmtPct(s.share_gmv) }}</td>
+                  <td class="num">{{ fmtPct(s.refund_rate) }}</td>
                 </tr>
                 <tr v-if="!data.schools || !data.schools.length"><td colspan="6" class="table-empty">暂无学校数据</td></tr>
               </tbody>
