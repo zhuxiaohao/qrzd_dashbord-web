@@ -83,7 +83,7 @@ const schoolDrawerCols = [
   { key: 'city_name', label: '城市' },
   { key: 'expired_users', label: '期满用户', align: 'right', mono: true, format: v => fmtNum(v) },
   { key: 'renewed_users', label: '续订用户', align: 'right', mono: true, format: v => fmtNum(v) },
-  { key: 'renewal_rate', label: '续订率', align: 'right', mono: true, format: v => v + '%' }
+  { key: 'renewal_rate', label: '续订率', align: 'right', mono: true, format: fmtPct }
 ]
 async function loadSubSchoolDrawer() {
   const mySeq = ++schoolDrawerReqSeq
@@ -268,7 +268,7 @@ const monthlyOption = computed(() => {
       lineSeries('续订率', ms.map(m => m.renewal_rate), {
         color: CHART_COLORS.slateDark, yAxisIndex: 1, showSymbol: true, symbol: 'circle', symbolSize: 5,
         labelLayout: { hideOverlap: true },
-        label: { show: true, position: 'top', distance: 6, formatter: '{c}%', fontSize: 10, fontFamily: MONO_FONT, color: CHART_COLORS.slateDark }
+        label: { show: true, position: 'top', distance: 6, formatter: p => (p.value == null ? '' : `${p.value}%`), fontSize: 10, fontFamily: MONO_FONT, color: CHART_COLORS.slateDark }
       })
     ]
   }
@@ -293,7 +293,7 @@ const timingOption = computed(() => {
     xAxis: valueAxis({ formatter: v => v >= 10000 ? (v / 10000) + '万' : v }),
     yAxis: {
       type: 'category', data: ts.map(t => t.label),
-      axisLabel: { color: CHART_COLORS.slateDark, fontSize: 11 },
+      axisLabel: { color: CHART_COLORS.slateDark, fontSize: 11, width: 120, overflow: 'truncate' },
       axisLine: { lineStyle: { color: CHART_COLORS.axisLine } }
     },
     series: [{
@@ -324,7 +324,7 @@ const gradeOption = computed(() => {
     xAxis: valueAxis({ percent: true }),
     yAxis: {
       type: 'category', data: gs.map(g => g.grade_name),
-      axisLabel: { color: CHART_COLORS.slateDark, fontSize: 11, hideOverlap: true },
+      axisLabel: { color: CHART_COLORS.slateDark, fontSize: 11, hideOverlap: true, width: 120, overflow: 'truncate' },
       axisLine: { lineStyle: { color: CHART_COLORS.axisLine } }
     },
     series: [{
@@ -332,7 +332,7 @@ const gradeOption = computed(() => {
       showBackground: true,
       backgroundStyle: { color: CHART_COLORS.gridLine, borderRadius: [0, 6, 6, 0] },
       itemStyle: { color: CHART_COLORS.primary, borderRadius: [0, 6, 6, 0] },
-      label: { show: true, position: 'right', formatter: '{c}%', fontSize: 10, fontFamily: MONO_FONT, color: CHART_COLORS.slate }
+      label: { show: true, position: 'right', formatter: p => (p.value == null ? '' : `${p.value}%`), fontSize: 10, fontFamily: MONO_FONT, color: CHART_COLORS.slate }
     }]
   }
 })

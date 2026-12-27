@@ -9,7 +9,7 @@ import AnalyticsRange from '../components/AnalyticsRange.vue'
 import KpiCard from '../components/KpiCard.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 import EmptyState from '../components/EmptyState.vue'
-import { fmtNum, fmtMoney, normalizeProvince, escapeHtml } from '../utils/format'
+import { fmtNum, fmtMoney, fmtPct, normalizeProvince, escapeHtml } from '../utils/format'
 import { CHART_COLORS, BASE_TOOLTIP, hbarRankOption } from '../utils/chartTheme'
 import { useAnalytics } from '../composables/useAnalytics'
 import { useRouteState } from '../composables/useRouteState'
@@ -33,7 +33,7 @@ const drawerCols = computed(() => drawer.value.level === 'province'
       { key: 'province_name', label: '省份' },
       { key: 'orders', label: '订单数', align: 'right', mono: true, format: fmtNum },
       { key: 'gmv', label: 'GMV', align: 'right', mono: true, format: v => '¥' + fmtMoney(v) },
-      { key: 'share', label: '占比', align: 'right', mono: true, format: v => v + '%' }
+      { key: 'share', label: '占比', align: 'right', mono: true, format: fmtPct }
     ]
   : [
       { key: 'rank', label: '#', align: 'right', mono: true },
@@ -100,16 +100,21 @@ async function ensureMap() {
 const { range, data, loading, exporting, error, load, refresh, onRangeChange, exportExcel } = useAnalytics(
   'region',
   (days, start, end) => api.getRegionAnalytics(days, start, end),
-  { autoLoad: false, onRangeSync: () => resetRegionDrill() }
+  { autoLoad: false, onRangeSync: () => clearRegionDrill() }
 )
 
-// 重置下钻状态（切范围或浏览器前进/后退同步区间时调用）
-function resetRegionDrill() {
+// 仅清理组件内存态（浏览器前进/后退同步区间时调用，不改写历史记录）
+function clearRegionDrill() {
   ++cityReqSeq
   cityLoading.value = false
   selectedProvince.value = null
   cityRows.value = []
   cityError.value = ''
+}
+
+// 重置下钻状态并清理 URL 参数（用户主动切范围时调用）
+function resetRegionDrill() {
+  clearRegionDrill()
   patchQuery({ province_id: '' })
 }
 

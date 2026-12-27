@@ -222,7 +222,12 @@ watch(() => state.running, (running) => {
 watch(() => state.lastLaunchSeq, (seq) => {
   if (seq > 0) runPanelOpen.value = true
 })
+function updateDocumentTitle() {
+  if (typeof document === 'undefined') return
+  document.title = `${currentNav.value?.label || '数据看板'} · 征订运营数据中心`
+}
 watch(current, (v) => {
+  updateDocumentTitle()
   if (v === 'screen') {
     mobileMenuOpen.value = false
     runPanelOpen.value = false
@@ -270,8 +275,10 @@ function onUnauthorized() {
 }
 
 watch(() => state.user, (u) => {
-  if (u) syncView()
-  else {
+  if (u) {
+    syncView()
+    updateDocumentTitle()
+  } else {
     current.value = 'dashboard'
     mobileMenuOpen.value = false
     runPanelOpen.value = false

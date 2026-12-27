@@ -1126,10 +1126,14 @@ def api_audit_page(
     end: Optional[str] = Query(None),
 ):
     """审计日志分页查询（仅管理员）"""
-    return {"ok": True, "data": audit_service.page(
-        page_num=page, page_size=page_size, q=q,
-        method=method or "", status_min=status_min, start=start, end=end,
-    )}
+    try:
+        data = audit_service.page(
+            page_num=page, page_size=page_size, q=q,
+            method=method or "", status_min=status_min, start=start, end=end,
+        )
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
+    return {"ok": True, "data": data}
 
 
 # ==============================================================================

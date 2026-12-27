@@ -200,7 +200,7 @@ const trendOption = computed(() => {
       valueAxis({
         percent: true,
         splitLine: false,
-        min: v => Math.max(0, Math.floor(v.min - 5)),
+        min: v => (Number.isFinite(v?.min) ? Math.max(0, Math.floor(v.min - 5)) : 0),
         max: 100,
         name: '转化率',
         nameGap: 10,
@@ -248,7 +248,7 @@ const channelOption = computed(() => {
     yAxis: {
       type: 'category',
       data: ch.map(x => x.name),
-      axisLabel: { color: CHART_COLORS.slateDark, fontSize: 12 },
+      axisLabel: { color: CHART_COLORS.slateDark, fontSize: 12, width: 120, overflow: 'truncate' },
       axisLine: { lineStyle: { color: CHART_COLORS.axisLine } },
       axisTick: { show: false }
     },
@@ -257,7 +257,7 @@ const channelOption = computed(() => {
       showBackground: true,
       backgroundStyle: { color: CHART_COLORS.gridLine, borderRadius: [0, 6, 6, 0] },
       itemStyle: { color: CHART_COLORS.primary, borderRadius: [0, 6, 6, 0] },
-      label: { show: true, position: 'right', color: CHART_COLORS.slateDark, fontSize: 11, fontFamily: MONO_FONT, formatter: '{c}%' }
+      label: { show: true, position: 'right', color: CHART_COLORS.slateDark, fontSize: 11, fontFamily: MONO_FONT, formatter: p => (p.value == null ? '' : `${p.value}%`) }
     }]
   }
 })

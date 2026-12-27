@@ -339,31 +339,31 @@ onUnmounted(() => {
           <div class="screen-card corner-card s-span4">
             <div class="s-card-title">近 30 天订单与 GMV 趋势</div>
             <div class="screen-card-chart">
-              <EChart :option="trendOption" height="100%" name="大屏-趋势" :exportable="false" dark />
+              <EChart :option="trendOption" height="100%" name="大屏-趋势" :exportable="false" dark :empty="!(data?.trend?.length)" />
             </div>
           </div>
           <div class="screen-card corner-card s-span2">
             <div class="s-card-title">渠道订单占比</div>
             <div class="screen-card-chart">
-              <EChart :option="channelOption" height="100%" name="大屏-渠道" :exportable="false" dark />
+              <EChart :option="channelOption" height="100%" name="大屏-渠道" :exportable="false" dark :empty="!(data?.channels?.length)" />
             </div>
           </div>
           <div class="screen-card corner-card s-span2">
             <div class="s-card-title">今日 24 小时订单分布</div>
             <div class="screen-card-chart">
-              <EChart :option="hourlyOption" height="100%" name="大屏-时段" :exportable="false" dark />
+              <EChart :option="hourlyOption" height="100%" name="大屏-时段" :exportable="false" dark :empty="!(data?.hourly?.length)" />
             </div>
           </div>
           <div class="screen-card corner-card s-span2">
             <div class="s-card-title">商户交易 TOP 6（GMV）</div>
             <div class="screen-card-chart">
-              <EChart :option="merchantsOption" height="100%" name="大屏-商户" :exportable="false" dark />
+              <EChart :option="merchantsOption" height="100%" name="大屏-商户" :exportable="false" dark :empty="!(data?.top_merchants?.length)" />
             </div>
           </div>
           <div class="screen-card corner-card s-span2">
             <div class="s-card-title">套餐销量 TOP 6（订单数）</div>
             <div class="screen-card-chart">
-              <EChart :option="packsOption" height="100%" name="大屏-套餐" :exportable="false" dark />
+              <EChart :option="packsOption" height="100%" name="大屏-套餐" :exportable="false" dark :empty="!(data?.top_packs?.length)" />
             </div>
           </div>
         </div>

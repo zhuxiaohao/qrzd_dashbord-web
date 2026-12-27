@@ -483,6 +483,14 @@ def _password_fingerprint(stored_hash: str) -> str:
     return hashlib.sha256(("qrzd-pw:" + (stored_hash or "")).encode("utf-8")).hexdigest()[:16]
 
 
+def _safe_compare(a, b) -> bool:
+    """恒定时间字符串比较：两端统一转 UTF-8 bytes，避免非 ASCII 输入触发 TypeError。"""
+    try:
+        return hmac.compare_digest(str(a or "").encode("utf-8"), str(b or "").encode("utf-8"))
+    except Exception:
+        return False
+
+
 def _db_authenticate(username: str, password: str):
     """用 qrzd_admin 校验用户名密码。返回 (user|None, reason)。"""
     record, err = _get_cached_admin_record(username, use_cache=False)
@@ -495,7 +503,7 @@ def _db_authenticate(username: str, password: str):
     if not stored:
         return None, AUTH_INVALID
     calc = shiro_md5(password)
-    if not hmac.compare_digest(calc, stored):
+    if not _safe_compare(calc, stored):
         return None, AUTH_INVALID
     ok, reason, user = _check_admin_record(record)
     if not ok:
@@ -518,7 +526,7 @@ def authenticate_detail(username: str, password: str):
         if local_name in _USERS:
             u = _USERS[local_name]
             calc = _hash_password(password, u["salt"])
-            if hmac.compare_digest(calc, u["hash"]):
+            if _safe_compare(calc, u["hash"]):
                 return public_user(local_name), AUTH_OK
             # 同名本地账号密码不匹配时，再尝试 qrzd_admin（支持征订系统里新建的同名内部账号）；
             # 但对外统一返回“账号或密码错误”，不暴露数据库侧状态
@@ -560,7 +568,8 @@ def create_token(user: dict) -> str:
         "id": user.get("id"),
         "exp": int(time.time()) + TOKEN_TTL_SECONDS,
         # 随机 nonce：同一秒内续签也得到不同 token（刷新端按字符串判断更新）
-        "jti": os.urandom(4).hex(),
+        # 128 bit 随机（32 位十六进制），避免短 jti 在高频签发下发生生日碰撞导致吊销误杀
+        "jti": os.urandom(16).hex(),
     }
     if user.get("pw_fp"):
         payload["pw"] = user["pw_fp"]
@@ -583,7 +592,7 @@ def _verify_db_token_user(username: str, pw_fp: str = ""):
         return None
     stored = str(record.get("password") or "").strip().lower()
     stored_fp = _password_fingerprint(stored)
-    if not hmac.compare_digest(pw_fp, stored_fp):
+    if not _safe_compare(pw_fp, stored_fp):
         return None
     user["pw_fp"] = stored_fp
     return user
@@ -594,7 +603,7 @@ def _decode_payload(token: str, verify_exp: bool = True):
     if not token or "." not in token:
         return None
     body, sig = token.rsplit(".", 1)
-    if not hmac.compare_digest(sig, _sign(body)):
+    if not _safe_compare(sig, _sign(body)):
         return None
     try:
         payload = json.loads(_b64d(body).decode("utf-8"))
@@ -660,6 +669,15 @@ def maybe_refresh_token(token: str, min_remaining: int = 0):
 
 def refresh_token(token: str):
     """续签 token：签名有效且未超出宽限期、账号状态仍有效时，签发新 token。
+
+    宽限期与旧 jti 策略说明：
+      - TOKEN_REFRESH_GRACE_SECONDS（30 分钟）是「过期后仍可凭旧 token 续签」的窗口，
+        不是旧 token 的继续可用期；续签成功即调用 revoke_token_jti(token) 立即吊销旧 jti
+        （内存热缓存 + 可选 MySQL 持久化），防止旧 token 被重放或与新 token 双活。
+      - 相比「延迟吊销」方案（保留短暂重叠窗口），立即吊销把重放面收敛到 0，代价是
+        多标签页并发请求若恰好携带刚被换掉的旧 token 会收到 401 并触发前端一次续签，
+        由前端统一 401 处理兜底，故选择即时吊销。
+      - 吊销记录保留到旧 token 的 exp + 宽限期，过期后由缓存惰性淘汰，不会无限增长。
 
     返回 (new_token|None, reason)：
       - AUTH_OK：成功，new_token 为新 token，user 为公开用户信息

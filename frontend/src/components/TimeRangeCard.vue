@@ -64,13 +64,13 @@ function setTriggerRef(key, el) {
   triggerRefs[key] = el || null
 }
 
-function updatePickerPos() {
-  if (!picker.value || typeof window === 'undefined') return
+function updatePickerPos(which = picker.value) {
+  if (!which || typeof window === 'undefined') return
   if (window.innerWidth <= 768) {
     pickerPos.value = null
     return
   }
-  const btn = triggerRefs[picker.value]
+  const btn = triggerRefs[which]
   if (!btn) return
   const rect = btn.getBoundingClientRect()
   const w = popRef.value?.offsetWidth || 296
@@ -83,16 +83,29 @@ function updatePickerPos() {
   pickerPos.value = { top: Math.round(top), left: Math.round(left) }
 }
 
+let posRafId = 0
+function schedulePickerUpdate() {
+  if (typeof window === 'undefined' || posRafId) return
+  posRafId = window.requestAnimationFrame(() => {
+    posRafId = 0
+    updatePickerPos()
+  })
+}
+
 function bindPickerListeners() {
   if (typeof window === 'undefined') return
-  window.addEventListener('resize', updatePickerPos)
-  window.addEventListener('scroll', updatePickerPos, true)
+  window.addEventListener('resize', schedulePickerUpdate)
+  window.addEventListener('scroll', schedulePickerUpdate, true)
 }
 
 function unbindPickerListeners() {
   if (typeof window === 'undefined') return
-  window.removeEventListener('resize', updatePickerPos)
-  window.removeEventListener('scroll', updatePickerPos, true)
+  window.removeEventListener('resize', schedulePickerUpdate)
+  window.removeEventListener('scroll', schedulePickerUpdate, true)
+  if (posRafId) {
+    window.cancelAnimationFrame(posRafId)
+    posRafId = 0
+  }
 }
 
 function openPicker(which, ev) {
@@ -100,22 +113,30 @@ function openPicker(which, ev) {
     closePicker()
     return
   }
-  picker.value = which
-  if (!releaseEsc) releaseEsc = registerEscHandler(() => closePicker())
-  bindPickerListeners()
   const val = which === 'start' ? state.startDate : state.endDate
   const d = parseLocalDate(val)
   viewYear.value = d.getFullYear()
   viewMonth.value = d.getMonth()
   draft.value = fmtLocalDate(d)
-  nextTick(updatePickerPos)
+  // 先同步算出坐标再挂载弹窗，避免首帧按默认 top:100% 渲染在 body 底部闪跳
+  pickerPos.value = null
+  updatePickerPos(which)
+  picker.value = which
+  if (!releaseEsc) releaseEsc = registerEscHandler(() => closePicker())
+  bindPickerListeners()
+  nextTick(() => { if (picker.value === which) updatePickerPos(which) })
 }
 
 function closePicker() {
+  const which = picker.value
   picker.value = null
   pickerPos.value = null
   unbindPickerListeners()
   if (releaseEsc) { releaseEsc(); releaseEsc = null }
+  if (which && typeof document !== 'undefined') {
+    const btn = triggerRefs[which]
+    if (btn && typeof btn.focus === 'function') btn.focus()
+  }
 }
 
 onUnmounted(() => {
@@ -213,6 +234,8 @@ function isSelected(d) {
       v-if="picker"
       ref="popRef"
       class="date-pop"
+      role="dialog"
+      :aria-label="picker === 'start' ? '选择开始日期' : '选择结束日期'"
       :style="pickerPos ? { position: 'fixed', top: pickerPos.top + 'px', left: pickerPos.left + 'px' } : null"
     >
       <div class="date-pop-head">

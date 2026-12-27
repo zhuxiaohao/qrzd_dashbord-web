@@ -88,7 +88,7 @@ watch(() => state.lastLogId, async () => {
       </div>
     </div>
     <div class="console-body-wrap">
-      <div class="console-body" :class="{ 'has-jump-btn': showJumpBottom }" ref="bodyRef" @scroll="updateJumpFlag">
+      <div class="console-body" ref="bodyRef" @scroll="updateJumpFlag">
         <div v-if="!state.logs.length" class="console-empty">等待任务执行，运行日志将在此处输出。</div>
         <div v-for="log in state.logs" :key="log.id" class="log-line" :class="levelClass(log.level)">
           <span class="log-time">[{{ log.time }}]</span>
@@ -116,8 +116,7 @@ watch(() => state.lastLogId, async () => {
 .console-count { background: #1E293B; color: #94A3B8; }
 .console-actions { display: flex; align-items: center; gap: 6px; }
 .console-body-wrap { position: relative; }
-.console-body { background: #0B1220; }
-.console-body.has-jump-btn { padding-bottom: 36px; }
+.console-body { background: #0B1220; padding-bottom: 32px; }
 .jump-bottom-btn {
   position: absolute;
   z-index: 2;

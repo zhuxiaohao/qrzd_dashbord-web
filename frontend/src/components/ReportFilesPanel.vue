@@ -233,7 +233,7 @@ watch(() => state.running, (running, prev) => {
             <div v-for="p in packages" :key="p.rel_path" class="pkg-history-item">
               <span class="pkg-hname" :title="p.name">{{ p.name }}</span>
               <span class="pkg-hmeta">{{ p.file_count != null ? p.file_count + ' 个文件 · ' : '' }}{{ fmtSize(p.size) }} · {{ p.mtime }}</span>
-              <button type="button" class="pkg-link" @click="onDownloadPackage(p)">
+              <button type="button" class="pkg-link" :disabled="!!pkgBusy" @click="onDownloadPackage(p)">
                 {{ pkgBusy === p.rel_path ? '下载中...' : '下载' }}
               </button>
             </div>

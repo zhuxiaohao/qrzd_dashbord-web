@@ -20,9 +20,6 @@ const { range, data, loading, exporting, error, refresh, onRangeChange, exportEx
   {
     onLoaded: (_d, r) => {
       if (freqScope.value === 'period') loadFreq(r)
-    },
-    onRangeSync: (r) => {
-      if (freqScope.value === 'period') loadFreq(r, 'period')
     }
   }
 )
@@ -60,12 +57,11 @@ function setFreqScope(nextScope) {
 
 function onUserRangeChange(r) {
   onRangeChange(r)
-  if (freqScope.value === 'period') loadFreq(r, 'period')
 }
 
 function refreshAll() {
   refresh()
-  loadFreq(range.value, freqScope.value)
+  if (freqScope.value !== 'period') loadFreq(range.value, freqScope.value)
 }
 
 // RFM 分层（近 365 天，独立加载，不随时间筛选变化）
@@ -87,7 +83,8 @@ async function loadRfm() {
 }
 onMounted(() => {
   loadRfm()
-  loadFreq(range.value, freqScope.value)
+  // period 模式由 useAnalytics.onLoaded 统一触发 loadFreq，此处仅首次非 period 范围需手动拉取
+  if (freqScope.value !== 'period') loadFreq(range.value, freqScope.value)
 })
 
 const freqOption = computed(() => {
@@ -122,19 +119,19 @@ const freqOption = computed(() => {
         barMaxWidth: 28,
         barGap: '16%',
         labelLayout: { hideOverlap: true },
-        label: { show: true, position: 'top', formatter: '{c}%', fontSize: 10, color: CHART_COLORS.slate }
+        label: { show: true, position: 'top', formatter: p => (p.value == null ? '' : `${p.value}%`), fontSize: 10, color: CHART_COLORS.slate }
       }),
       barSeries('订单占比', buckets.map(b => b.share_orders), {
         color: '#0EA5E9',
         barMaxWidth: 28,
         labelLayout: { hideOverlap: true },
-        label: { show: true, position: 'top', formatter: '{c}%', fontSize: 10, color: CHART_COLORS.slate }
+        label: { show: true, position: 'top', formatter: p => (p.value == null ? '' : `${p.value}%`), fontSize: 10, color: CHART_COLORS.slate }
       }),
       barSeries('GMV占比', buckets.map(b => b.share_gmv), {
         color: CHART_COLORS.slateLight,
         barMaxWidth: 28,
         labelLayout: { hideOverlap: true },
-        label: { show: true, position: 'top', formatter: '{c}%', fontSize: 10, color: CHART_COLORS.slate }
+        label: { show: true, position: 'top', formatter: p => (p.value == null ? '' : `${p.value}%`), fontSize: 10, color: CHART_COLORS.slate }
       })
     ]
   }
@@ -173,12 +170,12 @@ const rfmOption = computed(() => {
       })), {
         barMaxWidth: 36, barGap: '18%',
         labelLayout: { hideOverlap: true },
-        label: { show: true, position: 'top', formatter: '{c}%', fontSize: 10, color: CHART_COLORS.slate }
+        label: { show: true, position: 'top', formatter: p => (p.value == null ? '' : `${p.value}%`), fontSize: 10, color: CHART_COLORS.slate }
       }),
       barSeries('GMV占比', segs.map(s => s.share_gmv), {
         color: CHART_COLORS.slateLight, barMaxWidth: 36,
         labelLayout: { hideOverlap: true },
-        label: { show: true, position: 'top', formatter: '{c}%', fontSize: 10, color: CHART_COLORS.slate }
+        label: { show: true, position: 'top', formatter: p => (p.value == null ? '' : `${p.value}%`), fontSize: 10, color: CHART_COLORS.slate }
       })
     ]
   }
@@ -288,7 +285,7 @@ const semesterRetentionOption = computed(() => {
       lineSeries('跨学期续订率', sr.map(x => x.retention_rate), {
         color: CHART_COLORS.slateDark, yAxisIndex: 1, showSymbol: true, symbol: 'circle', symbolSize: 6,
         labelLayout: { hideOverlap: true },
-        label: { show: true, position: 'top', distance: 6, formatter: '{c}%', fontSize: 10, color: CHART_COLORS.slateDark }
+        label: { show: true, position: 'top', distance: 6, formatter: p => (p.value == null ? '' : `${p.value}%`), fontSize: 10, color: CHART_COLORS.slateDark }
       })
     ]
   }

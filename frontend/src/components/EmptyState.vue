@@ -14,7 +14,7 @@ defineEmits(['retry'])
 </script>
 
 <template>
-  <div class="empty-state" :class="{ 'is-compact': compact, 'is-error': tone === 'error' }" role="status">
+  <div class="empty-state" :class="{ 'is-compact': compact, 'is-error': tone === 'error' }" :role="tone === 'error' ? 'alert' : 'status'">
     <div class="empty-icon">
       <Icon :name="icon" :size="compact ? 18 : 22" />
     </div>

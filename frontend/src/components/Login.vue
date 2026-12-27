@@ -78,7 +78,7 @@ const ORBIT_MODULES = [
   }
 ]
 
-const SUMMARY_BULLETS = ['19 页实时分析视图', '农行 · 连连双渠道对账', 'T-1 宽表 + 毫秒级快照']
+const SUMMARY_BULLETS = ['18 页实时分析视图', '农行 · 连连双渠道对账', 'T-1 宽表 + 毫秒级快照']
 const activeModule = computed(() => ORBIT_MODULES[activeIdx.value] || ORBIT_MODULES[0])
 
 /** 选择星环聚焦模块，并按最短圆弧路径旋转雷达扇束 */
@@ -88,6 +88,17 @@ function selectModule(idx) {
   let delta = ((((target - beamAngle.value) % 360) + 540) % 360) - 180
   if (delta === -180) delta = 180
   beamAngle.value += delta
+}
+
+/** tablist 左右方向键循环切换模块并同步焦点 */
+function onModuleTabsKeydown(e) {
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+  e.preventDefault()
+  const n = ORBIT_MODULES.length
+  const next = (activeIdx.value + (e.key === 'ArrowRight' ? 1 : n - 1)) % n
+  selectModule(next)
+  const tabs = e.currentTarget?.querySelectorAll('[role="tab"]')
+  if (tabs && tabs[next]) tabs[next].focus()
 }
 
 /** 更新左侧实时日期与时钟 */
@@ -484,7 +495,7 @@ onUnmounted(() => {
         </div>
 
         <div class="login-telemetry-deck">
-          <div class="login-module-pills" role="tablist" aria-label="核心业务模块预览">
+          <div class="login-module-pills" role="tablist" aria-label="核心业务模块预览" @keydown="onModuleTabsKeydown">
             <button
               v-for="(item, idx) in ORBIT_MODULES"
               :key="item.key"
@@ -567,6 +578,7 @@ onUnmounted(() => {
                   class="g-eye"
                   :title="showPwd ? '隐藏密码' : '显示密码'"
                   :aria-label="showPwd ? '隐藏密码' : '显示密码'"
+                  :aria-pressed="showPwd"
                   @click="showPwd = !showPwd"
                 >
                   <svg v-if="!showPwd" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">

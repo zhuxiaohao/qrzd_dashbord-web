@@ -5,7 +5,7 @@ import Icon from '../components/Icon.vue'
 import EChart from '../components/EChart.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 import EmptyState from '../components/EmptyState.vue'
-import { fmtNum, fmtMoney, escapeHtml } from '../utils/format'
+import { fmtNum, fmtMoney, fmtGrowth, escapeHtml } from '../utils/format'
 import { CHART_COLORS, MONO_FONT, BASE_TOOLTIP, categoryAxis, valueAxis, topLegend, cartesianGrid, lineSeries, barSeries } from '../utils/chartTheme'
 import { useStore, showToast } from '../store'
 import { useRouteState } from '../composables/useRouteState'
@@ -135,7 +135,8 @@ function isAhead(it, tp) {
   return (it.completion || 0) >= (tp || 0)
 }
 function projectedCaption(it) {
-  if (!it.has_target) return '未设置目标'
+  // 未设置目标时上方已显示「未设置目标」，此处不再重复输出缺口/预测
+  if (!it.has_target) return ''
   const gap = Math.max(0, it.gap || 0)
   const projected = it.projected || 0
   const val = it.key === 'gmv'
@@ -263,26 +264,28 @@ function jumpToAlert(alert) {
           <div v-for="it in targetItems" :key="it.key" class="sub-panel target-panel">
             <div class="kpi-top">
               <span class="kpi-label">{{ it.label }}</span>
-              <span class="kpi-badge" :class="isAhead(it, target.time_progress) ? 'badge-ok' : 'badge-warn'">
+              <span v-if="!it.has_target" class="kpi-badge badge-neutral">未设置</span>
+              <span v-else class="kpi-badge" :class="isAhead(it, target.time_progress) ? 'badge-ok' : 'badge-warn'">
                 {{ isAhead(it, target.time_progress) ? '预计超额' : '存在缺口' }}
               </span>
             </div>
             <div class="kpi-value">
               {{ it.key === 'gmv' ? '¥' + fmtMoney(it.actual) : fmtNum(it.actual) + ' 笔' }}
             </div>
-            <div class="kpi-caption">
+            <div v-if="it.has_target" class="kpi-caption">
               目标 <span class="mono">{{ it.key === 'gmv' ? '¥' + fmtMoney(it.target) : fmtNum(it.target) + ' 笔' }}</span>
               · 完成 <b class="growth" :class="isAhead(it, target.time_progress) ? 'up' : 'down'">{{ pct(it.completion) }}</b>
             </div>
+            <div v-else class="kpi-caption">未设置目标</div>
             <div class="kpi-caption mono projected">{{ projectedCaption(it) }}</div>
-            <div class="target-track">
+            <div v-if="it.has_target" class="target-track">
               <div
                 class="target-fill"
                 :style="{ width: barReady ? Math.min(100, it.completion || 0) + '%' : '0%', background: isAhead(it, target.time_progress) ? 'var(--primary)' : 'var(--status-warn)' }"
               ></div>
               <div class="target-mark" :style="{ left: `clamp(0px, calc(${Math.min(100, Math.max(0, target.time_progress || 0))}% - 1px), calc(100% - 2px))` }" :title="`时间进度 ${target.time_progress}%`"></div>
             </div>
-            <div class="target-scale"><span>0%</span><span>时间进度 {{ pct(target.time_progress) }}</span><span>100%</span></div>
+            <div v-if="it.has_target" class="target-scale"><span>0%</span><span>时间进度 {{ pct(target.time_progress) }}</span><span>100%</span></div>
           </div>
         </div>
         <div v-if="target.gmv?.updated_by || target.orders?.updated_by" class="target-meta mono">
@@ -325,7 +328,7 @@ function jumpToAlert(alert) {
       <div v-if="forecastOption" class="card chart-card">
         <div class="chart-head">
           <div class="card-title"><Icon name="chart" :size="16" />销量预测（未来 {{ (forecast.forecast || []).length }} 个月）</div>
-          <span class="meta-right mono">{{ forecast.method }} · 订单同比 {{ forecast.yoy_orders_pct > 0 ? '+' : '' }}{{ forecast.yoy_orders_pct }}% · GMV 同比 {{ forecast.yoy_gmv_pct > 0 ? '+' : '' }}{{ forecast.yoy_gmv_pct }}%</span>
+          <span class="meta-right mono">{{ forecast.method }} · 订单同比 {{ fmtGrowth(forecast.yoy_orders_pct) }} · GMV 同比 {{ fmtGrowth(forecast.yoy_gmv_pct) }}</span>
         </div>
         <EChart :option="forecastOption" height="300px" mobile-height="240px" name="目标预警-销量预测" />
       </div>
@@ -384,6 +387,7 @@ function jumpToAlert(alert) {
 }
 .badge-ok { background: var(--status-ok-bg); color: var(--status-ok); }
 .badge-warn { background: var(--status-warn-bg); color: var(--status-warn); }
+.badge-neutral { background: var(--border); color: var(--text-sub); }
 .projected { margin-top: 2px; }
 .target-track { position: relative; height: 8px; background: var(--border); border-radius: var(--radius-pill); margin-top: 12px; overflow: visible; }
 .target-fill { height: 100%; border-radius: var(--radius-pill); transition: width 900ms var(--ease-out-expo); }

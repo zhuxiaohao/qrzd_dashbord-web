@@ -2192,6 +2192,14 @@ def ensure_user_freq_snapshots_today(presets=USER_FREQ_PRESETS):
     return write_user_freq_snapshots(presets=presets)
 
 
+def _is_missing_table_error(ex):
+    """判断异常是否为 MySQL 1146 缺表：优先看 DBAPI errno（args[0]），再兼容 message。"""
+    args = getattr(ex, "args", ()) or ()
+    if args and args[0] == 1146:
+        return True
+    return "doesn't exist" in str(ex).lower()
+
+
 def write_user_freq_snapshots(presets=USER_FREQ_PRESETS):
     """写入全历史及常用周期（30/90/365 天）的用户下单次数分布快照（先DDL归还 -> 无连接计算 -> 单事务批量写入）。"""
     targets = [("all", None, None)]
@@ -2207,8 +2215,7 @@ def write_user_freq_snapshots(presets=USER_FREQ_PRESETS):
     try:
         _query(f"SELECT 1 FROM {USER_FREQ_SNAPSHOT_TABLE} LIMIT 1")
     except Exception as ex:
-        msg = str(ex)
-        if "1146" not in msg and "doesn't exist" not in msg.lower():
+        if not _is_missing_table_error(ex):
             raise
         ddl_conn = _conn()
         try:
@@ -3833,7 +3840,8 @@ def get_own_magazines_analytics(days=90, start=None, end=None):
             "items": items,
             "trend": trend,
             "breakdown": names,
-            "data_as_of": (date.today() - timedelta(days=1)).isoformat(),
+            # 当日实时明细混入后数据已含今天，口径日期需标为今天；历史区间保持 T-1
+            "data_as_of": (today if s <= today <= e else today - timedelta(days=1)).isoformat(),
             "note": "口径：订单明细（每个商品单独计销量/销售额），与全站有效交易状态一致；库内「漫话国学」归入漫画国学、「看图说画」归入看图说话（含注音版与组合包）。",
         }
 

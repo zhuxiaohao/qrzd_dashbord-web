@@ -1,8 +1,22 @@
 # -*- coding: utf-8 -*-
 """操作审计日志：导出 / 名单查询 / 目标修改 / 报表生成 等敏感操作留痕。"""
+import re
 from datetime import datetime, date
 
 import core_service
+
+_DATE_PARAM_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _parse_date_param(val, name):
+    """严格校验 YYYY-MM-DD（不接受带尾随字符或非法日历日期），返回 date。"""
+    s = str(val or "").strip()
+    if not _DATE_PARAM_RE.match(s):
+        raise ValueError(f"{name} 必须为 YYYY-MM-DD 格式")
+    try:
+        return date.fromisoformat(s)
+    except ValueError:
+        raise ValueError(f"{name} 不是有效日期：{s}")
 
 # 需要留痕的接口（路径精确匹配）与路径前缀（BE-14：补齐认证与审计查询）
 AUDIT_EXACT = {
@@ -117,13 +131,13 @@ def page(page_num=1, page_size=20, q="", method="", status_min=None, start=None,
         clauses.append("status_code >= %s")
         params.append(sm)
     if start:
-        date.fromisoformat(str(start)[:10])
+        start_day = _parse_date_param(start, "start")
         clauses.append("created_at >= %s")
-        params.append(f"{str(start)[:10]} 00:00:00")
+        params.append(f"{start_day.isoformat()} 00:00:00")
     if end:
-        date.fromisoformat(str(end)[:10])
+        end_day = _parse_date_param(end, "end")
         clauses.append("created_at <= %s")
-        params.append(f"{str(end)[:10]} 23:59:59")
+        params.append(f"{end_day.isoformat()} 23:59:59")
     where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
     tot = stats_service._one(f"SELECT COUNT(*) AS c FROM qrzd_audit_log {where_sql}", tuple(params))
     rows = stats_service._query(

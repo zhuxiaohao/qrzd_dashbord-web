@@ -28,7 +28,7 @@ const ordersRankOption = computed(() => hbarRankOption(
 const gmvDonutOption = computed(() => donutOption(
   (data.value?.items || []).filter(x => x.gmv > 0).map(x => ({ name: x.label, value: x.gmv })),
   {
-    tooltipFormatter: p => `${escapeHtml(p.name)}: ¥${fmtMoney(p.value)} (${p.percent}%)`,
+    tooltipFormatter: p => `${escapeHtml(p.name)}: ¥${fmtMoney(p.value)} (${p.percent ?? 0}%)`,
     colors: SERIES_PALETTE,
     radius: ['52%', '72%'],
     center: ['50%', '44%'],

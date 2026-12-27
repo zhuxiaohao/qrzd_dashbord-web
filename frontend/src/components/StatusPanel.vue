@@ -51,7 +51,14 @@ const iconName = computed(() => {
   <div v-else class="card status-card">
     <Icon :name="iconName" :size="18" :class="'status-' + statusClass" class="status-icon" />
     <div class="status-text" :class="'status-' + statusClass">{{ state.statusText }}</div>
-    <div class="progress-track">
+    <div
+      class="progress-track"
+      role="progressbar"
+      :aria-label="state.statusText"
+      :aria-valuenow="Math.round(Math.min(100, Math.max(0, state.progress * 100)))"
+      aria-valuemin="0"
+      aria-valuemax="100"
+    >
       <div
         class="progress-fill"
         :class="{ indeterminate: state.indeterminate && state.running }"

@@ -43,19 +43,22 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])'
 ].join(',')
 
+// 焦点环激活栈：嵌套浮层（如 DataDrawer 上叠开 FollowupModal）时仅栈顶陷阱拦截 Tab
+const trapStack = []
+
 /** 轻量级 Tab 焦点循环工具：容器内焦点到达边界时回到另一端。返回释放函数。 */
 export function createFocusTrap(getContainer) {
   if (typeof document === 'undefined') return () => {}
   const resolve = () => (typeof getContainer === 'function' ? getContainer() : getContainer)
   function onKeydown(e) {
     if (e.key !== 'Tab') return
+    if (trapStack[trapStack.length - 1] !== onKeydown) return
     const container = resolve()
     if (!container || typeof container.querySelectorAll !== 'function') return
     const list = Array.from(container.querySelectorAll(FOCUSABLE_SELECTOR)).filter(el => (
       !el.disabled &&
-      el.getAttribute('aria-hidden') !== 'true' &&
-      !el.hidden &&
-      el.style.display !== 'none'
+      !el.closest('[inert],[aria-hidden="true"]') &&
+      (el.offsetWidth > 0 || el.offsetHeight > 0 || el.getClientRects().length > 0)
     ))
     if (!list.length) {
       e.preventDefault()
@@ -76,11 +79,14 @@ export function createFocusTrap(getContainer) {
     }
   }
   document.addEventListener('keydown', onKeydown, true)
+  trapStack.push(onKeydown)
   let released = false
   return () => {
     if (released) return
     released = true
     document.removeEventListener('keydown', onKeydown, true)
+    const idx = trapStack.lastIndexOf(onKeydown)
+    if (idx >= 0) trapStack.splice(idx, 1)
   }
 }
 

@@ -211,7 +211,7 @@ const healthKpis = computed(() => {
       decimals: 0
     },
     {
-      label: '24h 异常审计',
+      label: '近期异常审计',
       value: isAdmin.value ? abnormal : '—',
       unit: isAdmin.value ? '次' : '',
       icon: 'alert',

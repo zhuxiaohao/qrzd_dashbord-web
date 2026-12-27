@@ -834,10 +834,6 @@ textarea:focus-visible {
   white-space: nowrap;
   flex-shrink: 0;
 }
-.date-pop.date-pop-end {
-  left: auto;
-  right: 0;
-}
 .time-row {
   display: flex;
   align-items: flex-end;
@@ -1823,8 +1819,7 @@ textarea:focus-visible {
     z-index: var(--z-pop-mask);
     background: rgba(15, 23, 42, 0.36);
   }
-  .date-pop,
-  .date-pop.date-pop-end {
+  .date-pop {
     position: fixed;
     left: 50%;
     top: 50%;

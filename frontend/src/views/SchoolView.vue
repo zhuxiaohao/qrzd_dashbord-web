@@ -34,8 +34,8 @@ const drawerCols = [
   { key: 'city_name', label: '城市' },
   { key: 'orders', label: '订单数', align: 'right', mono: true, format: v => fmtNum(v) },
   { key: 'gmv', label: 'GMV', align: 'right', mono: true, format: v => '¥' + fmtMoney(v) },
-  { key: 'share_gmv', label: '占比', align: 'right', mono: true, format: v => v + '%' },
-  { key: 'refund_rate', label: '退款率', align: 'right', mono: true, format: v => v + '%' }
+  { key: 'share_gmv', label: '占比', align: 'right', mono: true, format: fmtPct },
+  { key: 'refund_rate', label: '退款率', align: 'right', mono: true, format: fmtPct }
 ]
 async function loadSchoolDrawer() {
   const mySeq = ++drawerReqSeq
@@ -65,15 +65,20 @@ function openSchoolDrawer() {
 const { range, data, loading, exporting, error, load, refresh, exportExcel } = useAnalytics(
   'school',
   (days, start, end) => api.getSchoolAnalytics(days, 20, start, end),
-  { autoLoad: false, onRangeSync: () => resetSchoolDetail() }
+  { autoLoad: false, onRangeSync: () => clearSchoolDetail() }
 )
 
-function resetSchoolDetail() {
+// 仅清理组件内存态（浏览器前进/后退同步区间时调用，不改写历史记录）
+function clearSchoolDetail() {
   ++detailReqSeq
   detail.value = null
   detailError.value = ''
   detailLoading.value = false
   activeSchoolId.value = null
+}
+
+function resetSchoolDetail() {
+  clearSchoolDetail()
   patchQuery({ school_id: '' })
 }
 
