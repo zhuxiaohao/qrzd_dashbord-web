@@ -58,19 +58,26 @@ let refreshPromise = null
 
 async function callRefresh(token) {
   const epoch = authEpoch
-  const resp = await fetch(BASE + '/api/auth/refresh', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }
-  })
-  if (!resp.ok) return null
-  const body = await resp.json().catch(() => null)
-  if (body && body.ok && body.token) {
-    // 登出后（authEpoch 已变）丢弃在途续签结果，避免 localStorage 中的 token 复活
-    if (epoch !== authEpoch) return null
-    setToken(body.token)
-    return body.token
+  const ctrl = new AbortController()
+  const timeoutId = setTimeout(() => ctrl.abort(), 20000)
+  try {
+    const resp = await fetch(BASE + '/api/auth/refresh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      signal: ctrl.signal
+    })
+    if (!resp.ok) return null
+    const body = await resp.json().catch(() => null)
+    if (body && body.ok && body.token) {
+      // 登出后（authEpoch 已变）丢弃在途续签结果，避免 localStorage 中的 token 复活
+      if (epoch !== authEpoch) return null
+      setToken(body.token)
+      return body.token
+    }
+    return null
+  } finally {
+    clearTimeout(timeoutId)
   }
-  return null
 }
 
 export function refreshToken() {
@@ -138,52 +145,96 @@ async function request(path, options = {}) {
   if (token) headers.Authorization = `Bearer ${token}`
   const epoch = authEpoch
   const fetchOpts = { ...fetchOptions, headers }
+  const externalSignal = fetchOptions.signal
   let timeoutId = null
-  if (timeoutMs > 0) {
-    const ctrl = new AbortController()
+  let timedOut = false
+  let onExternalAbort = null
+  let ctrl = null
+  if (timeoutMs > 0 || externalSignal) {
+    ctrl = new AbortController()
     fetchOpts.signal = ctrl.signal
-    timeoutId = setTimeout(() => ctrl.abort(), timeoutMs)
-  }
-  let resp
-  try {
-    resp = await fetch(BASE + path, fetchOpts)
-  } catch (err) {
-    if (err && err.name === 'AbortError') {
-      const e = new Error('请求超时，请稍后重试')
-      e.status = 0
-      throw e
-    }
-    throw err
-  } finally {
-    if (timeoutId) clearTimeout(timeoutId)
-  }
-  absorbNewToken(resp, epoch)
-
-  if (resp.status === 401) {
-    // FE-09：若其他并发请求已刷新出新 token，直接用新 token 重试，避免重复 refresh
-    if (token && !skipUnauthorized && !_authRetried) {
-      const current = getToken()
-      if (current && current !== token) {
-        return request(path, { ...options, _authRetried: true })
+    if (externalSignal) {
+      if (externalSignal.aborted) ctrl.abort()
+      else {
+        onExternalAbort = () => ctrl.abort()
+        externalSignal.addEventListener('abort', onExternalAbort, { once: true })
       }
-      const fresh = await refreshToken()
-      if (fresh) return request(path, { ...options, _authRetried: true })
     }
-    handleUnauthorized(skipUnauthorized)
-    let detail = '未登录或登录已过期'
-    try { const body = await resp.json(); detail = body.detail || detail } catch (_) {}
-    const err = new Error(detail)
-    err.status = 401
-    throw err
+    if (timeoutMs > 0) {
+      timeoutId = setTimeout(() => {
+        timedOut = true
+        ctrl.abort()
+      }, timeoutMs)
+    }
   }
-  if (!resp.ok) {
-    let detail = resp.statusText
-    try { const body = await resp.json(); detail = body.detail || detail } catch (_) {}
-    const err = new Error(detail)
-    err.status = resp.status
-    throw err
+  const clearReqTimer = () => {
+    if (timeoutId) { clearTimeout(timeoutId); timeoutId = null }
+    if (externalSignal && onExternalAbort) {
+      externalSignal.removeEventListener('abort', onExternalAbort)
+      onExternalAbort = null
+    }
   }
-  return resp.json()
+  try {
+    let resp
+    try {
+      resp = await fetch(BASE + path, fetchOpts)
+    } catch (err) {
+      if (err && err.name === 'AbortError' && timedOut) {
+        const e = new Error('请求超时，请稍后重试')
+        e.status = 0
+        throw e
+      }
+      throw err
+    }
+    absorbNewToken(resp, epoch)
+
+    if (resp.status === 401) {
+      // FE-09：若其他并发请求已刷新出新 token，直接用新 token 重试，避免重复 refresh
+      if (token && !skipUnauthorized && !_authRetried) {
+        const current = getToken()
+        if (current && current !== token) {
+          clearReqTimer()
+          return request(path, { ...options, _authRetried: true })
+        }
+        const fresh = await refreshToken()
+        if (fresh) {
+          clearReqTimer()
+          return request(path, { ...options, _authRetried: true })
+        }
+      }
+      if (epoch !== authEpoch) {
+        const err = new Error('会话已变更，请求已取消')
+        err.status = 401
+        err.silent = true
+        throw err
+      }
+      handleUnauthorized(skipUnauthorized)
+      let detail = '未登录或登录已过期'
+      try { const body = await resp.json(); detail = body.detail || detail } catch (_) {}
+      const err = new Error(detail)
+      err.status = 401
+      throw err
+    }
+    if (!resp.ok) {
+      let detail = resp.statusText
+      try { const body = await resp.json(); detail = body.detail || detail } catch (_) {}
+      const err = new Error(detail)
+      err.status = resp.status
+      throw err
+    }
+    try {
+      return await resp.json()
+    } catch (err) {
+      if (err && err.name === 'AbortError' && timedOut) {
+        const e = new Error('请求超时，请稍后重试')
+        e.status = 0
+        throw e
+      }
+      throw err
+    }
+  } finally {
+    clearReqTimer()
+  }
 }
 
 // ===== 认证 =====
@@ -272,53 +323,79 @@ export function openDir(category) {
 async function _blobDownload(url, fallbackName, timeoutMs = 120000) {
   const epoch = authEpoch
   const sentToken = getToken()
-  const doFetch = () => {
+  let activeCleanup = null
+  let activeTimedOut = false
+  const startFetch = async () => {
+    if (activeCleanup) { activeCleanup(); activeCleanup = null }
+    activeTimedOut = false
     const token = getToken()
     const opts = { headers: token ? { Authorization: `Bearer ${token}` } : {} }
     let tid = null
     if (timeoutMs > 0) {
       const ctrl = new AbortController()
       opts.signal = ctrl.signal
-      tid = setTimeout(() => ctrl.abort(), timeoutMs)
+      tid = setTimeout(() => {
+        activeTimedOut = true
+        ctrl.abort()
+      }, timeoutMs)
+      activeCleanup = () => { if (tid) { clearTimeout(tid); tid = null } }
     }
-    return fetch(url, opts)
-      .catch(err => {
-        if (err && err.name === 'AbortError') throw new Error('下载超时，请稍后重试')
-        throw err
-      })
-      .finally(() => { if (tid) clearTimeout(tid) })
-  }
-  let resp = await doFetch()
-  absorbNewToken(resp, epoch)
-  if (resp.status === 401) {
-    // 会话已退出：不再续签或重试，直接按未登录处理
-    if (epoch !== authEpoch) {
-      const err = new Error('未登录或登录已过期')
-      err.status = 401
+    try {
+      return await fetch(url, opts)
+    } catch (err) {
+      if (err && err.name === 'AbortError' && activeTimedOut) throw new Error('下载超时，请稍后重试')
       throw err
     }
-    const cur = getToken()
-    if (cur && cur !== sentToken) {
-      resp = await doFetch()
-      absorbNewToken(resp, epoch)
-    } else {
-      const fresh = await refreshToken()
-      if (fresh) {
-        resp = await doFetch()
+  }
+  let blob
+  let resp
+  try {
+    resp = await startFetch()
+    absorbNewToken(resp, epoch)
+    if (resp.status === 401) {
+      // 会话已退出：不再续签或重试，直接按未登录处理
+      if (epoch !== authEpoch) {
+        const err = new Error('会话已变更，下载已取消')
+        err.status = 401
+        err.silent = true
+        throw err
+      }
+      const cur = getToken()
+      if (cur && cur !== sentToken) {
+        resp = await startFetch()
         absorbNewToken(resp, epoch)
+      } else {
+        const fresh = await refreshToken()
+        if (fresh) {
+          resp = await startFetch()
+          absorbNewToken(resp, epoch)
+        }
       }
     }
+    if (resp.status === 401) {
+      if (epoch !== authEpoch) {
+        const err = new Error('会话已变更，下载已取消')
+        err.status = 401
+        err.silent = true
+        throw err
+      }
+      handleUnauthorized(false)
+      throw new Error('未登录或登录已过期')
+    }
+    if (!resp.ok) {
+      let detail = '下载失败'
+      try { const body = await resp.json(); detail = body.detail || detail } catch (_) {}
+      throw new Error(detail)
+    }
+    try {
+      blob = await resp.blob()
+    } catch (err) {
+      if (err && err.name === 'AbortError' && activeTimedOut) throw new Error('下载超时，请稍后重试')
+      throw err
+    }
+  } finally {
+    if (activeCleanup) { activeCleanup(); activeCleanup = null }
   }
-  if (resp.status === 401) {
-    handleUnauthorized(false)
-    throw new Error('未登录或登录已过期')
-  }
-  if (!resp.ok) {
-    let detail = '下载失败'
-    try { const body = await resp.json(); detail = body.detail || detail } catch (_) {}
-    throw new Error(detail)
-  }
-  const blob = await resp.blob()
   let filename = fallbackName || 'download'
   try {
     const cd = resp.headers.get('content-disposition') || ''

@@ -1,16 +1,30 @@
 <script setup>
-import { ref, computed, watch, onUnmounted } from 'vue'
+import { ref, computed, watch, onUnmounted, nextTick } from 'vue'
 import { useStore, showToast } from '../store'
 import Icon from '../components/Icon.vue'
-import { lockBodyScroll, registerEscHandler } from '../composables/useScrollLock'
+import { lockBodyScroll, registerEscHandler, createFocusTrap } from '../composables/useScrollLock'
 
 const { state, launch } = useStore()
 const launching = ref(false)
 const pendingMode = ref('')
 const currentMode = computed(() => state.activeTaskMode)
 const runStartLogId = computed(() => state.runStartLogId)
+const confirmDialogRef = ref(null)
+const cancelBtnRef = ref(null)
 let releaseScroll = null
 let releaseEsc = null
+let releaseTrap = null
+let prevFocusEl = null
+// 遮罩关闭需 mousedown 与 click 均落在遮罩本身，避免对话框内拖选到遮罩松手时误关
+let downOnMask = false
+function onMaskMouseDown(e) {
+  downOnMask = e.target === e.currentTarget
+}
+function onMaskClick(e) {
+  const shouldClose = downOnMask && e.target === e.currentTarget
+  downOnMask = false
+  if (shouldClose) closeConfirm()
+}
 
 const PIPELINE = [
   { key: 'abc', index: 1, title: '农行拉取', desc: '生成农行身份信息表与收入信息表' },
@@ -43,17 +57,25 @@ function stepStatus(key) {
 function requestRun(mode) {
   if (state.running || launching.value) return
   if (mode === 'all' || mode === 'merge') {
+    prevFocusEl = typeof document !== 'undefined' ? document.activeElement : null
     pendingMode.value = mode
     if (!releaseScroll) releaseScroll = lockBodyScroll()
     if (!releaseEsc) releaseEsc = registerEscHandler(() => closeConfirm())
+    if (!releaseTrap) releaseTrap = createFocusTrap(() => confirmDialogRef.value)
+    nextTick(() => cancelBtnRef.value?.focus?.())
     return
   }
   run(mode)
 }
 function closeConfirm() {
   pendingMode.value = ''
+  if (releaseTrap) { releaseTrap(); releaseTrap = null }
   if (releaseEsc) { releaseEsc(); releaseEsc = null }
   if (releaseScroll) { releaseScroll(); releaseScroll = null }
+  if (prevFocusEl && typeof prevFocusEl.focus === 'function') {
+    try { prevFocusEl.focus() } catch (_) {}
+    prevFocusEl = null
+  }
 }
 function confirmRun() {
   const mode = pendingMode.value
@@ -61,6 +83,7 @@ function confirmRun() {
   if (mode) run(mode)
 }
 onUnmounted(() => {
+  if (releaseTrap) { releaseTrap(); releaseTrap = null }
   if (releaseEsc) { releaseEsc(); releaseEsc = null }
   if (releaseScroll) { releaseScroll(); releaseScroll = null }
 })
@@ -137,15 +160,15 @@ watch(() => state.running, (running, prev) => {
 
     <Teleport to="body">
       <Transition name="modal-scale">
-        <div v-if="pendingMode" class="confirm-mask" @click.self="closeConfirm">
-          <div class="confirm-dialog card modal-panel" role="dialog" aria-modal="true" aria-label="确认覆盖合并终稿">
+        <div v-if="pendingMode" class="confirm-mask" @mousedown="onMaskMouseDown" @click="onMaskClick">
+          <div ref="confirmDialogRef" class="confirm-dialog card modal-panel" role="dialog" aria-modal="true" aria-label="确认覆盖合并终稿">
             <div class="card-title"><Icon name="alert" :size="16" />确认覆盖现有终稿</div>
             <p class="confirm-text">
               {{ pendingMode === 'merge' ? '即将重新合并现有农行与连连税表。' : '即将重新拉取双渠道税表并去重合并。' }}
               若已存在报送终稿文件，本次操作会<b>覆盖同名文件</b>，请确认已备份或无需保留旧版本。
             </p>
             <div class="confirm-actions">
-              <button class="btn-outline" @click="closeConfirm">取消</button>
+              <button ref="cancelBtnRef" class="btn-outline" @click="closeConfirm">取消</button>
               <button class="btn-primary" @click="confirmRun">确认执行</button>
             </div>
           </div>

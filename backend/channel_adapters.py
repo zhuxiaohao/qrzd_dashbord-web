@@ -225,7 +225,7 @@ class ChannelAdapter:
         if merchant_filter.strip():
             tokens = [t.strip() for t in merchant_filter.replace("，", ",").split(",") if t.strip()]
             rows = [m for m in rows
-                    if m["merchant_id"] in tokens or any(t in m["merchant_name"] for t in tokens)]
+                    if m["merchant_id"] in tokens or any(t in (m.get("merchant_name") or "") for t in tokens)]
             log(f"按过滤条件筛选后商户数: {len(rows)} 个")
             if not rows:
                 log(f"[WARN] 过滤条件「{merchant_filter}」在{self.label}渠道未匹配到任何商户")

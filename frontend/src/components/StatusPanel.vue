@@ -38,7 +38,7 @@ const iconName = computed(() => {
       style="display: block"
       role="progressbar"
       :aria-label="state.statusText"
-      :aria-valuenow="Math.round(Math.min(100, Math.max(0, state.progress * 100)))"
+      :aria-valuenow="state.running && state.indeterminate ? undefined : Math.round(Math.min(100, Math.max(0, state.progress * 100)))"
       aria-valuemin="0"
       aria-valuemax="100"
     >
@@ -65,7 +65,7 @@ const iconName = computed(() => {
       class="progress-track"
       role="progressbar"
       :aria-label="state.statusText"
-      :aria-valuenow="Math.round(Math.min(100, Math.max(0, state.progress * 100)))"
+      :aria-valuenow="state.running && state.indeterminate ? undefined : Math.round(Math.min(100, Math.max(0, state.progress * 100)))"
       aria-valuemin="0"
       aria-valuemax="100"
     >

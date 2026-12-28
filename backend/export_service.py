@@ -384,12 +384,18 @@ _BUILDERS = {
 }
 
 
+class ExportBusyError(RuntimeError):
+    """导出并发信号量超时（映射 HTTP 429）。"""
+
+
 def build_export(topic, days=90, start=None, end=None, month=None, q="", channel="", level="", min_days=30):
     fn = _BUILDERS.get(topic)
     if not fn:
         raise ValueError(f"不支持的导出主题: {topic}")
+    if topic != "unrenewed" and (start is not None or end is not None):
+        stats_service.validate_date_range_params(start, end)
     if not _EXPORT_SEMAPHORE.acquire(timeout=2):
-        raise RuntimeError("当前导出任务繁忙，请稍后重试")
+        raise ExportBusyError("当前导出任务繁忙，请稍后重试")
     try:
         if topic == "unrenewed":
             return fn(int(days), start=start, end=end, month=month)

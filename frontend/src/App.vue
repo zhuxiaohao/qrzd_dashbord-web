@@ -130,8 +130,8 @@ watch(mobileMenuOpen, (open) => {
       releaseMenuScroll()
       releaseMenuScroll = null
     }
-    // 关闭抽屉后把焦点还给菜单按钮，避免焦点丢到文档根节点
-    if (typeof document !== 'undefined' && menuToggleRef.value) {
+    // 关闭抽屉后仅在移动端把焦点还给菜单按钮，避免桌面端聚焦已隐藏元素
+    if (isMobile.value && typeof document !== 'undefined' && menuToggleRef.value) {
       try { menuToggleRef.value.focus() } catch (_) {}
     }
   }

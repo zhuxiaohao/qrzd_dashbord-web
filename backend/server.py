@@ -813,8 +813,11 @@ def api_analytics_user_frequency(
     scope: str = Query("period"),
 ):
     """用户下单次数分布（优先读快照实现秒开；支持 period/all）"""
+    norm_scope = (scope or "").strip().lower()
+    if norm_scope not in ("period", "all"):
+        raise HTTPException(status_code=400, detail="scope 仅支持 period / all")
     try:
-        return {"ok": True, "data": stats_service.get_user_order_frequency(days, start=start, end=end, scope=scope)}
+        return {"ok": True, "data": stats_service.get_user_order_frequency(days, start=start, end=end, scope=norm_scope)}
     except ValueError as ex:
         raise HTTPException(status_code=400, detail=str(ex))
     except Exception as ex:
@@ -1000,8 +1003,11 @@ def api_analytics_region_rank_page(
     page_size: int = Query(20, ge=1, le=200),
     q: Optional[str] = Query(""),
 ):
+    norm_level = (level or "").strip().lower()
+    if norm_level not in ("province", "city"):
+        raise HTTPException(status_code=400, detail="level 仅支持 province / city")
     try:
-        return {"ok": True, "data": stats_service.get_region_page(level=level, province_id=province_id, days=days, start=start, end=end, page=page, page_size=page_size, q=q)}
+        return {"ok": True, "data": stats_service.get_region_page(level=norm_level, province_id=province_id, days=days, start=start, end=end, page=page, page_size=page_size, q=q)}
     except ValueError as ex:
         raise HTTPException(status_code=400, detail=str(ex))
 
@@ -1071,7 +1077,7 @@ def api_export(
         )
     except ValueError as ex:
         raise HTTPException(status_code=400, detail=str(ex))
-    except RuntimeError as ex:
+    except export_service.ExportBusyError as ex:
         raise HTTPException(status_code=429, detail=str(ex))
     except Exception as ex:
         traceback.print_exc(); raise HTTPException(status_code=500, detail="导出失败，请稍后重试")
@@ -1128,7 +1134,7 @@ def api_reports_list():
 @app.post("/api/reports/generate")
 def api_reports_generate(req: ReportRequest):
     """手动生成经营周报/月报（Excel 多 Sheet，落盘 backend/reports/）"""
-    kind = (req.kind or "weekly").lower()
+    kind = ("weekly" if req.kind is None else req.kind).strip().lower()
     if kind not in ("weekly", "monthly"):
         raise HTTPException(status_code=400, detail="kind 仅支持 weekly / monthly")
     try:
@@ -1166,10 +1172,13 @@ def api_audit_page(
     end: Optional[str] = Query(None),
 ):
     """审计日志分页查询（仅管理员）"""
+    norm_method = (method or "").strip().upper()
+    if norm_method not in ("", "WRITE", "GET", "POST", "PUT", "PATCH", "DELETE"):
+        raise HTTPException(status_code=400, detail="method 仅支持 WRITE / GET / POST / PUT / PATCH / DELETE")
     try:
         data = audit_service.page(
             page_num=page, page_size=page_size, q=q,
-            method=method or "", status_min=status_min, start=start, end=end,
+            method=norm_method, status_min=status_min, start=start, end=end,
         )
     except ValueError as ex:
         raise HTTPException(status_code=400, detail=str(ex))
@@ -1372,7 +1381,11 @@ def _start_task(status_text, target_fn, indeterminate=True):
             _task_log(traceback.format_exc(), "ERROR")
             TASK.finish("执行失败，请查看运行日志", False)
 
-    threading.Thread(target=runner, daemon=True).start()
+    try:
+        threading.Thread(target=runner, daemon=True).start()
+    except Exception:
+        TASK.finish("任务线程启动失败", False)
+        raise
     return True
 
 
@@ -1464,6 +1477,17 @@ def api_task_detail(req: TaskRequest):
     _validate_task_dates(req.start_date, req.end_date)
     selected = (req.merchant_name or "").strip()
     is_all = ("【全部商户】" in selected) or (not selected)
+    if not is_all:
+        mapping = load_merchant_mapping()["mapping"]
+        target_info = mapping.get(selected)
+        if target_info is None:
+            raise HTTPException(status_code=400, detail=f"未找到商户「{selected}」，请刷新商户列表后重试")
+        try:
+            run_abc, abc_filter, run_ll, ll_filter = _resolve_detail_filters(target_info, False)
+        except ValueError as ex:
+            raise HTTPException(status_code=400, detail=str(ex))
+    else:
+        run_abc, abc_filter, run_ll, ll_filter = _resolve_detail_filters(None, True)
 
     def job():
         _task_log("=" * 60)
@@ -1475,13 +1499,6 @@ def api_task_detail(req: TaskRequest):
         exported_files = []
         before = _snapshot_output_files(DETAIL_OUTPUT_DIR)
         try:
-            mapping = load_merchant_mapping()["mapping"]
-            target_info = mapping.get(selected) if not is_all else None
-            if target_info is None and not is_all:
-                _task_log(f"[WARN] 未找到商户「{selected}」，请刷新商户列表后重试", "WARN")
-                raise ValueError(f"未知商户: {selected}")
-            run_abc, abc_filter, run_ll, ll_filter = _resolve_detail_filters(target_info, is_all)
-
             split_month = bool(req.split_by_month)
             if run_abc:
                 files = core_service.export_abc_order_details(

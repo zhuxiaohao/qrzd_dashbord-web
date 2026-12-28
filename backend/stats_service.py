@@ -3118,7 +3118,7 @@ def _validate_target_value(metric, v):
 
 def _target_month_range(month=None):
     today = date.today()
-    if month:
+    if month is not None:
         m_str = _parse_month_param(month)
         m0 = date.fromisoformat(m_str + "-01")
     else:
@@ -3313,7 +3313,7 @@ def get_alerts():
                 "level": "warn", "category": "商户",
                 "title": f"{len(silent)} 家近90天TOP商户近30天无订单",
                 "detail": "含：" + names + (" 等" if len(silent) > 3 else ""),
-                "link": "",
+                "link": "/silent_merchants",
             })
 
         # 5) 续订率低位：最近一个已成熟批次
@@ -3341,7 +3341,7 @@ def get_alerts():
                     "level": "warn", "category": "目标",
                     "title": f"本月 GMV 目标完成 {comp:.1f}%，落后时间进度 {tp:.1f}%",
                     "detail": f"已完成 ¥{int(tg['gmv']['actual']):,} / 目标 ¥{int(tg['gmv']['target']):,}，按当前节奏预计 ¥{int(tg['gmv'].get('projected') or 0):,}",
-                    "link": "/workbench",
+                    "link": "/targets",
                 })
 
         return {"alerts": alerts, "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S")}

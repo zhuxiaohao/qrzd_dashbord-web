@@ -218,9 +218,9 @@ _FORMULA_PREFIXES = ('=', '+', '-', '@', '\t', '\r')
 
 
 def sanitize_spreadsheet_cell(val):
-    """BE-06：中和 CSV/Excel 公式注入前缀（保留 int/float/Decimal 等数值类型不变，含制表符/回车开头）。"""
+    """BE-06：中和 CSV/Excel 公式注入前缀（保留 int/float/Decimal 等数值类型不变，含 Unicode 空白/BOM）。"""
     if isinstance(val, str) and val:
-        stripped = val.lstrip(' \n\f\v')
+        stripped = re.sub(r'^[\s\ufeff]+', '', val)
         if val[0] in _FORMULA_PREFIXES or (stripped and stripped[0] in _FORMULA_PREFIXES):
             return "'" + val
     return val

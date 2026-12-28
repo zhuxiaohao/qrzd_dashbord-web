@@ -69,8 +69,13 @@ function setTriggerRef(key, el) {
 function updatePickerPos(which = picker.value) {
   if (!which || typeof window === 'undefined') return
   if (window.innerWidth <= 768) {
+    if (!releasePickerScroll) releasePickerScroll = lockBodyScroll()
     pickerPos.value = null
     return
+  }
+  if (releasePickerScroll) {
+    releasePickerScroll()
+    releasePickerScroll = null
   }
   const btn = triggerRefs[which]
   if (!btn) return
@@ -126,18 +131,14 @@ function openPicker(which, ev) {
   viewYear.value = d.getFullYear()
   viewMonth.value = d.getMonth()
   draft.value = fmtLocalDate(d)
-  // 先同步算出坐标再挂载弹窗，避免首帧按默认 top:100% 渲染在 body 底部闪跳
+  // 先释放旧辅助状态并同步算出坐标再挂载弹窗，避免首帧闪跳并同步滚动锁
+  releasePickerAids()
   pickerPos.value = null
   updatePickerPos(which)
-  releasePickerAids()
   picker.value = which
   if (!releaseEsc) releaseEsc = registerEscHandler(() => closePicker())
   bindPickerListeners()
   releaseTrap = createFocusTrap(() => popRef.value)
-  // 移动端弹层为居中模态框，额外锁定背景滚动防止穿透
-  if (typeof window !== 'undefined' && window.innerWidth <= 768) {
-    releasePickerScroll = lockBodyScroll()
-  }
   nextTick(() => {
     if (picker.value !== which) return
     updatePickerPos(which)

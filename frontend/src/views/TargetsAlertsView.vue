@@ -9,7 +9,7 @@ import { fmtNum, fmtMoney, fmtGrowth, fmtPct, escapeHtml } from '../utils/format
 import { CHART_COLORS, MONO_FONT, BASE_TOOLTIP, categoryAxis, valueAxis, topLegend, cartesianGrid, lineSeries, barSeries } from '../utils/chartTheme'
 import { useStore, showToast } from '../store'
 import { useRouteState } from '../composables/useRouteState'
-import { lockBodyScroll, registerEscHandler } from '../composables/useScrollLock'
+import { lockBodyScroll, registerEscHandler, createFocusTrap } from '../composables/useScrollLock'
 
 const { state } = useStore()
 const { navigateTo } = useRouteState()
@@ -83,26 +83,50 @@ const editOrders = ref('')
 const editGmv = ref('')
 const modalError = ref('')
 const saving = ref(false)
+const targetCardRef = ref(null)
+const editDialogRef = ref(null)
+const editMonthInputRef = ref(null)
 let releaseScroll = null
 let releaseEsc = null
+let releaseTrap = null
+let prevFocusEl = null
+// 遮罩关闭需 mousedown 与 click 均落在遮罩本身，避免弹窗内拖选到遮罩松手时误关
+let downOnMask = false
+function onMaskMouseDown(e) {
+  downOnMask = e.target === e.currentTarget
+}
+function onMaskClick(e) {
+  const shouldClose = downOnMask && e.target === e.currentTarget
+  downOnMask = false
+  if (shouldClose) closeEditModal()
+}
 
 function openEditModal() {
   editMonth.value = target.value?.month || ''
   editOrders.value = target.value?.orders?.target ?? ''
   editGmv.value = target.value?.gmv?.target ?? ''
   modalError.value = ''
+  prevFocusEl = typeof document !== 'undefined' ? document.activeElement : null
   editOpen.value = true
   if (!releaseScroll) releaseScroll = lockBodyScroll()
   if (!releaseEsc) releaseEsc = registerEscHandler(() => closeEditModal())
+  if (!releaseTrap) releaseTrap = createFocusTrap(() => editDialogRef.value)
+  nextTick(() => editMonthInputRef.value?.focus?.())
 }
-function closeEditModal() {
-  if (saving.value) return
+function closeEditModal(force = false) {
+  if (!force && saving.value) return
   editOpen.value = false
+  if (releaseTrap) { releaseTrap(); releaseTrap = null }
   if (releaseEsc) { releaseEsc(); releaseEsc = null }
   if (releaseScroll) { releaseScroll(); releaseScroll = null }
+  if (prevFocusEl && typeof prevFocusEl.focus === 'function') {
+    try { prevFocusEl.focus() } catch (_) {}
+    prevFocusEl = null
+  }
 }
 onMounted(() => { loadAll() })
 onUnmounted(() => {
+  if (releaseTrap) { releaseTrap(); releaseTrap = null }
   if (releaseEsc) { releaseEsc(); releaseEsc = null }
   if (releaseScroll) { releaseScroll(); releaseScroll = null }
 })
@@ -131,7 +155,7 @@ async function saveTarget() {
     target.value = r.data
     notice.value = `已保存 ${month} 月度目标`
     showToast(`已保存 ${month} 月度目标`, 'success')
-    closeEditModal()
+    closeEditModal(true)
     loadAlerts()
   } catch (e) {
     const msg = e.message || '目标保存失败'
@@ -168,13 +192,16 @@ function projectedCaption(it) {
   return `缺口 ${val} · 预计全月 ${proj}`
 }
 
+const forecastHasData = computed(() => {
+  const f = forecast.value
+  return Boolean(f && ((f.history || []).length || (f.forecast || []).length))
+})
+
 const forecastOption = computed(() => {
   const f = forecast.value
-  if (!f) return null
+  if (!f || !forecastHasData.value) return {}
   const hist = f.history || []
   const fc = f.forecast || []
-  // 历史与预测均为空时不渲染空白坐标轴
-  if (!hist.length && !fc.length) return null
   const months = [...hist.map(h => h.month), ...fc.map(x => x.month)]
   const orders = [...hist.map(h => h.orders), ...fc.map(() => null)]
   const fcOrders = [...hist.map(() => null), ...fc.map(x => x.orders)]
@@ -245,21 +272,43 @@ const visibleAlerts = computed(() => alertFilter.value === 'all'
   ? alerts.value
   : alerts.value.filter(a => a.level === alertFilter.value))
 
-/** 根据预警分类映射目标分析页路由 */
-function alertTargetRoute(category) {
-  const cat = String(category || '')
-  if (/GMV|订单/i.test(cat)) return { view: 'business', query: { range: '30d', days: 30 } }
-  if (/转化|支付/i.test(cat)) return { view: 'pay', query: { range: '30d', days: 30 } }
-  if (/退款|渠道/i.test(cat)) return { view: 'channel', query: { range: '30d', days: 30 } }
-  if (/沉默|商户/i.test(cat)) return { view: 'silent_merchants', query: { level: 'danger' } }
-  if (/续订/i.test(cat)) return { view: 'subscription', query: {} }
+/** 根据后端 link 或预警分类映射目标路由 */
+function alertTargetRoute(targetOrCategory) {
+  const isObj = targetOrCategory && typeof targetOrCategory === 'object'
+  const rawLink = isObj ? String(targetOrCategory.link || '').trim().replace(/^\/+/, '') : ''
+  const linkMap = {
+    business: { view: 'business', query: { range: '30d', days: 30 } },
+    pay: { view: 'pay', query: { range: '30d', days: 30 } },
+    channel: { view: 'channel', query: { range: '30d', days: 30 } },
+    silent_merchants: { view: 'silent_merchants', query: { level: 'danger' } },
+    subscription: { view: 'subscription', query: {} },
+    targets: { action: 'focus_target' }
+  }
+  if (rawLink && linkMap[rawLink]) return linkMap[rawLink]
+  const cat = String(isObj ? targetOrCategory.category || '' : targetOrCategory || '')
+  if (/销售|GMV|订单/i.test(cat)) return linkMap.business
+  if (/转化|支付/i.test(cat)) return linkMap.pay
+  if (/退款|渠道/i.test(cat)) return linkMap.channel
+  if (/沉默|商户/i.test(cat)) return linkMap.silent_merchants
+  if (/续订/i.test(cat)) return linkMap.subscription
+  if (/目标/i.test(cat)) return linkMap.targets
   return null
 }
 
-/** 跳转到预警对应的分析页面 */
+/** 跳转到预警对应的分析页面或聚焦目标进度卡 */
 function jumpToAlert(alert) {
-  const dest = alertTargetRoute(alert?.category)
+  const dest = alertTargetRoute(alert)
   if (!dest) return
+  if (dest.action === 'focus_target') {
+    const el = targetCardRef.value
+    if (el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+    if (el && typeof el.focus === 'function') {
+      try { el.focus({ preventScroll: true }) } catch (_) { el.focus() }
+    }
+    return
+  }
   navigateTo(dest.view, dest.query)
 }
 </script>
@@ -272,7 +321,7 @@ function jumpToAlert(alert) {
     <SkeletonBlock v-if="loading && !target" preset="charts8_4" height="180px" />
 
     <template v-else-if="target">
-      <div class="card">
+      <div ref="targetCardRef" class="card" tabindex="-1">
         <div class="chart-head">
           <div class="card-title">
             <Icon name="target" :size="16" />月度目标进度 · {{ target.month }}
@@ -315,7 +364,7 @@ function jumpToAlert(alert) {
         </div>
       </div>
 
-      <div class="card">
+      <div ref="targetCardRef" class="card" tabindex="-1">
         <div class="chart-head">
           <div class="card-title"><Icon name="alert" :size="16" />智能预警中心</div>
           <span class="meta-right">GMV 波动 · 转化率 · 退款 · 沉默商户 · 续订率 · 目标进度（10 分钟刷新）</span>
@@ -341,35 +390,37 @@ function jumpToAlert(alert) {
             </div>
             <div class="alert-meta-col">
               <span class="alert-cat">{{ a.category }}</span>
-              <button v-if="alertTargetRoute(a.category)" class="alert-jump" type="button" @click="jumpToAlert(a)">查看详情 →</button>
+              <button v-if="alertTargetRoute(a)" class="alert-jump" type="button" @click="jumpToAlert(a)">
+                {{ alertTargetRoute(a)?.action === 'focus_target' ? '查看目标 →' : '查看详情 →' }}
+              </button>
             </div>
           </div>
         </div>
       </div>
 
-      <div v-if="forecastOption" class="card chart-card">
+      <div v-if="forecast" class="card chart-card">
         <div class="chart-head">
           <div class="card-title"><Icon name="chart" :size="16" />销量预测（未来 {{ (forecast.forecast || []).length }} 个月）</div>
           <span class="meta-right mono">{{ forecast.method }} · 订单同比 {{ fmtGrowth(forecast.yoy_orders_pct) }} · GMV 同比 {{ fmtGrowth(forecast.yoy_gmv_pct) }}</span>
         </div>
-        <EChart :option="forecastOption" height="300px" mobile-height="240px" name="目标预警-销量预测" />
+        <EChart :option="forecastOption" :empty="!forecastHasData" empty-title="暂无销量预测数据" empty-description="历史数据不足，暂无法生成预测" height="300px" mobile-height="240px" name="目标预警-销量预测" />
       </div>
     </template>
     <EmptyState v-else tone="error" title="目标与预警数据加载失败" :description="error || '请检查网络后重试'" retry @retry="loadAll" />
 
     <Teleport to="body">
       <Transition name="modal-scale">
-        <div v-if="editOpen" class="tm-mask" @click.self="closeEditModal">
-          <div class="tm-dialog card modal-panel" role="dialog" aria-modal="true" aria-label="调整月度目标">
+        <div v-if="editOpen" class="tm-mask" @mousedown="onMaskMouseDown" @click="onMaskClick">
+          <div ref="editDialogRef" class="tm-dialog card modal-panel" role="dialog" aria-modal="true" aria-label="调整月度目标">
             <div class="chart-head">
               <div class="card-title"><Icon name="target" :size="16" />调整月度目标</div>
-              <button class="btn-mini" type="button" aria-label="关闭" :disabled="saving" @click="closeEditModal">关闭</button>
+              <button class="btn-mini" type="button" aria-label="关闭" :disabled="saving" @click="closeEditModal()">关闭</button>
             </div>
             <div v-if="modalError" class="error-banner">{{ modalError }}</div>
             <div class="tm-form">
               <label class="tm-field">
                 <span>目标月份</span>
-                <input v-model="editMonth" class="ipt mono" type="month" />
+                <input ref="editMonthInputRef" v-model="editMonth" class="ipt mono" type="month" />
               </label>
               <label class="tm-field">
                 <span>订单数目标（笔）</span>
@@ -383,7 +434,7 @@ function jumpToAlert(alert) {
             <div class="tm-foot">
               <span class="kpi-caption">至少填写一项正数目标，保存后留审计记录</span>
               <div class="tm-actions">
-                <button class="btn-outline" type="button" :disabled="saving" @click="closeEditModal">取消</button>
+                <button class="btn-outline" type="button" :disabled="saving" @click="closeEditModal()">取消</button>
                 <button class="btn-primary" :disabled="saving" @click="saveTarget">
                   <Icon v-if="saving" name="spin" :size="14" class="spin-icon" />
                   {{ saving ? '保存中...' : '保存目标' }}
