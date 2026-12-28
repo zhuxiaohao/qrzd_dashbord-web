@@ -768,6 +768,21 @@ def api_users_reset_password(user_id: int, req: UserResetPasswordRequest, reques
         raise HTTPException(status_code=400, detail=str(ex))
 
 
+@app.delete("/api/users/{user_id}")
+def api_users_delete(user_id: int, request: Request):
+    """删除指定账号（禁止删除内置 admin、自身或最后一个启用态超管）。"""
+    actor = getattr(request.state, "user", None) or {}
+    try:
+        data = user_service.delete_user(actor, user_id)
+        return {"ok": True, **data}
+    except PermissionError as ex:
+        raise HTTPException(status_code=403, detail=str(ex))
+    except LookupError as ex:
+        raise HTTPException(status_code=404, detail=str(ex))
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
+
+
 # ==============================================================================
 # 基础接口
 # ==============================================================================

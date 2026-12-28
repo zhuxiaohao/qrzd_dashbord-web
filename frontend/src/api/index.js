@@ -691,6 +691,12 @@ export function resetUserPassword(id, newPassword) {
   })
 }
 
+export function deleteUser(id) {
+  return request(`/api/users/${encodeURIComponent(id)}`, {
+    method: 'DELETE'
+  })
+}
+
 export function changePassword(oldPassword, newPassword) {
   return request('/api/auth/change-password', {
     method: 'POST',

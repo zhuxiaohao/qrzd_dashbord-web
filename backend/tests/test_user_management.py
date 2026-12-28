@@ -142,6 +142,72 @@ class TestUserManagement(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "最后一个启用态超级管理员"):
                 user_service.update_user(other_actor, 1, {"status": 0})
 
+    def test_delete_user_protections_and_success(self):
+        class FakeCursor:
+            def __init__(self, row, sa_count):
+                self.row = row
+                self.sa_count = sa_count
+                self.deleted = False
+                self._last = None
+
+            def execute(self, sql, args=None):
+                if "COUNT(*)" in sql:
+                    self._last = {"c": self.sa_count}
+                elif sql.startswith("SELECT"):
+                    self._last = dict(self.row) if self.row else None
+                elif sql.startswith("DELETE"):
+                    self.deleted = True
+
+            def fetchone(self):
+                return self._last
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        class FakeConn:
+            def __init__(self, row, sa_count):
+                self.cur = FakeCursor(row, sa_count)
+
+            def cursor(self):
+                return self.cur
+
+            def commit(self):
+                pass
+
+            def close(self):
+                pass
+
+        sa_actor = {"username": "admin", "is_superadmin": True, "pages": auth_service.ALL_MENU_KEYS}
+        sub_actor = {"username": "sub", "is_superadmin": False, "pages": ["users"]}
+        builtin_admin = {"id": 1, "username": "admin", "is_superadmin": 1, "status": 1}
+        other_sa = {"id": 2, "username": "boss2", "is_superadmin": 1, "status": 1}
+        normal = {"id": 3, "username": "ops_li", "is_superadmin": 0, "status": 1}
+
+        # 禁删内置 admin
+        with patch.object(user_service, "_conn", return_value=FakeConn(builtin_admin, 2)):
+            with self.assertRaisesRegex(ValueError, "系统内置"):
+                user_service.delete_user(other_sa, 1)
+        # 禁删自身
+        with patch.object(user_service, "_conn", return_value=FakeConn(other_sa, 2)):
+            with self.assertRaisesRegex(ValueError, "当前登录账号"):
+                user_service.delete_user(other_sa, 2)
+        # 非超管禁删超管
+        with patch.object(user_service, "_conn", return_value=FakeConn(other_sa, 2)):
+            with self.assertRaises(PermissionError):
+                user_service.delete_user(sub_actor, 2)
+        # 正常删除普通账号并失效缓存
+        conn = FakeConn(normal, 1)
+        with patch.object(user_service, "_conn", return_value=conn), \
+             patch.object(auth_service, "invalidate_user_cache") as mock_inv:
+            res = user_service.delete_user(sa_actor, 3)
+        self.assertTrue(res["deleted"])
+        self.assertEqual(res["username"], "ops_li")
+        self.assertTrue(conn.cur.deleted)
+        mock_inv.assert_called_once_with("ops_li")
+
     def test_change_password_endpoint_revokes_old_token_and_issues_new(self):
         old_tok = self.admin_tok
         updated_user = dict(auth_service.public_user("admin"), pw_fp="newfp1234567890ab")

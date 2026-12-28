@@ -121,6 +121,14 @@ function disableToggleReason(row) {
   return ''
 }
 
+function deleteDisableReason(row) {
+  if (!canEditRow(row)) return '无权删除超级管理员账号'
+  if (isBuiltinAdmin(row)) return '不能删除系统内置超级管理员'
+  if (isSelf(row)) return '不能删除当前登录账号自身'
+  if (row.status === 1 && isLastActiveSuper(row)) return '不能删除最后一个启用态超级管理员'
+  return ''
+}
+
 function generateStrongPassword() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*'
   const buf = new Uint32Array(12)
@@ -155,6 +163,13 @@ const resetError = ref('')
 const resetSaving = ref(false)
 const resetDialogRef = ref(null)
 const resetInputRef = ref(null)
+
+const deleteOpen = ref(false)
+const deleteTarget = ref(null)
+const deleteError = ref('')
+const deleteSaving = ref(false)
+const deleteDialogRef = ref(null)
+const deleteCancelRef = ref(null)
 
 let releaseScroll = null
 let releaseEsc = null
@@ -194,6 +209,12 @@ function onResetMaskClick(e) {
   const shouldClose = downOnMask && e.target === e.currentTarget
   downOnMask = false
   if (shouldClose) closeResetModal()
+}
+
+function onDeleteMaskClick(e) {
+  const shouldClose = downOnMask && e.target === e.currentTarget
+  downOnMask = false
+  if (shouldClose) closeDeleteModal()
 }
 
 function openCreateModal() {
@@ -394,6 +415,38 @@ async function submitResetPassword() {
   }
 }
 
+function openDeleteModal(row) {
+  if (deleteDisableReason(row)) return
+  deleteTarget.value = row
+  deleteError.value = ''
+  deleteOpen.value = true
+  acquireModalAids(() => deleteDialogRef.value, closeDeleteModal, deleteCancelRef)
+}
+
+function closeDeleteModal(force = false) {
+  if (!force && deleteSaving.value) return
+  deleteOpen.value = false
+  releaseModalAids()
+}
+
+async function submitDeleteUser() {
+  if (deleteSaving.value || !deleteTarget.value) return
+  deleteSaving.value = true
+  deleteError.value = ''
+  try {
+    const uname = deleteTarget.value.username
+    await api.deleteUser(deleteTarget.value.id)
+    showToast(`已删除账号 ${uname}`, 'success')
+    closeDeleteModal(true)
+    if (items.value.length === 1 && page.value > 1) page.value -= 1
+    loadUsers()
+  } catch (e) {
+    deleteError.value = e.message || '删除账号失败'
+  } finally {
+    deleteSaving.value = false
+  }
+}
+
 onMounted(() => loadUsers())
 onUnmounted(() => {
   if (searchTimer) clearTimeout(searchTimer)
@@ -515,6 +568,13 @@ onUnmounted(() => {
                     :title="disableToggleReason(row) || (row.status === 1 ? '禁用该账号' : '启用该账号')"
                     @click="toggleUserStatus(row)"
                   >{{ row.status === 1 ? '禁用' : '启用' }}</button>
+                  <button
+                    class="btn-mini btn-danger-ghost"
+                    type="button"
+                    :disabled="!!deleteDisableReason(row)"
+                    :title="deleteDisableReason(row) || '删除该账号'"
+                    @click="openDeleteModal(row)"
+                  >删除</button>
                 </div>
               </td>
             </tr>
@@ -697,6 +757,31 @@ onUnmounted(() => {
         </div>
       </Transition>
     </Teleport>
+    <!-- 删除账号确认弹窗 -->
+    <Teleport to="body">
+      <Transition name="modal-scale">
+        <div v-if="deleteOpen" class="u-mask" @mousedown="onMaskMouseDown" @click="onDeleteMaskClick">
+          <div ref="deleteDialogRef" class="u-dialog u-dialog-sm card modal-panel" role="dialog" aria-modal="true" aria-label="确认删除账号">
+            <div class="u-dialog-head">
+              <div class="card-title"><Icon name="alert" :size="16" />确认删除账号</div>
+              <button class="btn-mini" type="button" :disabled="deleteSaving" @click="closeDeleteModal()">关闭</button>
+            </div>
+            <div class="u-dialog-body">
+              <p class="u-reset-desc">
+                确定永久删除账号 <b class="mono">{{ deleteTarget?.username }}</b>（{{ deleteTarget?.display_name || '未填姓名' }}）吗？删除后该账号立即无法登录且无法恢复。
+              </p>
+              <div v-if="deleteError" class="error-banner">{{ deleteError }}</div>
+            </div>
+            <div class="u-dialog-foot">
+              <button ref="deleteCancelRef" class="btn-outline" type="button" :disabled="deleteSaving" @click="closeDeleteModal()">取消</button>
+              <button class="btn-primary btn-danger" type="button" :disabled="deleteSaving" @click="submitDeleteUser">
+                {{ deleteSaving ? '删除中...' : '确认删除' }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
   </div>
 </template>
 
@@ -767,6 +852,8 @@ onUnmounted(() => {
 .builtin-hint { font-size: 12px; color: var(--text-muted); }
 .row-actions { display: inline-flex; gap: 6px; flex-wrap: nowrap; }
 .btn-danger-ghost:hover:not(:disabled) { border-color: var(--status-err); color: var(--status-err); }
+.btn-danger { background: var(--status-err); border-color: var(--status-err); }
+.btn-danger:hover:not(:disabled) { background: #B91C1C; border-color: #B91C1C; }
 .btn-ok-ghost:hover:not(:disabled) { border-color: var(--status-ok); color: var(--status-ok); }
 .users-pager {
   display: flex;

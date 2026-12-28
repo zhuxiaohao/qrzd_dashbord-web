@@ -290,6 +290,45 @@ def reset_password(actor: dict, user_id: int, new_password: str) -> dict:
     return {"username": target["username"], "reset": True}
 
 
+def delete_user(actor: dict, user_id: int) -> dict:
+    """删除指定用户（防锁死：禁删内置 admin、自身、最后一个启用态超管；防越权：非超管禁删超管）。"""
+    uid = int(user_id)
+    actor_name = str(actor.get("username") or "").strip().lower()
+    actor_is_sa = bool(actor.get("is_superadmin"))
+
+    conn = _conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                f"SELECT id, username, is_superadmin, status FROM {USER_TABLE} WHERE id = %s LIMIT 1",
+                (uid,),
+            )
+            target = cur.fetchone()
+            if not target:
+                raise LookupError("账号不存在")
+            target = dict(target)
+            t_username = str(target.get("username") or "").strip().lower()
+            t_is_sa = bool(int(target.get("is_superadmin") or 0))
+            t_status = int(target.get("status") if target.get("status") is not None else 0)
+
+            if t_is_sa and not actor_is_sa:
+                raise PermissionError("无权删除超级管理员账号")
+            if t_username == "admin" and t_is_sa:
+                raise ValueError("不能删除系统内置超级管理员账号")
+            if t_username == actor_name:
+                raise ValueError("不能删除当前登录账号自身")
+            if t_is_sa and t_status == 1 and _count_active_superadmins(cur) <= 1:
+                raise ValueError("不能删除系统中最后一个启用态超级管理员")
+
+            cur.execute(f"DELETE FROM {USER_TABLE} WHERE id = %s", (uid,))
+        conn.commit()
+    finally:
+        conn.close()
+
+    auth_service.invalidate_user_cache(t_username)
+    return {"username": t_username, "deleted": True}
+
+
 def change_own_password(actor: dict, old_password: str, new_password: str) -> dict:
     """当前登录用户校验旧密码后修改本人密码，返回更新后的完整用户对象（含新 pw_fp）。"""
     username = str(actor.get("username") or "").strip().lower()
