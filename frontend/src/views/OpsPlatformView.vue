@@ -6,11 +6,11 @@ import DataDrawer from '../components/DataDrawer.vue'
 import KpiCard from '../components/KpiCard.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 import EmptyState from '../components/EmptyState.vue'
-import { useStore, showToast } from '../store'
+import { useStore, showToast, isSuperadmin, hasPage } from '../store'
 
 const { state } = useStore()
-const isAdmin = computed(() => state.user?.role === 'admin')
-const isOps = computed(() => ['admin', 'ops'].includes(state.user?.role))
+const isAdmin = computed(() => isSuperadmin())
+const isOps = computed(() => hasPage('platform'))
 
 const refreshing = ref(false)
 const notice = ref('')

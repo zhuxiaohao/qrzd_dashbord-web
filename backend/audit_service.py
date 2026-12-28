@@ -23,6 +23,7 @@ AUDIT_EXACT = {
     "/api/auth/login",
     "/api/auth/refresh",
     "/api/auth/logout",
+    "/api/auth/change-password",
     "/api/audit/recent",
     "/api/audit/page",
     "/api/task/clear-logs",
@@ -40,13 +41,13 @@ AUDIT_EXACT = {
     "/api/task/detail",
     "/api/task/finance",
 }
-AUDIT_PREFIXES = ("/api/export/",)
+AUDIT_PREFIXES = ("/api/export/", "/api/users")
 
 
 def should_audit(method, path):
-    if method == "POST" and path in AUDIT_EXACT:
+    if method in ("POST", "PUT", "PATCH", "DELETE") and (path in AUDIT_EXACT or path.startswith("/api/users")):
         return True
-    if method == "GET" and (path in AUDIT_EXACT or path.startswith(AUDIT_PREFIXES)):
+    if method == "GET" and (path in AUDIT_EXACT or path.startswith("/api/export/")):
         return True
     return False
 

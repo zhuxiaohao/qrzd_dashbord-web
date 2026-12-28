@@ -1,0 +1,894 @@
+<script setup>
+import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
+import * as api from '../api'
+import Icon from '../components/Icon.vue'
+import KpiCard from '../components/KpiCard.vue'
+import SkeletonBlock from '../components/SkeletonBlock.vue'
+import EmptyState from '../components/EmptyState.vue'
+import { useStore, showToast, isSuperadmin } from '../store'
+import { lockBodyScroll, registerEscHandler, createFocusTrap } from '../composables/useScrollLock'
+
+const { state } = useStore()
+const actorIsSuper = computed(() => isSuperadmin())
+const actorUsername = computed(() => String(state.user?.username || '').toLowerCase())
+const actorPages = computed(() => new Set(state.user?.pages || []))
+
+const loading = ref(false)
+const error = ref('')
+const items = ref([])
+const total = ref(0)
+const summary = ref({ total: 0, active: 0, disabled: 0, superadmin: 0 })
+const menuCatalog = ref([])
+const menuPresets = ref([])
+
+const query = ref('')
+const statusFilter = ref('')
+const page = ref(1)
+const pageSize = ref(20)
+let searchTimer = null
+let reqSeq = 0
+
+const menuLabelMap = computed(() => {
+  const m = {}
+  for (const it of menuCatalog.value) m[it.key] = it.label
+  return m
+})
+
+const groupedCatalog = computed(() => {
+  const order = ['analytics', 'ops', 'reports']
+  const groups = {}
+  for (const it of menuCatalog.value) {
+    if (!groups[it.group]) {
+      groups[it.group] = { key: it.group, label: it.group_label || it.group, items: [] }
+    }
+    groups[it.group].items.push(it)
+  }
+  return order.map(k => groups[k]).filter(Boolean)
+})
+
+const allMenuKeys = computed(() => menuCatalog.value.map(m => m.key))
+const totalPages = computed(() => Math.max(1, Math.ceil((total.value || 0) / pageSize.value)))
+
+async function loadUsers() {
+  const mySeq = ++reqSeq
+  loading.value = true
+  error.value = ''
+  try {
+    const r = await api.getUsers({
+      q: query.value.trim(),
+      status: statusFilter.value,
+      page: page.value,
+      page_size: pageSize.value
+    })
+    if (mySeq !== reqSeq) return
+    items.value = r.items || []
+    total.value = r.total || 0
+    summary.value = r.summary || { total: 0, active: 0, disabled: 0, superadmin: 0 }
+    menuCatalog.value = r.menu_catalog || []
+    menuPresets.value = r.menu_presets || []
+  } catch (e) {
+    if (mySeq !== reqSeq) return
+    error.value = e.message || '用户列表加载失败'
+  } finally {
+    if (mySeq === reqSeq) loading.value = false
+  }
+}
+
+function onSearchInput() {
+  if (searchTimer) clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => {
+    page.value = 1
+    loadUsers()
+  }, 300)
+}
+
+function setStatusFilter(val) {
+  statusFilter.value = val
+  page.value = 1
+  loadUsers()
+}
+
+function goPage(p) {
+  const next = Math.max(1, Math.min(totalPages.value, p))
+  if (next === page.value) return
+  page.value = next
+  loadUsers()
+}
+
+function isSelf(row) {
+  return String(row.username || '').toLowerCase() === actorUsername.value
+}
+
+function isLastActiveSuper(row) {
+  if (!row.is_superadmin || row.status !== 1) return false
+  const activeSupers = items.value.filter(u => u.is_superadmin && u.status === 1).length
+  return summary.value.superadmin <= 1 || activeSupers <= 1
+}
+
+function canEditRow(row) {
+  if (row.is_superadmin && !actorIsSuper.value) return false
+  return true
+}
+
+function disableToggleReason(row) {
+  if (!canEditRow(row)) return '无权修改超级管理员账号'
+  if (row.status === 1 && isSelf(row)) return '不能禁用当前登录账号自身'
+  if (row.status === 1 && isLastActiveSuper(row)) return '不能禁用最后一个启用态超级管理员'
+  return ''
+}
+
+function generateStrongPassword() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*'
+  const buf = new Uint32Array(12)
+  crypto.getRandomValues(buf)
+  return Array.from(buf, n => chars[n % chars.length]).join('')
+}
+
+// ===== 弹窗通用焦点与遮罩控制 =====
+const formOpen = ref(false)
+const formMode = ref('create') // 'create' | 'edit' | 'perms'
+const formSaving = ref(false)
+const formError = ref('')
+const showInitPwd = ref(false)
+const editingId = ref(null)
+const formDialogRef = ref(null)
+const formFirstInputRef = ref(null)
+
+const form = ref({
+  username: '',
+  display_name: '',
+  password: '',
+  remark: '',
+  status: 1,
+  is_superadmin: false,
+  menu_permissions: []
+})
+
+const resetOpen = ref(false)
+const resetTarget = ref(null)
+const resetPasswordVal = ref('')
+const resetError = ref('')
+const resetSaving = ref(false)
+const resetDialogRef = ref(null)
+const resetInputRef = ref(null)
+
+let releaseScroll = null
+let releaseEsc = null
+let releaseTrap = null
+let prevFocusEl = null
+let downOnMask = false
+
+function acquireModalAids(getEl, onClose, focusTarget) {
+  prevFocusEl = typeof document !== 'undefined' ? document.activeElement : null
+  if (!releaseScroll) releaseScroll = lockBodyScroll()
+  if (!releaseEsc) releaseEsc = registerEscHandler(onClose)
+  if (!releaseTrap) releaseTrap = createFocusTrap(getEl)
+  nextTick(() => focusTarget.value?.focus?.())
+}
+
+function releaseModalAids() {
+  if (releaseTrap) { releaseTrap(); releaseTrap = null }
+  if (releaseEsc) { releaseEsc(); releaseEsc = null }
+  if (releaseScroll) { releaseScroll(); releaseScroll = null }
+  if (prevFocusEl && typeof prevFocusEl.focus === 'function') {
+    try { prevFocusEl.focus() } catch (_) {}
+    prevFocusEl = null
+  }
+}
+
+function onMaskMouseDown(e) {
+  downOnMask = e.target === e.currentTarget
+}
+
+function onFormMaskClick(e) {
+  const shouldClose = downOnMask && e.target === e.currentTarget
+  downOnMask = false
+  if (shouldClose) closeFormModal()
+}
+
+function onResetMaskClick(e) {
+  const shouldClose = downOnMask && e.target === e.currentTarget
+  downOnMask = false
+  if (shouldClose) closeResetModal()
+}
+
+function openCreateModal() {
+  formMode.value = 'create'
+  editingId.value = null
+  formError.value = ''
+  showInitPwd.value = false
+  form.value = {
+    username: '',
+    display_name: '',
+    password: '',
+    remark: '',
+    status: 1,
+    is_superadmin: false,
+    menu_permissions: []
+  }
+  formOpen.value = true
+  acquireModalAids(() => formDialogRef.value, closeFormModal, formFirstInputRef)
+}
+
+function openEditModal(row, mode = 'edit') {
+  formMode.value = mode
+  editingId.value = row.id
+  formError.value = ''
+  showInitPwd.value = false
+  form.value = {
+    username: row.username,
+    display_name: row.display_name || '',
+    password: '',
+    remark: row.remark || '',
+    status: row.status,
+    is_superadmin: !!row.is_superadmin,
+    menu_permissions: [...(row.menu_permissions || [])]
+  }
+  formOpen.value = true
+  acquireModalAids(() => formDialogRef.value, closeFormModal, formFirstInputRef)
+}
+
+function closeFormModal(force = false) {
+  if (!force && formSaving.value) return
+  formOpen.value = false
+  releaseModalAids()
+}
+
+function applyPreset(pages) {
+  if (actorIsSuper.value) {
+    form.value.menu_permissions = [...pages]
+  } else {
+    form.value.menu_permissions = pages.filter(k => actorPages.value.has(k))
+  }
+}
+
+function canToggleMenuKey(key) {
+  return actorIsSuper.value || actorPages.value.has(key)
+}
+
+function toggleMenuKey(key) {
+  if (!canToggleMenuKey(key)) return
+  const set = new Set(form.value.menu_permissions)
+  if (set.has(key)) set.delete(key)
+  else set.add(key)
+  form.value.menu_permissions = allMenuKeys.value.filter(k => set.has(k))
+}
+
+function groupKeys(group) {
+  return group.items.map(i => i.key).filter(k => canToggleMenuKey(k))
+}
+
+function isGroupAllSelected(group) {
+  const keys = groupKeys(group)
+  if (!keys.length) return false
+  return keys.every(k => form.value.menu_permissions.includes(k))
+}
+
+function isGroupIndeterminate(group) {
+  const keys = groupKeys(group)
+  if (!keys.length) return false
+  const count = keys.filter(k => form.value.menu_permissions.includes(k)).length
+  return count > 0 && count < keys.length
+}
+
+function toggleGroup(group) {
+  const keys = groupKeys(group)
+  if (!keys.length) return
+  const set = new Set(form.value.menu_permissions)
+  const allOn = keys.every(k => set.has(k))
+  for (const k of keys) {
+    if (allOn) set.delete(k)
+    else set.add(k)
+  }
+  form.value.menu_permissions = allMenuKeys.value.filter(k => set.has(k))
+}
+
+const formTitle = computed(() => {
+  if (formMode.value === 'create') return '开通新账号'
+  if (formMode.value === 'perms') return `配置菜单权限 · ${form.value.username}`
+  return `编辑账号 · ${form.value.username}`
+})
+
+async function submitForm() {
+  if (formSaving.value) return
+  formError.value = ''
+  if (formMode.value === 'create') {
+    if (!/^[a-zA-Z0-9._-]{3,32}$/.test(form.value.username.trim())) {
+      formError.value = '账号须为 3-32 位字母、数字、点、下划线或短横线'
+      return
+    }
+    if (form.value.password.length < 8 || form.value.password.length > 64) {
+      formError.value = '初始密码长度须在 8-64 位之间'
+      return
+    }
+  }
+  formSaving.value = true
+  try {
+    if (formMode.value === 'create') {
+      await api.createUser({
+        username: form.value.username.trim(),
+        display_name: form.value.display_name.trim(),
+        password: form.value.password,
+        is_superadmin: form.value.is_superadmin,
+        status: form.value.status,
+        menu_permissions: form.value.is_superadmin ? allMenuKeys.value : form.value.menu_permissions,
+        remark: form.value.remark.trim()
+      })
+      showToast(`已开通账号 ${form.value.username.trim()}`, 'success')
+    } else {
+      await api.updateUser(editingId.value, {
+        display_name: form.value.display_name.trim(),
+        is_superadmin: form.value.is_superadmin,
+        status: form.value.status,
+        menu_permissions: form.value.is_superadmin ? allMenuKeys.value : form.value.menu_permissions,
+        remark: form.value.remark.trim()
+      })
+      showToast(`已更新账号 ${form.value.username}`, 'success')
+    }
+    closeFormModal(true)
+    loadUsers()
+  } catch (e) {
+    formError.value = e.message || '保存失败'
+  } finally {
+    formSaving.value = false
+  }
+}
+
+async function toggleUserStatus(row) {
+  const reason = disableToggleReason(row)
+  if (reason) return
+  const nextStatus = row.status === 1 ? 0 : 1
+  try {
+    await api.updateUser(row.id, { status: nextStatus })
+    showToast(`已${nextStatus === 1 ? '启用' : '禁用'}账号 ${row.username}`, 'success')
+    loadUsers()
+  } catch (e) {
+    showToast(e.message || '状态变更失败', 'error')
+  }
+}
+
+function openResetModal(row) {
+  if (!canEditRow(row)) return
+  resetTarget.value = row
+  resetPasswordVal.value = ''
+  resetError.value = ''
+  resetOpen.value = true
+  acquireModalAids(() => resetDialogRef.value, closeResetModal, resetInputRef)
+}
+
+function closeResetModal(force = false) {
+  if (!force && resetSaving.value) return
+  resetOpen.value = false
+  releaseModalAids()
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text)
+    showToast('已复制密码到剪贴板', 'info')
+  } catch (_) {
+    showToast('复制失败，请手动复制', 'error')
+  }
+}
+
+async function submitResetPassword() {
+  if (resetSaving.value || !resetTarget.value) return
+  resetError.value = ''
+  if (resetPasswordVal.value.length < 8 || resetPasswordVal.value.length > 64) {
+    resetError.value = '新密码长度须在 8-64 位之间'
+    return
+  }
+  resetSaving.value = true
+  try {
+    await api.resetUserPassword(resetTarget.value.id, resetPasswordVal.value)
+    showToast(`已重置 ${resetTarget.value.username} 密码，该账号旧会话已强制下线`, 'success')
+    closeResetModal(true)
+  } catch (e) {
+    resetError.value = e.message || '重置密码失败'
+  } finally {
+    resetSaving.value = false
+  }
+}
+
+onMounted(() => loadUsers())
+onUnmounted(() => {
+  if (searchTimer) clearTimeout(searchTimer)
+  releaseModalAids()
+})
+</script>
+
+<template>
+  <div class="analytics-page users-page">
+    <div v-if="error" class="error-banner">{{ error }}</div>
+
+    <div class="kpi-grid four">
+      <KpiCard label="总账号数" :value="summary.total" unit="个" icon="users" />
+      <KpiCard label="启用中" :value="summary.active" unit="个" icon="check" tone="ok" />
+      <KpiCard label="已禁用" :value="summary.disabled" unit="个" icon="lock" tone="neutral" />
+      <KpiCard label="超级管理员" :value="summary.superadmin" unit="个" icon="shield" tone="primary" />
+    </div>
+
+    <div class="card">
+      <div class="users-toolbar">
+        <div class="users-search-wrap">
+          <input
+            v-model="query"
+            class="ipt users-search"
+            type="text"
+            placeholder="搜索账号、姓名或备注..."
+            @input="onSearchInput"
+          />
+          <div class="seg-track" role="group" aria-label="账号状态筛选">
+            <button
+              v-for="opt in [{ key: '', label: '全部' }, { key: '1', label: '启用' }, { key: '0', label: '禁用' }]"
+              :key="opt.label"
+              type="button"
+              class="seg-btn"
+              :class="{ active: statusFilter === opt.key }"
+              @click="setStatusFilter(opt.key)"
+            >{{ opt.label }}</button>
+          </div>
+        </div>
+        <button class="btn-primary" type="button" @click="openCreateModal">
+          <Icon name="plus" :size="14" />开通账号
+        </button>
+      </div>
+
+      <SkeletonBlock v-if="loading && !items.length" preset="table" height="220px" />
+      <EmptyState v-else-if="!items.length" compact title="暂无匹配账号" description="可调整筛选条件或点击右上角开通新账号" />
+      <div v-else class="table-scroll">
+        <table class="data-table users-table">
+          <thead>
+            <tr>
+              <th>账号</th>
+              <th>姓名</th>
+              <th>身份与菜单权限</th>
+              <th>状态</th>
+              <th>最近登录</th>
+              <th>备注</th>
+              <th class="col-actions">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="row in items" :key="row.id">
+              <td class="mono">
+                <span class="user-cell-name">{{ row.username }}</span>
+                <span v-if="isSelf(row)" class="tag-self">当前</span>
+              </td>
+              <td>{{ row.display_name || '—' }}</td>
+              <td>
+                <div class="perm-cell">
+                  <span v-if="row.is_superadmin" class="perm-badge is-super">全部权限 · 超管</span>
+                  <template v-else>
+                    <span class="perm-count mono">已授权 {{ (row.menu_permissions || []).length }}/{{ menuCatalog.length || 19 }} 项</span>
+                    <div class="perm-pills">
+                      <span
+                        v-for="pk in (row.menu_permissions || []).slice(0, 3)"
+                        :key="pk"
+                        class="perm-pill"
+                      >{{ menuLabelMap[pk] || pk }}</span>
+                      <span v-if="(row.menu_permissions || []).length > 3" class="perm-pill more">
+                        +{{ row.menu_permissions.length - 3 }}
+                      </span>
+                    </div>
+                  </template>
+                </div>
+              </td>
+              <td>
+                <span class="status-pill" :class="row.status === 1 ? 'is-ok' : 'is-off'">
+                  {{ row.status === 1 ? '启用' : '禁用' }}
+                </span>
+              </td>
+              <td class="mono text-muted">{{ row.last_login_at || '从未登录' }}</td>
+              <td class="text-muted col-remark" :title="row.remark">{{ row.remark || '—' }}</td>
+              <td class="col-actions">
+                <div class="row-actions">
+                  <button
+                    class="btn-mini"
+                    type="button"
+                    :disabled="!canEditRow(row)"
+                    :title="canEditRow(row) ? '配置菜单权限' : '无权修改超级管理员账号'"
+                    @click="openEditModal(row, 'perms')"
+                  >权限</button>
+                  <button
+                    class="btn-mini"
+                    type="button"
+                    :disabled="!canEditRow(row)"
+                    @click="openEditModal(row, 'edit')"
+                  >编辑</button>
+                  <button
+                    class="btn-mini"
+                    type="button"
+                    :disabled="!canEditRow(row)"
+                    @click="openResetModal(row)"
+                  >重置密码</button>
+                  <button
+                    class="btn-mini"
+                    :class="row.status === 1 ? 'btn-danger-ghost' : 'btn-ok-ghost'"
+                    type="button"
+                    :disabled="!!disableToggleReason(row)"
+                    :title="disableToggleReason(row) || (row.status === 1 ? '禁用该账号' : '启用该账号')"
+                    @click="toggleUserStatus(row)"
+                  >{{ row.status === 1 ? '禁用' : '启用' }}</button>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div v-if="total > pageSize" class="users-pager">
+        <span class="text-muted mono">共 {{ total }} 条 · 第 {{ page }}/{{ totalPages }} 页</span>
+        <div class="pager-btns">
+          <button class="btn-mini" type="button" :disabled="page <= 1" @click="goPage(page - 1)">上一页</button>
+          <button class="btn-mini" type="button" :disabled="page >= totalPages" @click="goPage(page + 1)">下一页</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 开通 / 编辑 / 配置权限弹窗 -->
+    <Teleport to="body">
+      <Transition name="modal-scale">
+        <div v-if="formOpen" class="u-mask" @mousedown="onMaskMouseDown" @click="onFormMaskClick">
+          <div ref="formDialogRef" class="u-dialog card modal-panel" role="dialog" aria-modal="true" :aria-label="formTitle">
+            <div class="u-dialog-head">
+              <div class="card-title"><Icon name="users" :size="16" />{{ formTitle }}</div>
+              <button class="btn-mini" type="button" :disabled="formSaving" @click="closeFormModal()">关闭</button>
+            </div>
+            <div class="u-dialog-body">
+              <div v-if="formError" class="error-banner">{{ formError }}</div>
+
+              <div v-if="formMode !== 'perms'" class="u-form-grid">
+                <label class="u-field">
+                  <span>登录账号 <em>*</em></span>
+                  <input
+                    ref="formFirstInputRef"
+                    v-model="form.username"
+                    class="ipt mono"
+                    type="text"
+                    :disabled="formMode !== 'create'"
+                    placeholder="3-32 位字母/数字/._-"
+                  />
+                </label>
+                <label class="u-field">
+                  <span>显示姓名</span>
+                  <input
+                    v-model="form.display_name"
+                    class="ipt"
+                    type="text"
+                    placeholder="如：张三"
+                  />
+                </label>
+                <label v-if="formMode === 'create'" class="u-field u-field-full">
+                  <span>初始密码 <em>*</em></span>
+                  <div class="u-pwd-row">
+                    <input
+                      v-model="form.password"
+                      class="ipt mono"
+                      :type="showInitPwd ? 'text' : 'password'"
+                      placeholder="8-64 位密码"
+                    />
+                    <button class="btn-mini" type="button" @click="showInitPwd = !showInitPwd">
+                      {{ showInitPwd ? '隐藏' : '显示' }}
+                    </button>
+                    <button class="btn-mini" type="button" @click="form.password = generateStrongPassword(); showInitPwd = true">
+                      随机生成
+                    </button>
+                  </div>
+                </label>
+                <label class="u-field u-field-full">
+                  <span>备注 / 部门</span>
+                  <input v-model="form.remark" class="ipt" type="text" placeholder="选填，如：财务部" />
+                </label>
+                <div class="u-switches u-field-full">
+                  <label class="u-check-inline">
+                    <input type="checkbox" :checked="form.status === 1" @change="form.status = $event.target.checked ? 1 : 0" />
+                    <span>账号启用</span>
+                  </label>
+                  <label v-if="actorIsSuper" class="u-check-inline">
+                    <input v-model="form.is_superadmin" type="checkbox" />
+                    <span>超级管理员（全部菜单与系统管理权限）</span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="u-perms-section">
+                <div class="u-perms-head">
+                  <span class="u-perms-title">菜单与接口权限</span>
+                  <div v-if="!form.is_superadmin" class="u-preset-btns">
+                    <button class="btn-mini" type="button" @click="applyPreset(allMenuKeys)">全选</button>
+                    <button
+                      v-for="pre in menuPresets"
+                      :key="pre.key"
+                      class="btn-mini"
+                      type="button"
+                      @click="applyPreset(pre.pages)"
+                    >{{ pre.label }}</button>
+                    <button class="btn-mini" type="button" @click="form.menu_permissions = []">清空</button>
+                  </div>
+                </div>
+                <div v-if="form.is_superadmin" class="u-super-note">
+                  超级管理员默认拥有全部 {{ menuCatalog.length || 19 }} 项菜单及调度、审计、手动数据校验、用户管理权限。
+                </div>
+                <div v-else class="u-perm-groups">
+                  <div v-for="grp in groupedCatalog" :key="grp.key" class="u-perm-group">
+                    <label class="u-perm-group-head">
+                      <input
+                        type="checkbox"
+                        :checked="isGroupAllSelected(grp)"
+                        :indeterminate="isGroupIndeterminate(grp)"
+                        @change="toggleGroup(grp)"
+                      />
+                      <span>{{ grp.label }}</span>
+                    </label>
+                    <div class="u-perm-grid">
+                      <label
+                        v-for="item in grp.items"
+                        :key="item.key"
+                        class="u-perm-card"
+                        :class="{ checked: form.menu_permissions.includes(item.key), disabled: !canToggleMenuKey(item.key) }"
+                      >
+                        <input
+                          type="checkbox"
+                          :checked="form.menu_permissions.includes(item.key)"
+                          :disabled="!canToggleMenuKey(item.key)"
+                          @change="toggleMenuKey(item.key)"
+                        />
+                        <span class="u-perm-card-label">{{ item.label }}</span>
+                        <span class="u-perm-card-key mono">{{ item.key }}</span>
+                      </label>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="u-dialog-foot">
+              <button class="btn-outline" type="button" :disabled="formSaving" @click="closeFormModal()">取消</button>
+              <button class="btn-primary" type="button" :disabled="formSaving" @click="submitForm">
+                {{ formSaving ? '保存中...' : '保存' }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
+
+    <!-- 重置密码弹窗 -->
+    <Teleport to="body">
+      <Transition name="modal-scale">
+        <div v-if="resetOpen" class="u-mask" @mousedown="onMaskMouseDown" @click="onResetMaskClick">
+          <div ref="resetDialogRef" class="u-dialog u-dialog-sm card modal-panel" role="dialog" aria-modal="true" aria-label="重置密码">
+            <div class="u-dialog-head">
+              <div class="card-title"><Icon name="lock" :size="16" />重置密码</div>
+              <button class="btn-mini" type="button" :disabled="resetSaving" @click="closeResetModal()">关闭</button>
+            </div>
+            <div class="u-dialog-body">
+              <p class="u-reset-desc">
+                正在为 <b class="mono">{{ resetTarget?.username }}</b>（{{ resetTarget?.display_name || '未填姓名' }}）重置密码，提交后该账号旧会话将立即失效。
+              </p>
+              <div v-if="resetError" class="error-banner">{{ resetError }}</div>
+              <label class="u-field">
+                <span>新密码 <em>*</em></span>
+                <div class="u-pwd-row">
+                  <input
+                    ref="resetInputRef"
+                    v-model="resetPasswordVal"
+                    class="ipt mono"
+                    type="text"
+                    placeholder="8-64 位新密码"
+                  />
+                  <button class="btn-mini" type="button" @click="resetPasswordVal = generateStrongPassword()">随机生成</button>
+                  <button class="btn-mini" type="button" :disabled="!resetPasswordVal" @click="copyText(resetPasswordVal)">复制</button>
+                </div>
+              </label>
+            </div>
+            <div class="u-dialog-foot">
+              <button class="btn-outline" type="button" :disabled="resetSaving" @click="closeResetModal()">取消</button>
+              <button class="btn-primary" type="button" :disabled="resetSaving" @click="submitResetPassword">
+                {{ resetSaving ? '重置中...' : '确认重置' }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
+  </div>
+</template>
+
+<style scoped>
+.kpi-grid.four {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--gap-md);
+}
+.users-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.users-search-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.users-search { width: min(260px, 100%); height: var(--control-h-md); }
+.user-cell-name { font-weight: 600; color: var(--text-main); }
+.tag-self {
+  margin-left: 6px;
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: var(--radius-badge);
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+.perm-cell { display: flex; flex-direction: column; gap: 4px; }
+.perm-badge.is-super {
+  display: inline-flex;
+  align-self: flex-start;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: #F3E8FF;
+  color: #6D28D9;
+}
+.perm-count { font-size: 11px; color: var(--text-sub); }
+.perm-pills { display: flex; gap: 4px; flex-wrap: wrap; }
+.perm-pill {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: var(--radius-badge);
+  background: var(--surface-hover);
+  color: var(--text-sub);
+  border: 1px solid var(--border-subtle);
+}
+.perm-pill.more { color: var(--text-muted); }
+.status-pill {
+  display: inline-flex;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 11px;
+  font-weight: 500;
+}
+.status-pill.is-ok { background: var(--status-ok-bg); color: var(--status-ok); }
+.status-pill.is-off { background: var(--surface-hover); color: var(--text-muted); }
+.col-remark { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.col-actions { white-space: nowrap; }
+.row-actions { display: inline-flex; gap: 6px; flex-wrap: nowrap; }
+.btn-danger-ghost:hover:not(:disabled) { border-color: var(--status-err); color: var(--status-err); }
+.btn-ok-ghost:hover:not(:disabled) { border-color: var(--status-ok); color: var(--status-ok); }
+.users-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 14px;
+  font-size: 12px;
+}
+.pager-btns { display: flex; gap: 6px; }
+
+.u-mask {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  background: rgba(15, 23, 42, 0.42);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.u-dialog {
+  width: min(740px, 100%);
+  max-height: min(88dvh, 820px);
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  box-shadow: var(--shadow-pop);
+}
+.u-dialog-sm { width: min(460px, 100%); }
+.u-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.u-dialog-head .card-title { margin-bottom: 0; }
+.u-dialog-body {
+  padding: 16px 20px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.u-dialog-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--border-subtle);
+}
+.u-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.u-field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--text-sub); font-weight: 500; }
+.u-field em { color: var(--status-err); font-style: normal; }
+.u-field .ipt { height: var(--control-h-md); }
+.u-field-full { grid-column: 1 / -1; }
+.u-pwd-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.u-pwd-row .ipt { flex: 1; min-width: 160px; }
+.u-switches { display: flex; gap: 18px; flex-wrap: wrap; }
+.u-check-inline { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-main); cursor: pointer; }
+.u-perms-section { display: flex; flex-direction: column; gap: 12px; }
+.u-perms-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.u-perms-title { font-size: 13px; font-weight: 600; color: var(--text-main); }
+.u-preset-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+.u-super-note {
+  padding: 12px 14px;
+  border-radius: var(--radius-control);
+  background: #F5F3FF;
+  border: 1px solid #DDD6FE;
+  color: #5B21B6;
+  font-size: 12.5px;
+}
+.u-perm-groups { display: flex; flex-direction: column; gap: 12px; }
+.u-perm-group {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  padding: 12px;
+  background: var(--surface-subtle);
+}
+.u-perm-group-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-main);
+  margin-bottom: 10px;
+  cursor: pointer;
+}
+.u-perm-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.u-perm-card {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 10px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border);
+  background: var(--card-bg);
+  cursor: pointer;
+  transition: border-color 140ms var(--ease-out-expo), background 140ms var(--ease-out-expo);
+  min-width: 0;
+}
+.u-perm-card.checked { border-color: var(--primary); background: var(--primary-soft); }
+.u-perm-card.disabled { opacity: 0.55; cursor: not-allowed; }
+.u-perm-card-label { font-size: 12px; color: var(--text-main); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.u-perm-card-key { margin-left: auto; font-size: 10px; color: var(--text-muted); white-space: nowrap; }
+.u-reset-desc { margin: 0; font-size: 12.5px; color: var(--text-sub); line-height: 1.6; }
+
+@media (max-width: 1024px) {
+  .kpi-grid.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .u-perm-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 768px) {
+  .u-form-grid { grid-template-columns: 1fr; }
+  .u-perm-grid { grid-template-columns: 1fr; }
+  .u-mask { align-items: flex-end; padding: 0; }
+  .u-dialog, .u-dialog-sm { width: 100%; max-height: 92dvh; border-radius: var(--radius-modal) var(--radius-modal) 0 0; padding-bottom: env(safe-area-inset-bottom); }
+}
+</style>

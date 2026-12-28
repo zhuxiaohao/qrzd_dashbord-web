@@ -7,13 +7,13 @@ import SkeletonBlock from '../components/SkeletonBlock.vue'
 import EmptyState from '../components/EmptyState.vue'
 import FollowupModal from '../components/FollowupModal.vue'
 import { fmtNum, fmtMoney } from '../utils/format'
-import { useStore, showToast } from '../store'
+import { useStore, showToast, hasPage } from '../store'
 import { useRouteState } from '../composables/useRouteState'
 
 const { state } = useStore()
 const { routeQuery, patchQuery, navigateTo } = useRouteState()
-const canDetail = computed(() => state.user?.role === 'admin')
-const canFollowup = computed(() => ['admin', 'ops'].includes(state.user?.role))
+const canDetail = computed(() => hasPage('detail'))
+const canFollowup = computed(() => hasPage('silent_merchants'))
 const followupMap = ref({})
 const followupError = ref('')
 const followupModal = ref({ open: false, key: '', name: '', record: null })

@@ -9,7 +9,7 @@ import AnalyticsRange from '../components/AnalyticsRange.vue'
 import KpiCard from '../components/KpiCard.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 import EmptyState from '../components/EmptyState.vue'
-import { useStore, showToast } from '../store'
+import { useStore, showToast, hasPage } from '../store'
 import { fmtNum, fmtPct, escapeHtml } from '../utils/format'
 import {
   CHART_COLORS, MONO_FONT, BASE_TOOLTIP, categoryAxis, valueAxis, topLegend,
@@ -18,7 +18,7 @@ import {
 import { useAnalytics } from '../composables/useAnalytics'
 
 const { state } = useStore()
-const canFollowup = computed(() => ['admin', 'ops'].includes(state.user?.role))
+const canFollowup = computed(() => hasPage('subscription'))
 const followupMap = ref({})
 const followupModal = ref({ open: false, key: '', name: '', record: null })
 const FOLLOWUP_LABELS = { pending: '待跟进', following: '跟进中', recovered: '已恢复', churned: '确认流失' }

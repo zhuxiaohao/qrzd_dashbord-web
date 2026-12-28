@@ -44,6 +44,7 @@ if _BACKEND_DIR not in sys.path:
 import core_service  # noqa: E402
 import stats_service  # noqa: E402
 import auth_service  # noqa: E402
+import user_service  # noqa: E402
 import export_service  # noqa: E402
 import audit_service  # noqa: E402
 import followup_service  # noqa: E402
@@ -603,9 +604,9 @@ def api_login(req: LoginRequest, request: Request):
     auth_service.record_login_result(ip, req.username, bool(user))
     if not user:
         if reason == auth_service.AUTH_DISABLED:
-            raise HTTPException(status_code=403, detail="账号已被禁用，请先在征订系统中启用")
+            raise HTTPException(status_code=403, detail="账号已禁用，请联系管理员")
         if reason == auth_service.AUTH_FORBIDDEN:
-            raise HTTPException(status_code=403, detail="该账号不是微校网内部账号，无运营看板访问权限")
+            raise HTTPException(status_code=403, detail="无访问权限，请联系管理员")
         if reason == auth_service.AUTH_UNAVAILABLE:
             raise HTTPException(status_code=503, detail="认证服务暂时不可用，请稍后重试")
         raise HTTPException(status_code=401, detail="账号或密码错误")
@@ -656,6 +657,115 @@ def api_refresh(request: Request):
         "exp": auth_service.token_exp(new_token),
         "user": auth_service.sanitize_public_user(user),
     }
+
+
+class ChangePasswordRequest(BaseModel):
+    old_password: str
+    new_password: str
+
+
+class UserCreateRequest(BaseModel):
+    username: str
+    display_name: Optional[str] = ""
+    password: str
+    is_superadmin: bool = False
+    status: int = 1
+    menu_permissions: list = []
+    remark: Optional[str] = ""
+
+
+class UserUpdateRequest(BaseModel):
+    display_name: Optional[str] = None
+    is_superadmin: Optional[bool] = None
+    status: Optional[int] = None
+    menu_permissions: Optional[list] = None
+    remark: Optional[str] = None
+
+
+class UserResetPasswordRequest(BaseModel):
+    new_password: str
+
+
+@app.post("/api/auth/change-password")
+def api_change_password(req: ChangePasswordRequest, request: Request):
+    """当前登录用户自助修改密码，吊销旧 Token 并签发新 Token。"""
+    actor = getattr(request.state, "user", None)
+    if not actor:
+        raise HTTPException(status_code=401, detail="未登录")
+    auth_header = request.headers.get("authorization", "")
+    old_token = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else ""
+    try:
+        updated_user = user_service.change_own_password(actor, req.old_password, req.new_password)
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
+    except LookupError as ex:
+        raise HTTPException(status_code=404, detail=str(ex))
+    if old_token:
+        auth_service.revoke_token_jti(old_token)
+    new_token = auth_service.create_token(updated_user)
+    return {
+        "ok": True,
+        "token": new_token,
+        "user": auth_service.sanitize_public_user(updated_user),
+    }
+
+
+@app.get("/api/users")
+def api_users_list(
+    q: Optional[str] = Query(""),
+    status: Optional[str] = Query(None),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=200),
+):
+    """用户列表与菜单权限目录。"""
+    try:
+        data = user_service.list_users(q=q or "", status=status, page=page, page_size=page_size)
+        return {"ok": True, **data}
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
+
+
+@app.post("/api/users")
+def api_users_create(req: UserCreateRequest, request: Request):
+    """开通新独立账号（写审计日志，严禁记录明文密码）。"""
+    actor = getattr(request.state, "user", None) or {}
+    try:
+        item = user_service.create_user(actor, req.model_dump())
+        return {"ok": True, "item": item}
+    except PermissionError as ex:
+        raise HTTPException(status_code=403, detail=str(ex))
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
+
+
+@app.put("/api/users/{user_id}")
+def api_users_update(user_id: int, req: UserUpdateRequest, request: Request):
+    """编辑用户信息、启禁用与菜单权限。"""
+    actor = getattr(request.state, "user", None) or {}
+    try:
+        item = user_service.update_user(actor, user_id, req.model_dump(exclude_unset=True))
+        return {"ok": True, "item": item}
+    except PermissionError as ex:
+        raise HTTPException(status_code=403, detail=str(ex))
+    except LookupError as ex:
+        raise HTTPException(status_code=404, detail=str(ex))
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
+
+
+@app.post("/api/users/{user_id}/reset-password")
+def api_users_reset_password(user_id: int, req: UserResetPasswordRequest, request: Request):
+    """管理员重置指定账号密码（旧 Token 自动失效）。"""
+    actor = getattr(request.state, "user", None) or {}
+    try:
+        data = user_service.reset_password(actor, user_id, req.new_password)
+        return {"ok": True, **data}
+    except PermissionError as ex:
+        raise HTTPException(status_code=403, detail=str(ex))
+    except LookupError as ex:
+        raise HTTPException(status_code=404, detail=str(ex))
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
 
 
 # ==============================================================================
@@ -1738,6 +1848,11 @@ if __name__ == "__main__":
     print(f"报税与对账管理平台 API 启动: http://{args.host}:{args.port}")
     print(f"税表输出目录: {TAX_OUTPUT_DIR}")
     print(f"对账输出目录: {DETAIL_OUTPUT_DIR}")
+    try:
+        if auth_service.ensure_user_table():
+            auth_service.bootstrap_initial_admin()
+    except Exception as ex:
+        print(f"[WARN] 启动初始化独立用户表失败: {ex}", file=sys.stderr, flush=True)
     # 定时任务：每日 02:00 昨日增量 + 每 30 分钟当日补刷
     # P7：docker-compose 中 web 设 QRZD_RUN_SCHEDULER=0，由独立 qrzd-worker 容器独占调度
     sched = scheduler_mod.start()

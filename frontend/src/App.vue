@@ -1,7 +1,7 @@
 <script setup>
 import { ref, onMounted, onUnmounted, computed, watch, nextTick, defineAsyncComponent } from 'vue'
 import * as api from './api'
-import { useStore } from './store'
+import { useStore, hasPage, isSuperadmin, showToast } from './store'
 import { useRouteState } from './composables/useRouteState'
 import { prefetchAnalytics } from './composables/useAnalytics'
 import { lockBodyScroll, registerEscHandler, createFocusTrap } from './composables/useScrollLock'
@@ -34,6 +34,7 @@ const viewLoaders = {
   school: () => import('./views/SchoolView.vue'),
   screen: () => import('./views/ScreenView.vue'),
   platform: () => import('./views/OpsPlatformView.vue'),
+  users: () => import('./views/UsersView.vue'),
   targets: () => import('./views/TargetsAlertsView.vue'),
   tax: () => import('./views/TaxReport.vue'),
   detail: () => import('./views/MerchantDetail.vue'),
@@ -55,6 +56,7 @@ const PayView = asyncView(viewLoaders.pay)
 const SchoolView = asyncView(viewLoaders.school)
 const ScreenView = asyncView(viewLoaders.screen)
 const OpsPlatformView = asyncView(viewLoaders.platform)
+const UsersView = asyncView(viewLoaders.users)
 const TargetsAlertsView = asyncView(viewLoaders.targets)
 const TaxReport = asyncView(viewLoaders.tax)
 const MerchantDetail = asyncView(viewLoaders.detail)
@@ -137,52 +139,50 @@ watch(mobileMenuOpen, (open) => {
   }
 })
 
+const ALL_NAV_GROUPS = [
+  {
+    key: 'analytics',
+    title: '数据分析',
+    items: [
+      { key: 'dashboard', label: '运营概览', icon: 'grid' },
+      { key: 'business', label: '经营分析', icon: 'chart' },
+      { key: 'annual', label: '年度对比', icon: 'calendar' },
+      { key: 'product', label: '商品分析', icon: 'box' },
+      { key: 'own_magazines', label: '自研杂志', icon: 'book' },
+      { key: 'user', label: '用户分析', icon: 'users' },
+      { key: 'region', label: '区域分析', icon: 'mapPin' },
+      { key: 'channel', label: '渠道与质量', icon: 'layers' },
+      { key: 'subscription', label: '期满续订', icon: 'refresh' },
+      { key: 'pay', label: '支付转化', icon: 'wallet' },
+      { key: 'school', label: '学校分析', icon: 'building' },
+      { key: 'targets', label: '目标与预警', icon: 'target' },
+      { key: 'screen', label: '监控大屏', icon: 'monitor' }
+    ]
+  },
+  {
+    key: 'ops',
+    title: '平台运维',
+    items: [
+      { key: 'platform', label: '调度与审计', icon: 'server' },
+      { key: 'silent_merchants', label: '沉默商户', icon: 'alert' },
+      { key: 'users', label: '用户管理', icon: 'users', badge: '权限' }
+    ]
+  },
+  {
+    key: 'reports',
+    title: '报表与导出',
+    items: [
+      { key: 'tax', label: '税局报送', icon: 'shield', badge: '01' },
+      { key: 'detail', label: '商户明细对账', icon: 'receipt', badge: '02' },
+      { key: 'finance', label: '财务对账导出', icon: 'file', badge: '03' }
+    ]
+  }
+]
+
 const navGroups = computed(() => {
-  const role = state.user?.role
-  const groups = []
-  if (role === 'admin' || role === 'ops') {
-    groups.push({
-      key: 'analytics',
-      title: '数据分析',
-      items: [
-        { key: 'dashboard', label: '运营概览', icon: 'grid' },
-        { key: 'business', label: '经营分析', icon: 'chart' },
-        { key: 'annual', label: '年度对比', icon: 'calendar' },
-        { key: 'product', label: '商品分析', icon: 'box' },
-        { key: 'own_magazines', label: '自研杂志', icon: 'book' },
-        { key: 'user', label: '用户分析', icon: 'users' },
-        { key: 'region', label: '区域分析', icon: 'mapPin' },
-        { key: 'channel', label: '渠道与质量', icon: 'layers' },
-        { key: 'subscription', label: '期满续订', icon: 'refresh' },
-        { key: 'pay', label: '支付转化', icon: 'wallet' },
-        { key: 'school', label: '学校分析', icon: 'building' },
-        { key: 'targets', label: '目标与预警', icon: 'target' },
-        { key: 'screen', label: '监控大屏', icon: 'monitor' }
-      ]
-    })
-  }
-  if (role === 'admin' || role === 'ops') {
-    groups.push({
-      key: 'ops',
-      title: '平台运维',
-      items: [
-        { key: 'platform', label: '调度与审计', icon: 'server' },
-        { key: 'silent_merchants', label: '沉默商户', icon: 'alert' }
-      ]
-    })
-  }
-  if (role === 'admin' || role === 'finance') {
-    groups.push({
-      key: 'reports',
-      title: '报表与导出',
-      items: [
-        { key: 'tax', label: '税局报送', icon: 'shield', badge: '01' },
-        { key: 'detail', label: '商户明细对账', icon: 'receipt', badge: '02' },
-        { key: 'finance', label: '财务对账导出', icon: 'file', badge: '03' }
-      ]
-    })
-  }
-  return groups
+  return ALL_NAV_GROUPS
+    .map(g => ({ ...g, items: g.items.filter(item => hasPage(item.key)) }))
+    .filter(g => g.items.length > 0)
 })
 
 const visibleNav = computed(() => navGroups.value.flatMap(g => g.items))
@@ -223,6 +223,7 @@ const currentView = computed(() => ({
   pay: PayView,
   school: SchoolView,
   platform: OpsPlatformView,
+  users: UsersView,
   silent_merchants: SilentMerchantsView,
   targets: TargetsAlertsView,
   tax: TaxReport,
@@ -411,8 +412,76 @@ onUnmounted(() => {
 })
 
 function avatarText() {
-  const d = state.user?.display || state.user?.username || ''
+  const d = state.user?.name || state.user?.display || state.user?.username || ''
   return d.slice(0, 1)
+}
+
+// ===== 顶栏自助修改密码弹窗 =====
+const pwdOpen = ref(false)
+const pwdOld = ref('')
+const pwdNew = ref('')
+const pwdConfirm = ref('')
+const pwdError = ref('')
+const pwdSaving = ref(false)
+const pwdDialogRef = ref(null)
+const pwdOldRef = ref(null)
+let releasePwdScroll = null
+let releasePwdEsc = null
+let releasePwdTrap = null
+let pwdPrevFocus = null
+let pwdDownOnMask = false
+
+function openPwdModal() {
+  pwdOld.value = ''
+  pwdNew.value = ''
+  pwdConfirm.value = ''
+  pwdError.value = ''
+  pwdPrevFocus = typeof document !== 'undefined' ? document.activeElement : null
+  pwdOpen.value = true
+  if (!releasePwdScroll) releasePwdScroll = lockBodyScroll()
+  if (!releasePwdEsc) releasePwdEsc = registerEscHandler(() => closePwdModal())
+  if (!releasePwdTrap) releasePwdTrap = createFocusTrap(() => pwdDialogRef.value)
+  nextTick(() => pwdOldRef.value?.focus?.())
+}
+
+function closePwdModal(force = false) {
+  if (!force && pwdSaving.value) return
+  pwdOpen.value = false
+  if (releasePwdTrap) { releasePwdTrap(); releasePwdTrap = null }
+  if (releasePwdEsc) { releasePwdEsc(); releasePwdEsc = null }
+  if (releasePwdScroll) { releasePwdScroll(); releasePwdScroll = null }
+  if (pwdPrevFocus && typeof pwdPrevFocus.focus === 'function') {
+    try { pwdPrevFocus.focus() } catch (_) {}
+    pwdPrevFocus = null
+  }
+}
+
+function onPwdMaskDown(e) { pwdDownOnMask = e.target === e.currentTarget }
+function onPwdMaskClick(e) {
+  const ok = pwdDownOnMask && e.target === e.currentTarget
+  pwdDownOnMask = false
+  if (ok) closePwdModal()
+}
+
+async function submitChangePassword() {
+  if (pwdSaving.value) return
+  pwdError.value = ''
+  if (!pwdOld.value) { pwdError.value = '请输入原密码'; return }
+  if (pwdNew.value.length < 8 || pwdNew.value.length > 64) { pwdError.value = '新密码长度须在 8-64 位之间'; return }
+  if (pwdNew.value !== pwdConfirm.value) { pwdError.value = '两次输入的新密码不一致'; return }
+  if (pwdNew.value === pwdOld.value) { pwdError.value = '新密码不能与原密码相同'; return }
+  pwdSaving.value = true
+  try {
+    const r = await api.changePassword(pwdOld.value, pwdNew.value)
+    if (r && r.token) api.setToken(r.token)
+    if (r && r.user) state.user = r.user
+    showToast('密码已更新，旧会话已失效', 'success')
+    closePwdModal(true)
+  } catch (e) {
+    pwdError.value = e.message || '修改密码失败'
+  } finally {
+    pwdSaving.value = false
+  }
 }
 </script>
 
@@ -533,10 +602,11 @@ function avatarText() {
             <div class="topbar-user">
               <span class="user-avatar">{{ avatarText() }}</span>
               <div class="user-meta">
-                <b>{{ state.user.display }}</b>
+                <b>{{ state.user.name || state.user.display }} <span v-if="isSuperadmin()" class="sa-badge">超管</span></b>
                 <span>{{ state.user.role_label }} · {{ state.user.username }}</span>
               </div>
-              <button class="btn-logout" @click="onLogout">退出</button>
+              <button class="btn-logout" type="button" @click="openPwdModal">修改密码</button>
+              <button class="btn-logout" type="button" @click="onLogout">退出</button>
             </div>
           </div>
         </div>
@@ -544,7 +614,11 @@ function avatarText() {
 
       <main class="content">
         <Transition name="view-fade" mode="out-in">
-          <div class="content-inner" :key="current">
+          <div v-if="!visibleNav.length" class="card empty-perm-card" key="no-perm">
+            <h2>暂无已授权菜单</h2>
+            <p>当前账号尚未分配任何菜单权限，请联系超级管理员在「用户管理」中配置。</p>
+          </div>
+          <div v-else class="content-inner" :key="current">
             <Dashboard v-if="current === 'dashboard'" @navigate="navigate" />
 
             <template v-else-if="isReportView">
@@ -578,11 +652,77 @@ function avatarText() {
   </div>
 
   <ToastHost />
+
+  <Teleport to="body">
+    <Transition name="modal-scale">
+      <div v-if="pwdOpen" class="pwd-mask" @mousedown="onPwdMaskDown" @click="onPwdMaskClick">
+        <div ref="pwdDialogRef" class="pwd-dialog card modal-panel" role="dialog" aria-modal="true" aria-label="修改密码">
+          <div class="pwd-head">
+            <div class="card-title"><Icon name="lock" :size="16" />修改密码</div>
+            <button class="btn-mini" type="button" :disabled="pwdSaving" @click="closePwdModal()">关闭</button>
+          </div>
+          <div v-if="pwdError" class="error-banner">{{ pwdError }}</div>
+          <form class="pwd-form" @submit.prevent="submitChangePassword">
+            <label class="pwd-field">
+              <span>原密码</span>
+              <input ref="pwdOldRef" v-model="pwdOld" class="ipt" type="password" autocomplete="current-password" />
+            </label>
+            <label class="pwd-field">
+              <span>新密码（8-64 位）</span>
+              <input v-model="pwdNew" class="ipt" type="password" autocomplete="new-password" />
+            </label>
+            <label class="pwd-field">
+              <span>确认新密码</span>
+              <input v-model="pwdConfirm" class="ipt" type="password" autocomplete="new-password" />
+            </label>
+            <div class="pwd-actions">
+              <button class="btn-outline" type="button" :disabled="pwdSaving" @click="closePwdModal()">取消</button>
+              <button class="btn-primary" type="submit" :disabled="pwdSaving">
+                {{ pwdSaving ? '提交中...' : '确认修改' }}
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </Transition>
+  </Teleport>
 </template>
 
 <style scoped>
 .crumb-group { font-size: 12px; color: var(--text-muted); white-space: nowrap; }
 .crumb-sep { color: var(--text-faint); font-size: 13px; }
+.sa-badge {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 5px;
+  font-size: 10px;
+  font-weight: 600;
+  border-radius: var(--radius-badge);
+  background: #F3E8FF;
+  color: #6D28D9;
+  vertical-align: middle;
+}
+.empty-perm-card { text-align: center; padding: 48px 24px; color: var(--text-sub); }
+.empty-perm-card h2 { margin: 0 0 8px; font-size: 16px; color: var(--text-main); }
+.empty-perm-card p { margin: 0; font-size: 13px; }
+.pwd-mask {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  background: rgba(15, 23, 42, 0.42);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.pwd-dialog { width: min(420px, 100%); padding: 20px; box-shadow: var(--shadow-pop); }
+.pwd-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.pwd-head .card-title { margin-bottom: 0; }
+.pwd-form { display: flex; flex-direction: column; gap: 12px; }
+.pwd-field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--text-sub); font-weight: 500; }
+.pwd-field .ipt { height: var(--control-h-md); }
+.pwd-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 @media (max-width: 768px) {
   .crumb-group, .crumb-sep { display: none; }
 }

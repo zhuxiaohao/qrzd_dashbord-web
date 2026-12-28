@@ -545,7 +545,7 @@ onUnmounted(() => {
               </span>
               <div>
                 <h2 class="login-dock__title">身份认证</h2>
-                <p class="login-dock__sub">请使用征订系统内部管理员账号登录</p>
+                <p class="login-dock__sub">请使用独立运营看板账号登录</p>
               </div>
             </div>
             <span class="login-dock__portal-pill">内部管理</span>
@@ -561,7 +561,7 @@ onUnmounted(() => {
                   id="login-username"
                   v-model="username"
                   type="text"
-                  placeholder="请输入征订系统账号"
+                  placeholder="请输入登录账号"
                   autocomplete="username"
                 />
               </div>
@@ -618,7 +618,7 @@ onUnmounted(() => {
             </span>
             <span>角色权限严格隔离</span>
           </div>
-          <p class="card-note">仅限已开通并启用的内部账号访问</p>
+          <p class="card-note">内部独立账号登录 · 如需开通或忘记密码请联系管理员</p>
         </div>
       </div>
     </div>

@@ -156,9 +156,25 @@ function logout() {
   resetBusinessState()
 }
 
+export const REPORT_PAGES = ['tax', 'detail', 'finance']
+
+export function isSuperadmin(user = state.user) {
+  return !!user?.is_superadmin
+}
+
+export function hasPage(key, user = state.user) {
+  if (!user) return false
+  if (user.is_superadmin) return true
+  return Array.isArray(user.pages) && user.pages.includes(key)
+}
+
+export function hasAnyPage(keys, user = state.user) {
+  return Array.isArray(keys) && keys.some(k => hasPage(k, user))
+}
+
 async function init() {
   const epoch = sessionEpoch
-  const isFinance = ['admin', 'finance'].includes(state.user?.role)
+  const isFinance = hasAnyPage(REPORT_PAGES)
   try {
     const [periodRes, merchantRes, configRes] = await Promise.all([
       api.getPeriods(),
@@ -258,7 +274,7 @@ function scheduleNextPoll(delay) {
 async function pollOnce() {
   stopPolling()
   // 未登录 / 页面切到后台 / 上一次请求尚未返回时不发新请求，避免请求堆积
-  if (!state.user || !['admin', 'finance'].includes(state.user?.role)) return
+  if (!state.user || !hasAnyPage(REPORT_PAGES)) return
   if (typeof document !== 'undefined' && document.hidden) { scheduleNextPoll(); return }
   if (pollInFlight) { scheduleNextPoll(POLL_FAST_MS); return }
   const epoch = sessionEpoch
@@ -282,7 +298,7 @@ async function pollOnce() {
     // 401 已由 api 层清理登录态并停止轮询；其它错误下次按节奏重试
   } finally {
     if (epoch === sessionEpoch) pollInFlight = false
-    if (state.user && epoch === sessionEpoch && ['admin', 'finance'].includes(state.user?.role)) {
+    if (state.user && epoch === sessionEpoch && hasAnyPage(REPORT_PAGES)) {
       scheduleNextPoll()
     }
   }
@@ -293,7 +309,7 @@ function startPolling() {
     visibilityBound = true
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) stopPolling()
-      else if (state.user && ['admin', 'finance'].includes(state.user?.role)) startPolling()
+      else if (state.user && hasAnyPage(REPORT_PAGES)) startPolling()
     })
   }
   stopPolling()

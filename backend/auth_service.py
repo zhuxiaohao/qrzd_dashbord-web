@@ -1,28 +1,23 @@
 # -*- coding: utf-8 -*-
 """
-登录认证与权限（qrzd_admin 主登录源 + 本地兜底账号）
+独立账密登录认证与菜单粒度权限引擎（唯一数据源：qrzd_dashboard_user）
 
-登录源（双通道）：
-1. qrzd_admin（主）：征订系统管理员表，密码为 Shiro MD5（wx@wx@666@xw 盐，迭代 2 次）。
-   - 仅允许 status=0 且 admin_account_status=1（正常）的账号；
-   - 仅允许 admin_type=2（微校网内部账号）登录；admin_type=1（商家/代理商组织）返回无权限；
-   - 看板角色映射（看板只有 admin / ops / finance 三个角色）：
-       * 默认：所有可登录的内部账号 → admin（可访问全部看板与报表功能）
-       * 可用环境变量 QRZD_OPS_USERS / QRZD_FINANCE_USERS（逗号分隔用户名）覆盖为 ops / finance
-   - Token 内保存来源与用户 id；每次校验 token 时通过短时缓存（60s）复核数据库账号状态，
-     账号被禁用 / 删除 / 密码重置后旧 token 会较快失效。
-2. 本地固定账号（兜底，可用 QRZD_LOCAL_AUTH=0 关闭）：
-   - 用于环境变量 / 部署脚本的连通性验证（admin / ops / finance），以及与 qrzd_admin 同名时优先本地账号；
-   - 密码为 PBKDF2-SHA256 加盐哈希；运行 `python auth_service.py hash <新密码>` 可生成新 salt/hash。
-
-Token：base64url(payload).hmac_sha256，HMAC 密钥取环境变量 QRZD_TOKEN_SECRET。
+- 密码采用 PBKDF2-HMAC-SHA256（200,000 次迭代 + 16 字节随机盐），恒定时间比对；
+- 权限模型基于权威 MENU_CATALOG（19 个菜单键，含用户管理 users）与 is_superadmin；
+- Token：base64url(payload).hmac_sha256[:32]，保留 12h TTL、30min 宽限期续签、jti 吊销、pw_fp 改密踢下线；
+- 登录防爆破：双维度 (ip, username) 与 ip 滑动窗口有界 LRU 限流；
+- CLI 初始化首个超管：
+    python auth_service.py init-admin --username <user> --name <display_name> [--password <pw>] [--reset-password]
 """
+import argparse
 import base64
 from collections import OrderedDict
+import getpass
 import hashlib
 import hmac
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -31,13 +26,13 @@ from env_loader import load_dotenv_once
 
 load_dotenv_once()
 
-# 运行环境（BE-01：prod 下强校验密钥，fail-closed）
+# 运行环境（prod 下强校验密钥，fail-closed）
 QRZD_ENV = os.environ.get("QRZD_ENV", "prod").strip().lower()
 _IS_DEV_OR_TEST = QRZD_ENV in ("dev", "test")
 
 # token 有效期（12 小时）；到期前前端自动调用 /api/auth/refresh 续签
 TOKEN_TTL_SECONDS = 12 * 3600
-# token 过期后仍允许续签的宽限期（BE-05：收紧为 30 分钟）
+# token 过期后仍允许续签的宽限期（30 分钟）
 TOKEN_REFRESH_GRACE_SECONDS = 1800
 _LEGACY_DEFAULT_SECRET = "qrzd-ops-center-dev-secret-change-me"
 _RAW_TOKEN_SECRET = os.environ.get("QRZD_TOKEN_SECRET", "").strip()
@@ -50,93 +45,65 @@ else:
         )
     TOKEN_SECRET = _RAW_TOKEN_SECRET
 
-# BE-02：默认关闭本地兜底账号，且源码不内置任何弱口令哈希
-_LOCAL_AUTH_RAW = os.environ.get("QRZD_LOCAL_AUTH", "0").strip().lower()
-LOCAL_AUTH_ENABLED = _LOCAL_AUTH_RAW not in ("0", "false", "off", "no")
-
-
-def _load_local_users() -> dict:
-    """仅从环境变量 QRZD_LOCAL_USERS_JSON 读取本地应急账号，源码零硬编码口令。"""
-    raw = os.environ.get("QRZD_LOCAL_USERS_JSON", "").strip()
-    if not raw:
-        return {}
-    try:
-        data = json.loads(raw)
-        if not isinstance(data, dict):
-            return {}
-        out = {}
-        for k, v in data.items():
-            if isinstance(v, dict) and v.get("salt") and v.get("hash") and v.get("role"):
-                uname = str(k).strip().lower()
-                out[uname] = {
-                    "username": uname,
-                    "display": str(v.get("display") or uname),
-                    "role": str(v.get("role")).strip().lower(),
-                    "salt": str(v["salt"]),
-                    "hash": str(v["hash"]),
-                }
-        return out
-    except Exception:
-        print("[WARN] auth_service: QRZD_LOCAL_USERS_JSON 解析失败，已忽略。", flush=True)
-        return {}
-
-
-_USERS = _load_local_users()
-
-# 允许用中文角色名登录（仅本地固定账号）
-_ALIASES = {
-    "管理员": "admin",
-    "运营": "ops",
-    "财务": "finance",
-}
-
-ROLE_LABELS = {"admin": "管理员", "ops": "运营", "finance": "财务"}
-
-# 各角色可见的页面（与前端 App.vue 导航菜单严格一致）
-_OPS_PAGES = [
-    "dashboard", "business", "annual", "product", "own_magazines", "user", "region", "channel",
-    "subscription", "pay", "school", "targets", "screen", "platform", "silent_merchants",
-]
-_FINANCE_PAGES = ["tax", "detail", "finance"]
-ROLE_PAGES = {
-    "admin": _OPS_PAGES + _FINANCE_PAGES,
-    "ops": list(_OPS_PAGES),
-    "finance": list(_FINANCE_PAGES),
-}
-
-# ==============================================================================
-# qrzd_admin 认证参数（与 Java 端 MyShiroRealm / AccountServiceImpl 保持一致）
-# ==============================================================================
-_SHIRO_SALT_ENV = os.environ.get("QRZD_SHIRO_SALT", "").strip()
-if _IS_DEV_OR_TEST:
-    SHIRO_SALT = _SHIRO_SALT_ENV or "wx@wx@666@xw"
-else:
-    if (not _SHIRO_SALT_ENV) or _SHIRO_SALT_ENV == "change-me-to-your-shiro-salt":
-        raise RuntimeError(
-            "安全配置缺失：生产环境必须配置环境变量 QRZD_SHIRO_SALT"
-        )
-    SHIRO_SALT = _SHIRO_SALT_ENV
-SHIRO_ITERATIONS = 2
-# admin_type：1=商家组织，2=微校网（仅内部账号可进运营看板）
-ADMIN_TYPE_WEIXIAO = 2
-# admin_account_status：1=正常，2=禁用
-ADMIN_STATUS_VALID = 1
-ADMIN_STATUS_DISABLED = 2
+USER_TABLE = "qrzd_dashboard_user"
+PBKDF2_ITERATIONS = 200_000
+USERNAME_RE = re.compile(r"^[a-zA-Z0-9._-]{3,32}$")
+MIN_PASSWORD_LEN = 8
+MAX_PASSWORD_LEN = 64
 
 # 认证失败原因（供登录接口映射 HTTP 状态码/提示）
 AUTH_OK = "ok"
 AUTH_INVALID = "invalid"            # 账号或密码错误
 AUTH_DISABLED = "disabled"          # 账号被禁用
-AUTH_FORBIDDEN = "forbidden"        # 非内部账号，无看板访问权限
+AUTH_FORBIDDEN = "forbidden"        # 无权限
 AUTH_UNAVAILABLE = "unavailable"    # 认证服务暂不可用（数据库异常）
 
-# 数据库账号状态缓存：username -> (expire_ts, snapshot|None)（有界 LRU）
-_DB_USER_CACHE = OrderedDict()
-_DB_USER_CACHE_LOCK = threading.Lock()
-DB_USER_CACHE_TTL = 60
-DB_USER_CACHE_MAX = 1024
+# 权威菜单目录（19 个菜单键，沿用线上 App.vue 菜单名称）
+MENU_CATALOG = [
+    {"key": "dashboard", "label": "运营概览", "group": "analytics", "group_label": "数据分析"},
+    {"key": "business", "label": "经营分析", "group": "analytics", "group_label": "数据分析"},
+    {"key": "annual", "label": "年度对比", "group": "analytics", "group_label": "数据分析"},
+    {"key": "product", "label": "商品分析", "group": "analytics", "group_label": "数据分析"},
+    {"key": "own_magazines", "label": "自研杂志", "group": "analytics", "group_label": "数据分析"},
+    {"key": "user", "label": "用户分析", "group": "analytics", "group_label": "数据分析"},
+    {"key": "region", "label": "区域分析", "group": "analytics", "group_label": "数据分析"},
+    {"key": "channel", "label": "渠道与质量", "group": "analytics", "group_label": "数据分析"},
+    {"key": "subscription", "label": "期满续订", "group": "analytics", "group_label": "数据分析"},
+    {"key": "pay", "label": "支付转化", "group": "analytics", "group_label": "数据分析"},
+    {"key": "school", "label": "学校分析", "group": "analytics", "group_label": "数据分析"},
+    {"key": "targets", "label": "目标与预警", "group": "analytics", "group_label": "数据分析"},
+    {"key": "screen", "label": "监控大屏", "group": "analytics", "group_label": "数据分析"},
+    {"key": "platform", "label": "调度与审计", "group": "ops", "group_label": "平台运维"},
+    {"key": "silent_merchants", "label": "沉默商户", "group": "ops", "group_label": "平台运维"},
+    {"key": "users", "label": "用户管理", "group": "ops", "group_label": "平台运维"},
+    {"key": "tax", "label": "税局报送", "group": "reports", "group_label": "报表与导出"},
+    {"key": "detail", "label": "商户明细对账", "group": "reports", "group_label": "报表与导出"},
+    {"key": "finance", "label": "财务对账导出", "group": "reports", "group_label": "报表与导出"},
+]
 
-# 登录防爆破（BE-11）：同时维护 (ip, username) 与纯 ip 双维度滑动窗口 + 有界 LRU
+ALL_MENU_KEYS = [m["key"] for m in MENU_CATALOG]
+_MENU_KEY_SET = set(ALL_MENU_KEYS)
+REPORT_MENU_KEYS = ("tax", "detail", "finance")
+_OPS_PRESET_KEYS = [m["key"] for m in MENU_CATALOG if m["key"] not in (*REPORT_MENU_KEYS, "users")]
+_FINANCE_PRESET_KEYS = list(REPORT_MENU_KEYS)
+_READONLY_PRESET_KEYS = ["dashboard", "business", "annual", "screen"]
+
+MENU_PRESETS = [
+    {"key": "ops", "label": "运营预设", "pages": _OPS_PRESET_KEYS},
+    {"key": "finance", "label": "财务预设", "pages": _FINANCE_PRESET_KEYS},
+    {"key": "readonly", "label": "只读看板", "pages": _READONLY_PRESET_KEYS},
+]
+
+# 兼容角色标签（仅用于审计日志与展示兼容；鉴权一律以 is_superadmin / pages 为准）
+ROLE_LABELS = {"admin": "超级管理员", "user": "已授权用户"}
+
+# 独立用户表状态与权限缓存：username(lower) -> (expire_ts, row|None)（TTL 30s，变更立即失效）
+_USER_CACHE = OrderedDict()
+_USER_CACHE_LOCK = threading.Lock()
+USER_CACHE_TTL = 30
+USER_CACHE_MAX = 1024
+
+# 登录防爆破：双维度 (ip, username) 与纯 ip 滑动窗口 + 有界 LRU
 _LOGIN_FAILS = OrderedDict()
 _LOGIN_IP_FAILS = OrderedDict()
 _LOGIN_FAILS_LOCK = threading.Lock()
@@ -145,12 +112,7 @@ LOGIN_FAIL_MAX = 10
 LOGIN_IP_FAIL_MAX = 50
 LOGIN_FAIL_MAX_KEYS = 4096
 
-# Token jti 吊销黑名单（V2-BE-03：内存热缓存 + 仅淘汰已过期条目 + 可选 MySQL 持久化）
-# 收敛策略：_REVOKED_JTIS 按每条记录 expires_at 到期惰性淘汰自动收敛，非固定硬上限截断
-# （REVOKED_MAX_KEYS 仅作为清理触发阈值，超限时先剔除已过期条目）。
-# 多 worker 权衡：_REVOKED_NEG_CACHE 为单进程负缓存（未吊销查询结果），TTL=REVOKED_NEG_TTL(60s)；
-# 某 worker 上完成的吊销最多需 60s 才会在其它 worker 的负缓存失效，这是为降低 DB 查询压力
-# 接受的短暂一致性窗口（可调小 TTL 或关闭负缓存换取更强一致性）。
+# Token jti 吊销黑名单（内存热缓存 + MySQL 持久化）
 _REVOKED_JTIS = OrderedDict()
 _REVOKED_NEG_CACHE = OrderedDict()
 _REVOKED_LOCK = threading.Lock()
@@ -159,9 +121,274 @@ REVOKED_NEG_TTL = 60
 REVOKED_NEG_MAX = 4096
 REVOKED_TABLE = "qrzd_revoked_jti"
 
+_CREATE_USER_TABLE_SQL = """
+CREATE TABLE IF NOT EXISTS `qrzd_dashboard_user` (
+  `id`               BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `username`         VARCHAR(64)         NOT NULL COMMENT '登录账号（唯一，字母/数字/._-）',
+  `display_name`     VARCHAR(64)         NOT NULL DEFAULT '' COMMENT '显示姓名',
+  `password_salt`    VARCHAR(64)         NOT NULL COMMENT 'PBKDF2 十六进制随机盐（16B -> 32 hex）',
+  `password_hash`    VARCHAR(128)        NOT NULL COMMENT 'PBKDF2-SHA256 哈希（32B -> 64 hex）',
+  `is_superadmin`    TINYINT(1)          NOT NULL DEFAULT 0 COMMENT '是否超级管理员（1=拥有全部菜单与用户管理权限）',
+  `status`           TINYINT(1)          NOT NULL DEFAULT 1 COMMENT '账号状态（1=启用，0=禁用）',
+  `menu_permissions` TEXT                NULL COMMENT '菜单权限键 JSON 数组，如 ["dashboard","business"]',
+  `remark`           VARCHAR(255)        NOT NULL DEFAULT '' COMMENT '备注/部门说明',
+  `last_login_at`    DATETIME            NULL DEFAULT NULL COMMENT '最近登录时间',
+  `created_by`       VARCHAR(64)         NOT NULL DEFAULT '' COMMENT '创建人账号',
+  `updated_by`       VARCHAR(64)         NOT NULL DEFAULT '' COMMENT '最后修改人账号',
+  `created_at`       DATETIME            NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updated_at`       DATETIME            NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_qrzd_dashboard_user_username` (`username`),
+  KEY `idx_qrzd_dashboard_user_status` (`status`, `is_superadmin`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='运营看板独立用户与菜单权限表'
+"""
 
+
+def _safe_compare(a, b) -> bool:
+    """恒定时间字符串比较：两端统一转 UTF-8 bytes，避免非 ASCII 输入触发 TypeError。"""
+    try:
+        return hmac.compare_digest(str(a or "").encode("utf-8"), str(b or "").encode("utf-8"))
+    except Exception:
+        return False
+
+
+def hash_password(plain: str, salt: str = None):
+    """PBKDF2-HMAC-SHA256（200,000 次迭代 + 16 字节随机盐）。返回 (salt_hex, hash_hex)。"""
+    salt_hex = (salt or os.urandom(16).hex()).strip().lower()
+    salt_bytes = bytes.fromhex(salt_hex)
+    digest = hashlib.pbkdf2_hmac(
+        "sha256", str(plain).encode("utf-8"), salt_bytes, PBKDF2_ITERATIONS
+    ).hex()
+    return salt_hex, digest
+
+
+def verify_password(plain: str, salt: str, expected_hash: str) -> bool:
+    """恒定时间校验 PBKDF2-HMAC-SHA256 密码哈希。"""
+    if not plain or not salt or not expected_hash:
+        return False
+    try:
+        _s, calc = hash_password(plain, salt)
+    except Exception:
+        return False
+    return _safe_compare(calc.lower(), str(expected_hash).strip().lower())
+
+
+def _password_fingerprint(stored_hash: str) -> str:
+    """密码哈希指纹：写入 token，密码重置或修改后旧 token 自动失效。"""
+    return hashlib.sha256(("qrzd-pw:" + (stored_hash or "")).encode("utf-8")).hexdigest()[:16]
+
+
+def normalize_menu_permissions(perms) -> list:
+    """将菜单权限输入归一化并严格按 MENU_CATALOG 白名单过滤、去重、保序。"""
+    if isinstance(perms, str):
+        raw = perms.strip()
+        if not raw:
+            return []
+        try:
+            perms = json.loads(raw)
+        except Exception:
+            return []
+    if not isinstance(perms, (list, tuple, set)):
+        return []
+    selected = {str(p).strip() for p in perms if str(p).strip() in _MENU_KEY_SET}
+    return [k for k in ALL_MENU_KEYS if k in selected]
+
+
+def sanitize_public_user(user):
+    """对外 API 返回前剥离内部敏感字段（如 pw_fp / password_hash / password_salt）。"""
+    if not isinstance(user, dict):
+        return user
+    return {
+        k: v for k, v in user.items()
+        if k not in ("pw_fp", "password_hash", "password_salt", "menu_permissions")
+    }
+
+
+def _row_to_user(row: dict) -> dict:
+    """数据库用户行 → 内部/公开用户对象（含 pw_fp，对外返回前须调用 sanitize_public_user）。"""
+    is_sa = bool(int(row.get("is_superadmin") or 0))
+    status = int(row.get("status") if row.get("status") is not None else 0)
+    username = str(row.get("username") or "").strip()
+    display_name = str(row.get("display_name") or "").strip() or username
+    pages = list(ALL_MENU_KEYS) if is_sa else normalize_menu_permissions(row.get("menu_permissions"))
+    role = "admin" if is_sa else "user"
+    return {
+        "id": row.get("id"),
+        "username": username,
+        "name": display_name,
+        "display": display_name,
+        "is_superadmin": is_sa,
+        "role": role,
+        "role_label": ROLE_LABELS[role],
+        "pages": pages,
+        "status": status,
+        "pw_fp": _password_fingerprint(str(row.get("password_hash") or "")),
+    }
+
+
+def _fetch_user_row(username: str):
+    """按用户名查询 qrzd_dashboard_user。失败抛异常，由调用方转为 AUTH_UNAVAILABLE。"""
+    import core_service
+
+    conn = core_service.get_db_connection(core_service.DB_CONFIG, pooled=False)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                f"SELECT id, username, display_name, password_salt, password_hash, "
+                f"is_superadmin, status, menu_permissions, remark, last_login_at "
+                f"FROM {USER_TABLE} WHERE username = %s LIMIT 1",
+                (username,),
+            )
+            row = cur.fetchone()
+            return dict(row) if row else None
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+def _update_last_login(user_id):
+    """最佳努力更新最近登录时间，失败不影响登录流程。"""
+    if not user_id or _IS_DEV_OR_TEST:
+        return
+    try:
+        import core_service
+        conn = core_service.get_db_connection(core_service.DB_CONFIG)
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    f"UPDATE {USER_TABLE} SET last_login_at = NOW() WHERE id = %s",
+                    (int(user_id),),
+                )
+            conn.commit()
+        finally:
+            conn.close()
+    except Exception as ex:
+        print(f"[WARN] auth_service: 更新 last_login_at 失败: {ex}", file=sys.stderr, flush=True)
+
+
+def _get_cached_user_row(username: str, use_cache: bool = True):
+    """带 30s TTL 缓存查询用户行。返回 (row|None, error)。"""
+    key = (username or "").strip().lower()
+    if not key:
+        return None, None
+    now = time.time()
+    if use_cache:
+        with _USER_CACHE_LOCK:
+            hit = _USER_CACHE.get(key)
+            if hit and hit[0] > now:
+                _USER_CACHE.move_to_end(key)
+                return hit[1], None
+            if hit:
+                _USER_CACHE.pop(key, None)
+    try:
+        row = _fetch_user_row(key)
+    except Exception as ex:
+        return None, ex
+    with _USER_CACHE_LOCK:
+        _USER_CACHE[key] = (now + USER_CACHE_TTL, row)
+        _USER_CACHE.move_to_end(key)
+        while len(_USER_CACHE) > USER_CACHE_MAX:
+            _USER_CACHE.popitem(last=False)
+    return row, None
+
+
+def invalidate_user_cache(username: str = None):
+    """立即失效用户缓存（编辑/启禁用/改权/重置密码/测试后调用）。"""
+    with _USER_CACHE_LOCK:
+        if username is None:
+            _USER_CACHE.clear()
+        else:
+            _USER_CACHE.pop(str(username).strip().lower(), None)
+
+
+def _remember_user_row(username: str, row):
+    key = (username or "").strip().lower()
+    if not key:
+        return
+    with _USER_CACHE_LOCK:
+        _USER_CACHE[key] = (time.time() + USER_CACHE_TTL, row)
+        _USER_CACHE.move_to_end(key)
+        while len(_USER_CACHE) > USER_CACHE_MAX:
+            _USER_CACHE.popitem(last=False)
+
+
+def ensure_user_table():
+    """确保独立用户表 qrzd_dashboard_user 已存在（兼容 MySQL 5.6.16）。"""
+    import core_service
+
+    if not core_service.DB_CONFIG.get("host"):
+        return False
+    conn = core_service.get_db_connection(core_service.DB_CONFIG, pooled=False)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(_CREATE_USER_TABLE_SQL)
+        conn.commit()
+        return True
+    finally:
+        conn.close()
+
+
+def bootstrap_initial_admin():
+    """仅当表为空且已配置 QRZD_INIT_ADMIN_USER 与 QRZD_INIT_ADMIN_PASSWORD(>=8位) 时创建首个超管。"""
+    import core_service
+
+    if not core_service.DB_CONFIG.get("host"):
+        return False
+    init_user = os.environ.get("QRZD_INIT_ADMIN_USER", "").strip().lower()
+    init_pass = os.environ.get("QRZD_INIT_ADMIN_PASSWORD", "")
+    init_name = os.environ.get("QRZD_INIT_ADMIN_NAME", "超级管理员").strip() or "超级管理员"
+
+    conn = core_service.get_db_connection(core_service.DB_CONFIG, pooled=False)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(f"SELECT COUNT(*) AS c FROM {USER_TABLE}")
+            row = cur.fetchone()
+            cnt = int((row["c"] if isinstance(row, dict) else row[0]) or 0)
+            if cnt > 0:
+                return False
+            if not init_user or not init_pass:
+                print(
+                    "[WARN] auth_service: qrzd_dashboard_user 表为空且未配置 QRZD_INIT_ADMIN_USER / "
+                    "QRZD_INIT_ADMIN_PASSWORD；请运行 python auth_service.py init-admin 初始化首个超级管理员。",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                return False
+            if not USERNAME_RE.match(init_user):
+                print(
+                    "[WARN] auth_service: QRZD_INIT_ADMIN_USER 格式非法（需 3-32 位字母/数字/._-），跳过自动初始化。",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                return False
+            if len(init_pass) < MIN_PASSWORD_LEN or len(init_pass) > MAX_PASSWORD_LEN:
+                print(
+                    f"[WARN] auth_service: QRZD_INIT_ADMIN_PASSWORD 长度须在 {MIN_PASSWORD_LEN}-{MAX_PASSWORD_LEN} 之间，跳过自动初始化。",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                return False
+            salt, pw_hash = hash_password(init_pass)
+            cur.execute(
+                f"INSERT INTO {USER_TABLE} "
+                f"(username, display_name, password_salt, password_hash, is_superadmin, status, menu_permissions, remark, created_by, updated_by) "
+                f"VALUES (%s, %s, %s, %s, 1, 1, %s, '系统初始化超管', 'system', 'system')",
+                (init_user, init_name, salt, pw_hash, json.dumps(ALL_MENU_KEYS)),
+            )
+        conn.commit()
+        invalidate_user_cache(init_user)
+        print(f"[INFO] auth_service: 已自动初始化首个超级管理员账号 '{init_user}'。", flush=True)
+        return True
+    finally:
+        conn.close()
+
+
+# ==============================================================================
+# Token jti 吊销持久化
+# ==============================================================================
 def _persist_revoked_jti(jti: str, expires_at: int):
-    """最佳努力持久化吊销 JTI 至数据库，失败时降级内存并告警。"""
     if _IS_DEV_OR_TEST:
         return
     try:
@@ -184,7 +411,6 @@ def _persist_revoked_jti(jti: str, expires_at: int):
 
 
 def _check_revoked_jti_db(jti: str) -> bool:
-    """检查数据库是否存在吊销记录（带短 TTL 负缓存）。"""
     if _IS_DEV_OR_TEST:
         return False
     now = time.time()
@@ -227,7 +453,7 @@ def _check_revoked_jti_db(jti: str) -> bool:
 
 
 def revoke_token_jti(token: str):
-    """吊销给定 token 的 jti（登出 / 续签换新时调用）。"""
+    """吊销给定 token 的 jti（登出 / 续签换新 / 改密时调用）。"""
     payload = _decode_payload(token, verify_exp=False)
     if not payload:
         return
@@ -267,6 +493,9 @@ def clear_revoked_tokens():
         _REVOKED_NEG_CACHE.clear()
 
 
+# ==============================================================================
+# 登录防爆破限流
+# ==============================================================================
 def _prune_fail_map(store: OrderedDict, cutoff: float):
     expired = [k for k, hits in store.items() if not hits or hits[-1] <= cutoff]
     for k in expired:
@@ -321,238 +550,34 @@ def record_login_result(ip: str, username: str, ok: bool):
             _prune_fail_map(_LOGIN_IP_FAILS, cutoff)
 
 
-def sanitize_public_user(user):
-    """对外 API 返回前剥离内部字段（如 pw_fp）。"""
-    if not isinstance(user, dict):
-        return user
-    return {k: v for k, v in user.items() if k != "pw_fp"}
-
-
-def _hash_password(password: str, salt: str) -> str:
-    return hashlib.pbkdf2_hmac(
-        "sha256", password.encode("utf-8"), salt.encode("utf-8"), 120000
-    ).hex()
-
-
-def shiro_md5(password: str, salt: str = SHIRO_SALT, iterations: int = SHIRO_ITERATIONS) -> str:
-    """复现 Java Shiro SimpleHash("MD5", password, salt, 2).toHex()。"""
-    raw = (salt + password).encode("utf-8")
-    digest = hashlib.md5(raw).digest()
-    for _ in range(iterations - 1):
-        digest = hashlib.md5(digest).digest()
-    return digest.hex()
-
-
-def _env_user_set(name: str) -> set:
-    raw = os.environ.get(name, "")
-    return {u.strip().lower() for u in raw.split(",") if u.strip()}
-
-
-def _role_for_admin_record(username: str):
-    """BE-03：仅按显式白名单映射角色；未命中任何白名单返回 None 并拒绝登录。"""
-    name = (username or "").strip().lower()
-    if name in _env_user_set("QRZD_ADMIN_USERS"):
-        return "admin"
-    if name in _env_user_set("QRZD_OPS_USERS"):
-        return "ops"
-    if name in _env_user_set("QRZD_FINANCE_USERS"):
-        return "finance"
-    return None
-
-
-def public_user(username: str) -> dict:
-    """本地固定账号的公开信息（保留原接口，供测试与兜底使用）。"""
-    u = _USERS[username]
-    return {
-        "username": u["username"],
-        "display": u["display"],
-        "role": u["role"],
-        "role_label": ROLE_LABELS.get(u["role"], u["role"]),
-        "pages": ROLE_PAGES.get(u["role"], []),
-    }
-
-
-def _public_user_from_admin(record: dict) -> dict:
-    """qrzd_admin 记录 → 公开用户信息（未授权角色由调用方拦截）。"""
-    username = str(record.get("username") or "").strip()
-    role = _role_for_admin_record(username)
-    if role is None:
-        return None
-    display = (
-        str(record.get("realname") or "").strip()
-        or str(record.get("remark_name") or "").strip()
-        or username
-    )
-    return {
-        "id": record.get("id"),
-        "username": username,
-        "display": display,
-        "role": role,
-        "role_label": ROLE_LABELS.get(role, role),
-        "pages": ROLE_PAGES.get(role, []),
-        "source": "qrzd_admin",
-        "admin_type": record.get("admin_type"),
-        "role_level": record.get("role_level"),
-    }
-
-
 # ==============================================================================
-# qrzd_admin 数据库读取（懒加载，避免导入 auth_service 即依赖 pymysql/网络）
+# 登录与 Token 校验
 # ==============================================================================
-def _fetch_admin_record(username: str):
-    """按用户名查询 qrzd_admin（status=0）。失败抛异常，由调用方转为 AUTH_UNAVAILABLE。"""
-    import core_service  # 延迟导入，避免测试环境缺依赖时导入失败
-
-    conn = core_service.get_db_connection(core_service.DB_CONFIG, pooled=False)
-    try:
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT id, username, password, realname, remark_name, admin_type, "
-                "admin_account_status, role_level, status "
-                "FROM qrzd_admin WHERE username = %s AND status = 0 ORDER BY id ASC LIMIT 1",
-                (username,),
-            )
-            row = cur.fetchone()
-            return dict(row) if row else None
-    finally:
-        try:
-            conn.close()
-        except Exception:
-            pass
-
-
-def _get_cached_admin_record(username: str, use_cache: bool = True):
-    """带 60s TTL 缓存的 qrzd_admin 记录查询。返回 (record|None, error)。"""
-    key = (username or "").strip()
-    if not key:
-        return None, None
-    now = time.time()
-    if use_cache:
-        with _DB_USER_CACHE_LOCK:
-            hit = _DB_USER_CACHE.get(key)
-            if hit and hit[0] > now:
-                _DB_USER_CACHE.move_to_end(key)
-                return hit[1], None
-            if hit:
-                _DB_USER_CACHE.pop(key, None)
-    try:
-        record = _fetch_admin_record(key)
-    except Exception as ex:
-        return None, ex
-    with _DB_USER_CACHE_LOCK:
-        _DB_USER_CACHE[key] = (now + DB_USER_CACHE_TTL, record)
-        _DB_USER_CACHE.move_to_end(key)
-        while len(_DB_USER_CACHE) > DB_USER_CACHE_MAX:
-            _DB_USER_CACHE.popitem(last=False)
-    return record, None
-
-
-def clear_user_cache(username: str = None):
-    """清除 qrzd_admin 状态缓存（测试或后台变更后调用）。"""
-    with _DB_USER_CACHE_LOCK:
-        if username is None:
-            _DB_USER_CACHE.clear()
-        else:
-            _DB_USER_CACHE.pop(username, None)
-
-
-def _remember_admin_record(username: str, record):
-    """把最新查询结果写入状态缓存（登录时调用，禁用/改密可立即影响旧 token）。"""
-    key = (username or "").strip()
-    if not key:
-        return
-    with _DB_USER_CACHE_LOCK:
-        _DB_USER_CACHE[key] = (time.time() + DB_USER_CACHE_TTL, record)
-        _DB_USER_CACHE.move_to_end(key)
-        while len(_DB_USER_CACHE) > DB_USER_CACHE_MAX:
-            _DB_USER_CACHE.popitem(last=False)
-
-
-def _check_admin_record(record: dict):
-    """校验 qrzd_admin 记录是否允许登录，返回 (ok_bool, reason, public_user|None)。"""
-    if not record:
-        return False, AUTH_INVALID, None
-    status = record.get("admin_account_status")
-    if status == ADMIN_STATUS_DISABLED or status != ADMIN_STATUS_VALID:
-        return False, AUTH_DISABLED, None
-    if record.get("admin_type") != ADMIN_TYPE_WEIXIAO:
-        return False, AUTH_FORBIDDEN, None
-    user = _public_user_from_admin(record)
-    if user is None:
-        return False, AUTH_FORBIDDEN, None
-    return True, AUTH_OK, user
-
-
-def _password_fingerprint(stored_hash: str) -> str:
-    """密码哈希指纹：写入 token，密码被重置后旧 token 自动失效。"""
-    return hashlib.sha256(("qrzd-pw:" + (stored_hash or "")).encode("utf-8")).hexdigest()[:16]
-
-
-def _safe_compare(a, b) -> bool:
-    """恒定时间字符串比较：两端统一转 UTF-8 bytes，避免非 ASCII 输入触发 TypeError。"""
-    try:
-        return hmac.compare_digest(str(a or "").encode("utf-8"), str(b or "").encode("utf-8"))
-    except Exception:
-        return False
-
-
-def _db_authenticate(username: str, password: str):
-    """用 qrzd_admin 校验用户名密码。返回 (user|None, reason)。"""
-    record, err = _get_cached_admin_record(username, use_cache=False)
+def authenticate_detail(username: str, password: str):
+    """仅校验 qrzd_dashboard_user，返回 (user|None, reason)。"""
+    raw_name = str(username or "").strip().lower()
+    if not raw_name or not password:
+        return None, AUTH_INVALID
+    row, err = _get_cached_user_row(raw_name, use_cache=False)
     if err is not None:
         return None, AUTH_UNAVAILABLE
-    _remember_admin_record(username, record)
-    if not record:
+    _remember_user_row(raw_name, row)
+    if not row:
         return None, AUTH_INVALID
-    stored = str(record.get("password") or "").strip().lower()
-    if not stored:
+    if not verify_password(password, str(row.get("password_salt") or ""), str(row.get("password_hash") or "")):
         return None, AUTH_INVALID
-    calc = shiro_md5(password)
-    if not _safe_compare(calc, stored):
-        return None, AUTH_INVALID
-    ok, reason, user = _check_admin_record(record)
-    if not ok:
-        return None, reason
-    user["pw_fp"] = _password_fingerprint(stored)
+    if int(row.get("status") if row.get("status") is not None else 0) != 1:
+        return None, AUTH_DISABLED
+    user = _row_to_user(row)
+    _update_last_login(user.get("id"))
     return user, AUTH_OK
 
 
-def authenticate_detail(username: str, password: str):
-    """校验用户名密码，返回 (user|None, reason)。"""
-    if not username or not password:
-        return None, AUTH_INVALID
-    raw_name = username.strip()
-    if not raw_name:
-        return None, AUTH_INVALID
-
-    # 1) 本地固定账号优先（同名账号如 admin，保持原行为，也便于部署脚本连通性验证）
-    if LOCAL_AUTH_ENABLED:
-        local_name = _ALIASES.get(raw_name, raw_name).lower()
-        if local_name in _USERS:
-            u = _USERS[local_name]
-            calc = _hash_password(password, u["salt"])
-            if _safe_compare(calc, u["hash"]):
-                return public_user(local_name), AUTH_OK
-            # 同名本地账号密码不匹配时，再尝试 qrzd_admin（支持征订系统里新建的同名内部账号）；
-            # 但对外统一返回“账号或密码错误”，不暴露数据库侧状态
-            db_user, _db_reason = _db_authenticate(raw_name, password)
-            if db_user:
-                return db_user, AUTH_OK
-            return None, AUTH_INVALID
-
-    # 2) qrzd_admin 账号（MySQL 默认不区分大小写，直接按输入查询）
-    return _db_authenticate(raw_name, password)
-
-
 def authenticate(username: str, password: str):
-    """兼容旧接口：成功返回公开用户信息，失败返回 None。"""
     user, _ = authenticate_detail(username, password)
     return user
 
 
-# ---------------------------------------------------------------------------
-# Token：base64url(payload).hmac_sha256
-# ---------------------------------------------------------------------------
 def _b64e(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).decode("utf-8").rstrip("=")
 
@@ -568,12 +593,9 @@ def _sign(body: str) -> str:
 def create_token(user: dict) -> str:
     payload = {
         "u": user["username"],
-        "r": user["role"],
-        "src": user.get("source", "local"),
+        "r": "admin" if user.get("is_superadmin") else user.get("role", "user"),
         "id": user.get("id"),
         "exp": int(time.time()) + TOKEN_TTL_SECONDS,
-        # 随机 nonce：同一秒内续签也得到不同 token（刷新端按字符串判断更新）
-        # 128 bit 随机（32 位十六进制），避免短 jti 在高频签发下发生生日碰撞导致吊销误杀
         "jti": os.urandom(16).hex(),
     }
     if user.get("pw_fp"):
@@ -582,29 +604,7 @@ def create_token(user: dict) -> str:
     return f"{body}.{_sign(body)}"
 
 
-def _verify_db_token_user(username: str, pw_fp: str = ""):
-    """校验数据库账号 token（BE-05：强制要求 pw_fp 非空且匹配）。"""
-    if not pw_fp:
-        return None
-    record, err = _get_cached_admin_record(username, use_cache=True)
-    if err is not None:
-        # 数据库暂不可用：拒绝放行，要求重新登录
-        return None
-    if not record:
-        return None
-    ok, _reason, user = _check_admin_record(record)
-    if not ok:
-        return None
-    stored = str(record.get("password") or "").strip().lower()
-    stored_fp = _password_fingerprint(stored)
-    if not _safe_compare(pw_fp, stored_fp):
-        return None
-    user["pw_fp"] = stored_fp
-    return user
-
-
 def _decode_payload(token: str, verify_exp: bool = True):
-    """校验签名并解码 payload；签名错误 / 过期 / 格式非法返回 None。"""
     if not token or "." not in token:
         return None
     body, sig = token.rsplit(".", 1)
@@ -624,20 +624,23 @@ def _decode_payload(token: str, verify_exp: bool = True):
 
 
 def _user_from_payload(payload: dict):
-    """按 payload 复核登录源（qrzd_admin 状态/密码指纹、本地账号开关），返回公开用户或 None。"""
-    username = str(payload.get("u", "") or "").strip()
-    if not username:
+    """按 payload 实时复核 qrzd_dashboard_user 状态、密码指纹与最新菜单权限。"""
+    username = str(payload.get("u", "") or "").strip().lower()
+    pw_fp = str(payload.get("pw", "") or "")
+    if not username or not pw_fp:
         return None
-    if payload.get("src") == "qrzd_admin":
-        return _verify_db_token_user(username, str(payload.get("pw", "") or ""))
-    # 本地固定账号或升级前签发的旧 token
-    if LOCAL_AUTH_ENABLED and username in _USERS:
-        return public_user(username)
-    return None
+    row, err = _get_cached_user_row(username, use_cache=True)
+    if err is not None or not row:
+        return None
+    if int(row.get("status") if row.get("status") is not None else 0) != 1:
+        return None
+    user = _row_to_user(row)
+    if not _safe_compare(pw_fp, user["pw_fp"]):
+        return None
+    return user
 
 
 def verify_token(token: str):
-    """验证 token，成功返回公开用户信息，失败返回 None。"""
     payload = _decode_payload(token, verify_exp=True)
     if not payload:
         return None
@@ -645,7 +648,6 @@ def verify_token(token: str):
 
 
 def token_exp(token: str):
-    """读取 token 的过期时间（epoch 秒）；无效返回 0。"""
     payload = _decode_payload(token, verify_exp=False)
     if not payload:
         return 0
@@ -656,7 +658,6 @@ def token_exp(token: str):
 
 
 def maybe_refresh_token(token: str, min_remaining: int = 0):
-    """若 token 剩余有效期不足 min_remaining 秒（默认 0 即已过期但仍在宽限期），返回续签后的新 token；否则返回 None。"""
     payload = _decode_payload(token, verify_exp=False)
     if not payload:
         return None
@@ -673,23 +674,6 @@ def maybe_refresh_token(token: str, min_remaining: int = 0):
 
 
 def refresh_token(token: str):
-    """续签 token：签名有效且未超出宽限期、账号状态仍有效时，签发新 token。
-
-    宽限期与旧 jti 策略说明：
-      - TOKEN_REFRESH_GRACE_SECONDS（30 分钟）是「过期后仍可凭旧 token 续签」的窗口，
-        不是旧 token 的继续可用期；续签成功即调用 revoke_token_jti(token) 立即吊销旧 jti
-        （内存热缓存 + 可选 MySQL 持久化），防止旧 token 被重放或与新 token 双活。
-      - 相比「延迟吊销」方案（保留短暂重叠窗口），立即吊销把重放面收敛到 0，代价是
-        多标签页并发请求若恰好携带刚被换掉的旧 token 会收到 401 并触发前端一次续签，
-        由前端统一 401 处理兜底，故选择即时吊销。
-      - 内存吊销缓存（_REVOKED_JTIS）按每条记录 exp + 宽限期到期惰性淘汰自动收敛，
-        非固定硬上限截断；未吊销负缓存（_REVOKED_NEG_CACHE）TTL 为 REVOKED_NEG_TTL（60s），
-        多 worker 部署时各进程缓存独立，吊销最多 60s 后在其它 worker 生效（一致性换 DB 压力的权衡）。
-
-    返回 (new_token|None, reason)：
-      - AUTH_OK：成功，new_token 为新 token，user 为公开用户信息
-      - AUTH_INVALID：token 无效 / 超出宽限期 / 账号已失效，需重新登录
-    """
     payload = _decode_payload(token, verify_exp=False)
     if not payload:
         return None, AUTH_INVALID
@@ -703,79 +687,215 @@ def refresh_token(token: str):
     return create_token(user), AUTH_OK
 
 
-# ---------------------------------------------------------------------------
-# 角色权限（API 层）
-# ---------------------------------------------------------------------------
+# ==============================================================================
+# 菜单驱动接口鉴权（默认拒绝，严格对齐 backend/server.py 真实路由）
+# ==============================================================================
+_COMMON_AUTH_PATHS = {
+    "/api/auth/me",
+    "/api/auth/logout",
+    "/api/auth/change-password",
+    "/api/periods",
+    "/api/merchants",
+}
+
+_STATS_SHARED_PATHS = {
+    "/api/stats/overview",
+    "/api/stats/trend",
+    "/api/stats/channels",
+    "/api/stats/top-merchants",
+    "/api/stats/hourly",
+}
+
+_REPORT_SHARED_PATHS = {
+    "/api/task/status",
+    "/api/task/clear-logs",
+    "/api/files",
+    "/api/download",
+    "/api/config",
+    "/api/open-dir",
+}
+
+_EXACT_PATH_PAGES = {
+    "/api/stats/merchants": {"dashboard"},
+    "/api/stats/silent-merchants": {"silent_merchants"},
+    "/api/analytics/business": {"business"},
+    "/api/analytics/annual": {"annual"},
+    "/api/analytics/product": {"product"},
+    "/api/analytics/product/rank": {"product"},
+    "/api/analytics/own-magazines": {"own_magazines"},
+    "/api/analytics/user": {"user"},
+    "/api/analytics/user/frequency": {"user"},
+    "/api/analytics/rfm": {"user"},
+    "/api/analytics/region": {"region"},
+    "/api/analytics/region/cities": {"region"},
+    "/api/analytics/region/rank": {"region"},
+    "/api/analytics/channel": {"channel"},
+    "/api/analytics/screen": {"screen"},
+    "/api/analytics/subscription": {"subscription"},
+    "/api/analytics/subscription/schools": {"subscription"},
+    "/api/analytics/unrenewed": {"subscription"},
+    "/api/analytics/unrenewed/page": {"subscription"},
+    "/api/analytics/pay": {"pay"},
+    "/api/analytics/unpaid": {"pay"},
+    "/api/analytics/unpaid/page": {"pay"},
+    "/api/analytics/school": {"school"},
+    "/api/analytics/school/detail": {"school"},
+    "/api/analytics/schools": {"school"},
+    "/api/analytics/alerts": {"targets"},
+    "/api/analytics/forecast": {"targets"},
+    "/api/task/tax": {"tax"},
+    "/api/task/detail": {"detail"},
+    "/api/task/finance": {"finance"},
+}
+
+_EXPORT_TOPIC_PAGES = {
+    "business": {"business"},
+    "annual": {"annual"},
+    "product": {"product"},
+    "own_magazines": {"own_magazines"},
+    "own-magazines": {"own_magazines"},
+    "user": {"user"},
+    "region": {"region"},
+    "channel": {"channel"},
+    "subscription": {"subscription"},
+    "unrenewed": {"subscription"},
+    "pay": {"pay"},
+    "unpaid": {"pay"},
+    "school": {"school"},
+    "silent_merchants": {"silent_merchants"},
+    "silent-merchants": {"silent_merchants"},
+}
+
+
 def api_allowed(user: dict, method: str, path: str) -> bool:
-    """是否允许该用户访问此 API。管理员放行全部。"""
+    """菜单驱动 API 权限校验（默认拒绝）。"""
     if not user:
         return False
-    role = user.get("role")
-    if role == "admin":
+    m = (method or "GET").upper()
+    if path in _COMMON_AUTH_PATHS:
+        return True
+    if bool(user.get("is_superadmin")):
         return True
 
-    # 运营看板数据：运营可看
-    if path.startswith("/api/stats/"):
-        return role == "ops"
-
-    # 运营分析（经营/商品/用户/区域/渠道/大屏）与明细导出：运营可看、可导出
-    if path.startswith("/api/analytics/") or path.startswith("/api/export/"):
-        return role == "ops"
-
-    # 调度器状态：仅管理员（管理员在前面已放行）
-    if path.startswith("/api/scheduler/"):
+    pages = set(user.get("pages") or [])
+    if not pages:
         return False
 
-    # 平台工程：审计日志仅管理员；数据质量查看运营可看、手动校验仅管理员（管理员已放行）
-    if path.startswith("/api/audit/"):
+    # 仅超级管理员可访问：调度、审计、手动触发 DQ 校验
+    if path.startswith("/api/scheduler/") or path.startswith("/api/audit/"):
         return False
     if path == "/api/dq/run":
         return False
+
+    # 用户管理
+    if path == "/api/users" or path.startswith("/api/users/"):
+        return "users" in pages
+
+    # 平台运维：DQ 只读查看、周报/月报
     if path.startswith("/api/dq/"):
-        return role == "ops"
-
-    # 报表订阅：生成、列表、下载仅运营可访问（管理员在前面已放行）
+        return m == "GET" and "platform" in pages
     if path.startswith("/api/reports/"):
-        return role == "ops"
+        return "platform" in pages
 
-    # 目标管理 / 预警 / 预测 / RFM：运营可看可设（设置留审计），管理员已放行
-    if path.startswith("/api/targets"):
-        return role == "ops"
+    # 目标管理
+    if path == "/api/targets" or path.startswith("/api/targets/"):
+        return "targets" in pages
 
-    # 异常名单运营跟进留痕：运营与管理员可读写（写操作留审计）
-    if path.startswith("/api/ops/followups"):
-        return role == "ops"
+    # 跟进记录：沉默商户 / 期满续订 / 支付转化 任一菜单可读写
+    if path == "/api/ops/followups" or path.startswith("/api/ops/followups/"):
+        return bool(pages & {"silent_merchants", "subscription", "pay"})
 
-    # 报表文件列表与下载：仅财务（管理员在前面已放行）
-    if path in ("/api/files", "/api/download"):
-        return role == "finance"
+    # 运营概览与大屏共享的 /api/stats/*
+    if path in _STATS_SHARED_PATHS:
+        return bool(pages & {"dashboard", "screen"})
 
-    # 财务配置：仅财务与管理员
-    if path == "/api/config":
-        return role == "finance"
+    # 报表与导出共享接口
+    if path in _REPORT_SHARED_PATHS:
+        return bool(pages & set(REPORT_MENU_KEYS))
 
-    # 任务执行与状态/清日志：仅财务与管理员
-    if path.startswith("/api/task/"):
-        return role == "finance"
+    # 精确匹配业务接口
+    required = _EXACT_PATH_PAGES.get(path)
+    if required is not None:
+        return bool(pages & required)
 
-    # 打开本地输出目录：仅财务
-    if path == "/api/open-dir":
-        return role == "finance"
+    # 导出主题接口
+    if path.startswith("/api/export/"):
+        topic = path[len("/api/export/"):].strip("/").lower()
+        exp_pages = _EXPORT_TOPIC_PAGES.get(topic)
+        return bool(exp_pages and (pages & exp_pages))
 
-    # 显式白名单：通用认证与基础字典接口
-    if path in ("/api/auth/me", "/api/auth/logout", "/api/periods", "/api/merchants"):
-        return True
-
-    # P1-02：兜底默认拒绝，避免新增敏感接口被默认放行
     return False
 
 
+def _cli_init_admin(args):
+    ensure_user_table()
+    username = str(args.username or "").strip().lower()
+    if not USERNAME_RE.match(username):
+        print("错误：用户名须为 3-32 位字母/数字/._-", file=sys.stderr)
+        sys.exit(1)
+    pw = args.password
+    if not pw:
+        pw = getpass.getpass(f"请输入 {username} 的密码（{MIN_PASSWORD_LEN}-{MAX_PASSWORD_LEN} 位）: ")
+        pw2 = getpass.getpass("请再次确认密码: ")
+        if pw != pw2:
+            print("错误：两次输入的密码不一致", file=sys.stderr)
+            sys.exit(1)
+    if len(pw) < MIN_PASSWORD_LEN or len(pw) > MAX_PASSWORD_LEN:
+        print(f"错误：密码长度须在 {MIN_PASSWORD_LEN}-{MAX_PASSWORD_LEN} 位之间", file=sys.stderr)
+        sys.exit(1)
+    display_name = str(args.name or username).strip() or username
+    salt, pw_hash = hash_password(pw)
+
+    import core_service
+    conn = core_service.get_db_connection(core_service.DB_CONFIG, pooled=False)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(f"SELECT id FROM {USER_TABLE} WHERE username = %s LIMIT 1", (username,))
+            existing = cur.fetchone()
+            if existing:
+                if not args.reset_password:
+                    print(f"错误：账号 '{username}' 已存在；如需重置密码请加 --reset-password", file=sys.stderr)
+                    sys.exit(1)
+                cur.execute(
+                    f"UPDATE {USER_TABLE} SET password_salt = %s, password_hash = %s, is_superadmin = 1, "
+                    f"status = 1, display_name = %s, updated_by = 'cli' WHERE username = %s",
+                    (salt, pw_hash, display_name, username),
+                )
+                conn.commit()
+                invalidate_user_cache(username)
+                print(f"[OK] 已重置超级管理员 '{username}' 的密码并恢复启用。")
+            else:
+                cur.execute(
+                    f"INSERT INTO {USER_TABLE} "
+                    f"(username, display_name, password_salt, password_hash, is_superadmin, status, menu_permissions, remark, created_by, updated_by) "
+                    f"VALUES (%s, %s, %s, %s, 1, 1, %s, 'CLI 初始化超管', 'cli', 'cli')",
+                    (username, display_name, salt, pw_hash, json.dumps(ALL_MENU_KEYS)),
+                )
+                conn.commit()
+                invalidate_user_cache(username)
+                print(f"[OK] 已创建超级管理员 '{username}'。")
+    finally:
+        conn.close()
+
+
 if __name__ == "__main__":
-    # 生成新密码的 salt/hash：
-    #   python auth_service.py hash <新密码>
-    if len(sys.argv) >= 3 and sys.argv[1] == "hash":
-        pw = sys.argv[2]
-        salt = os.urandom(16).hex()
-        print(json.dumps({"salt": salt, "hash": _hash_password(pw, salt)}, ensure_ascii=False))
+    parser = argparse.ArgumentParser(description="独立账号认证管理工具")
+    sub = parser.add_subparsers(dest="cmd")
+
+    p_init = sub.add_parser("init-admin", help="创建或重置首个超级管理员账号")
+    p_init.add_argument("--username", required=True, help="登录账号（3-32 位字母/数字/._-）")
+    p_init.add_argument("--name", default="超级管理员", help="显示姓名")
+    p_init.add_argument("--password", default="", help="密码（建议留空由交互式输入）")
+    p_init.add_argument("--reset-password", action="store_true", help="账号已存在时重置密码并恢复启用")
+
+    p_hash = sub.add_parser("hash", help="生成 PBKDF2-HMAC-SHA256 盐与哈希")
+    p_hash.add_argument("password", help="待哈希明文密码")
+
+    cli_args = parser.parse_args()
+    if cli_args.cmd == "init-admin":
+        _cli_init_admin(cli_args)
+    elif cli_args.cmd == "hash":
+        s, h = hash_password(cli_args.password)
+        print(json.dumps({"salt": s, "hash": h}, ensure_ascii=False))
     else:
-        print("用法: python auth_service.py hash <新密码>")
+        parser.print_help()

@@ -24,16 +24,15 @@ import stats_service  # noqa: E402
 
 class TestFixPlanInvariants(unittest.TestCase):
     def setUp(self):
-        auth_service.clear_user_cache()
+        auth_service.invalidate_user_cache()
         auth_service.clear_revoked_tokens()
-        self.addCleanup(auth_service.clear_user_cache)
+        self.addCleanup(auth_service.invalidate_user_cache)
         self.addCleanup(auth_service.clear_revoked_tokens)
 
     def test_be01_prod_requires_strong_token_secret(self):
         env = {k: v for k, v in os.environ.items() if not k.startswith("QRZD_")}
         env["QRZD_ENV"] = "prod"
         env["QRZD_TOKEN_SECRET"] = "short"
-        env["QRZD_SHIRO_SALT"] = "some-salt"
         r = subprocess.run(
             [sys.executable, "-c", "import auth_service"],
             capture_output=True, text=True, env=env, cwd=BACKEND_DIR,
@@ -41,24 +40,14 @@ class TestFixPlanInvariants(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("QRZD_TOKEN_SECRET", r.stderr + r.stdout)
 
-    def test_be02_prod_requires_shiro_salt(self):
-        env = {k: v for k, v in os.environ.items() if not k.startswith("QRZD_")}
-        env["QRZD_ENV"] = "prod"
-        env["QRZD_TOKEN_SECRET"] = "x" * 40
-        env["QRZD_SHIRO_SALT"] = ""
-        r = subprocess.run(
-            [sys.executable, "-c", "import auth_service"],
-            capture_output=True, text=True, env=env, cwd=BACKEND_DIR,
-        )
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn("QRZD_SHIRO_SALT", r.stderr + r.stdout)
-
-    def test_be03_rbac_explicit_whitelist(self):
-        with patch.dict(os.environ, {"QRZD_ADMIN_USERS": "boss", "QRZD_OPS_USERS": "op1", "QRZD_FINANCE_USERS": "fn1"}):
-            self.assertEqual(auth_service._role_for_admin_record("boss"), "admin")
-            self.assertEqual(auth_service._role_for_admin_record("op1"), "ops")
-            self.assertEqual(auth_service._role_for_admin_record("fn1"), "finance")
-            self.assertIsNone(auth_service._role_for_admin_record("random_internal"))
+    def test_be03_menu_driven_rbac_default_deny(self):
+        user = {"is_superadmin": False, "pages": ["dashboard", "business"]}
+        self.assertTrue(auth_service.api_allowed(user, "GET", "/api/stats/overview"))
+        self.assertTrue(auth_service.api_allowed(user, "GET", "/api/analytics/business"))
+        self.assertFalse(auth_service.api_allowed(user, "GET", "/api/stats/silent-merchants"))
+        self.assertFalse(auth_service.api_allowed(user, "GET", "/api/analytics/pay"))
+        self.assertFalse(auth_service.api_allowed(user, "GET", "/api/users"))
+        self.assertFalse(auth_service.api_allowed(user, "GET", "/api/scheduler/status"))
 
     def test_be05_token_revocation_on_logout_and_refresh(self):
         u = auth_service.public_user("admin")

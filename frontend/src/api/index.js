@@ -664,3 +664,36 @@ export function getFollowupHistory(entityType, entityKey, limit = 30) {
   const qs = `entity_type=${encodeURIComponent(entityType)}&entity_key=${encodeURIComponent(entityKey)}&limit=${limit}`
   return request(`/api/ops/followups/history?${qs}`)
 }
+
+// ===== 独立用户管理与自助改密 =====
+export function getUsers(params = {}) {
+  const sp = new URLSearchParams()
+  if (params.q) sp.set('q', params.q)
+  if (params.status !== undefined && params.status !== null && params.status !== '') sp.set('status', String(params.status))
+  if (params.page) sp.set('page', String(params.page))
+  if (params.page_size) sp.set('page_size', String(params.page_size))
+  const qs = sp.toString()
+  return request(`/api/users${qs ? '?' + qs : ''}`)
+}
+
+export function createUser(payload) {
+  return request('/api/users', { method: 'POST', body: JSON.stringify(payload) })
+}
+
+export function updateUser(id, payload) {
+  return request(`/api/users/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(payload) })
+}
+
+export function resetUserPassword(id, newPassword) {
+  return request(`/api/users/${encodeURIComponent(id)}/reset-password`, {
+    method: 'POST',
+    body: JSON.stringify({ new_password: newPassword })
+  })
+}
+
+export function changePassword(oldPassword, newPassword) {
+  return request('/api/auth/change-password', {
+    method: 'POST',
+    body: JSON.stringify({ old_password: oldPassword, new_password: newPassword })
+  })
+}

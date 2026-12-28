@@ -11,12 +11,12 @@ import {
   CHART_COLORS, MONO_FONT, BASE_TOOLTIP, SERIES_PALETTE,
   lineSeries, barSeries, donutOption, hbarRankOption
 } from '../utils/chartTheme'
-import { useStore } from '../store'
+import { useStore, hasPage } from '../store'
 import { useRouteState } from '../composables/useRouteState'
 
 const { state } = useStore()
 const { navigateTo } = useRouteState()
-const canDetail = computed(() => state.user?.role === 'admin')
+const canDetail = computed(() => hasPage('detail'))
 function goMerchantDetail(row) {
   navigateTo('detail', { merchant: row.name })
 }

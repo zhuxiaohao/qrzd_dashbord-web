@@ -7,13 +7,13 @@ import SkeletonBlock from '../components/SkeletonBlock.vue'
 import EmptyState from '../components/EmptyState.vue'
 import { fmtNum, fmtMoney, fmtGrowth, fmtPct, escapeHtml } from '../utils/format'
 import { CHART_COLORS, MONO_FONT, BASE_TOOLTIP, categoryAxis, valueAxis, topLegend, cartesianGrid, lineSeries, barSeries } from '../utils/chartTheme'
-import { useStore, showToast } from '../store'
+import { useStore, showToast, hasPage } from '../store'
 import { useRouteState } from '../composables/useRouteState'
 import { lockBodyScroll, registerEscHandler, createFocusTrap } from '../composables/useScrollLock'
 
 const { state } = useStore()
 const { navigateTo } = useRouteState()
-const isOps = computed(() => ['admin', 'ops'].includes(state.user?.role))
+const isOps = computed(() => hasPage('targets'))
 
 const loading = ref(false)
 const error = ref('')
