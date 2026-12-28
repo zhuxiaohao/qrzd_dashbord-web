@@ -6,6 +6,10 @@ import pymysql
 import auth_service
 import core_service
 
+class ConflictError(ValueError):
+    """资源冲突错误（如账号重复，映射 HTTP 409）。"""
+
+
 USER_TABLE = auth_service.USER_TABLE
 
 
@@ -154,7 +158,7 @@ def create_user(actor: dict, payload: dict) -> dict:
         with conn.cursor() as cur:
             cur.execute(f"SELECT id FROM {USER_TABLE} WHERE username = %s LIMIT 1", (username,))
             if cur.fetchone():
-                raise ValueError(f"账号「{username}」已存在")
+                raise ConflictError(f"账号「{username}」已存在")
             try:
                 cur.execute(
                     f"INSERT INTO {USER_TABLE} "
@@ -168,7 +172,7 @@ def create_user(actor: dict, payload: dict) -> dict:
                 )
             except pymysql.err.IntegrityError as ex:
                 if getattr(ex, "args", None) and ex.args[0] == 1062:
-                    raise ValueError(f"账号「{username}」已存在")
+                    raise ConflictError(f"账号「{username}」已存在")
                 raise
             new_id = cur.lastrowid
             cur.execute(
@@ -224,7 +228,7 @@ def update_user(actor: dict, user_id: int, payload: dict) -> dict:
                         (cand, uid),
                     )
                     if cur.fetchone():
-                        raise ValueError(f"账号「{cand}」已存在")
+                        raise ConflictError(f"账号「{cand}」已存在")
                     new_username = cand
 
             new_display = target["display_name"]
@@ -273,7 +277,7 @@ def update_user(actor: dict, user_id: int, payload: dict) -> dict:
                 )
             except pymysql.err.IntegrityError as ex:
                 if getattr(ex, "args", None) and ex.args[0] == 1062:
-                    raise ValueError(f"账号「{new_username}」已存在")
+                    raise ConflictError(f"账号「{new_username}」已存在")
                 raise
             cur.execute(
                 f"SELECT id, username, display_name, is_superadmin, status, menu_permissions, "

@@ -132,7 +132,7 @@ watch(() => state.lastLogId, async () => {
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
 }
 .jump-bottom-btn:hover { border-color: #60A5FA; color: #FFFFFF; }
-.console-body::-webkit-scrollbar-thumb { background: #334155; }
+.console-body::-webkit-scrollbar-thumb { background: var(--dark-border-strong); }
 .console-body .console-empty { color: #94A3B8; }
 .console-body .log-line {
   display: flex;

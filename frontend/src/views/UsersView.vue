@@ -7,6 +7,7 @@ import SkeletonBlock from '../components/SkeletonBlock.vue'
 import EmptyState from '../components/EmptyState.vue'
 import { useStore, showToast, isSuperadmin } from '../store'
 import { lockBodyScroll, registerEscHandler, createFocusTrap } from '../composables/useScrollLock'
+import { clearAnalyticsCache } from '../composables/useAnalytics'
 
 const { state } = useStore()
 const actorIsSuper = computed(() => isSuperadmin())
@@ -356,6 +357,7 @@ async function submitForm() {
       if (res?.token) api.replaceToken(res.token)
       if (res?.user) {
         state.user = res.user
+        clearAnalyticsCache()
       } else if (res?.item && String(res.item.username || '').toLowerCase() === actorUsername.value && state.user) {
         state.user = {
           ...state.user,
@@ -365,6 +367,7 @@ async function submitForm() {
           is_superadmin: !!res.item.is_superadmin,
           pages: [...(res.item.menu_permissions || [])]
         }
+        clearAnalyticsCache()
       }
       showToast(`已更新账号 ${res?.item?.username || form.value.username.trim()}`, 'success')
     }
@@ -394,6 +397,7 @@ async function toggleUserStatus(row) {
         is_superadmin: !!res.item.is_superadmin,
         pages: [...(res.item.menu_permissions || [])]
       }
+      clearAnalyticsCache()
     }
     showToast(`已${nextStatus === 1 ? '启用' : '禁用'}账号 ${row.username}`, 'success')
     loadUsers()
@@ -544,7 +548,7 @@ onUnmounted(() => {
               <td>{{ row.display_name || '—' }}</td>
               <td>
                 <div class="perm-cell">
-                  <span v-if="row.is_superadmin" class="perm-badge is-super">全部权限 · 超管</span>
+                  <span v-if="row.is_superadmin" class="perm-badge is-super">全部权限 · 超级管理员</span>
                   <template v-else>
                     <span class="perm-count mono">已授权 {{ (row.menu_permissions || []).length }}/{{ menuCatalog.length || 19 }} 项</span>
                     <div class="perm-pills">
@@ -716,6 +720,7 @@ onUnmounted(() => {
                         v-for="item in grp.items"
                         :key="item.key"
                         class="u-perm-card"
+                        :title="item.label + ' (' + item.key + ')'"
                         :class="{ checked: form.menu_permissions.includes(item.key), disabled: !canToggleMenuKey(item.key) }"
                       >
                         <input
@@ -850,7 +855,6 @@ onUnmounted(() => {
   line-height: 1;
 }
 .users-search-clear:hover { background: var(--surface-hover); color: var(--text-main); }
-.table-scroll.is-refetching { opacity: 0.58; pointer-events: none; transition: opacity 0.2s var(--ease-out-expo); }
 .user-cell-name { font-weight: 600; color: var(--text-main); }
 .tag-self {
   margin-left: 6px;
@@ -913,7 +917,7 @@ onUnmounted(() => {
   position: fixed;
   inset: 0;
   z-index: var(--z-modal);
-  background: rgba(15, 23, 42, 0.42);
+  background: var(--overlay-bg);
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
   display: flex;
@@ -981,8 +985,7 @@ onUnmounted(() => {
 }
 .u-perm-groups { display: flex; flex-direction: column; gap: 12px; }
 .u-perm-group {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius-control);
   padding: 12px;
   background: var(--surface-subtle);
 }

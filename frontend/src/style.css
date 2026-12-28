@@ -15,24 +15,29 @@
   --surface-hover: #F1F5F9;
   --glass-bg: rgba(255, 255, 255, 0.84);
   --border: #E2E8F0;
-  --border-subtle: #F1F5F9;
+  --border-subtle: #E8EEF5;
 
   --text-main: #0F172A;
   --text-sub: #334155;
-  --text-muted: #64748B;
+  --text-muted: #475569;
   --text-faint: #64748B;
 
   /* 语义状态色（仅用于数据状态、涨跌与告警，不作装饰） */
-  --status-ok: #059669;
+  --status-ok: #047857;
   --status-ok-bg: #F0FDF4;
   --status-ok-border: #BBF7D0;
   --status-warn: #B45309;
   --status-warn-bg: #FFFBEB;
   --status-warn-border: #FDE68A;
   --status-err: #DC2626;
+  --status-err-text: #B91C1C;
   --status-err-hover: #B91C1C;
   --status-err-bg: #FEF2F2;
   --status-err-border: #FECACA;
+  --status-info: var(--primary);
+  --status-info-bg: var(--primary-soft);
+  --status-info-border: var(--primary-border);
+  --overlay-bg: rgba(15, 23, 42, 0.40);
 
   /* 角色语义色（超管徽章与提示框） */
   --role-super-bg: #F3E8FF;
@@ -668,7 +673,9 @@ textarea:focus-visible {
 .drawer-body,
 .file-list,
 .ss-list,
-.u-dialog-body {
+.u-dialog-body,
+.fu-body,
+.table-scroll {
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) transparent;
 }
@@ -676,7 +683,9 @@ textarea:focus-visible {
 .drawer-body::-webkit-scrollbar,
 .file-list::-webkit-scrollbar,
 .ss-list::-webkit-scrollbar,
-.u-dialog-body::-webkit-scrollbar {
+.u-dialog-body::-webkit-scrollbar,
+.fu-body::-webkit-scrollbar,
+.table-scroll::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
@@ -684,7 +693,9 @@ textarea:focus-visible {
 .drawer-body::-webkit-scrollbar-thumb,
 .file-list::-webkit-scrollbar-thumb,
 .ss-list::-webkit-scrollbar-thumb,
-.u-dialog-body::-webkit-scrollbar-thumb {
+.u-dialog-body::-webkit-scrollbar-thumb,
+.fu-body::-webkit-scrollbar-thumb,
+.table-scroll::-webkit-scrollbar-thumb {
   background: var(--scrollbar-thumb);
   border-radius: var(--radius-pill);
 }
@@ -1268,7 +1279,7 @@ select.ipt {
   border: 1px solid var(--primary);
   border-radius: var(--radius-control);
   height: var(--control-h-md);
-  padding: 0 18px;
+  padding: 0 16px;
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
@@ -1289,7 +1300,7 @@ select.ipt {
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
   height: var(--control-h-md);
-  padding: 0 14px;
+  padding: 0 16px;
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
@@ -1875,13 +1886,13 @@ select.ipt {
     transform: translateX(-100%);
     visibility: hidden;
     box-shadow: none;
-    transition: transform 0.28s var(--ease-out-expo), visibility 0s linear 0.28s;
+    transition: transform 0.28s var(--ease-out-expo), box-shadow 0.28s var(--ease-out-expo), visibility 0s linear 0.28s;
   }
   .sidebar.open {
     transform: translateX(0);
     visibility: visible;
     box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
-    transition: transform 0.28s var(--ease-out-expo), visibility 0s linear 0s;
+    transition: transform 0.28s var(--ease-out-expo), box-shadow 0.28s var(--ease-out-expo), visibility 0s linear 0s;
   }
   .topbar {
     height: 52px;
@@ -2201,6 +2212,7 @@ select.ipt {
 .toast-slide-enter-active, .toast-slide-leave-active {
   transition: opacity 220ms var(--ease-out-expo), transform 220ms var(--ease-out-expo);
 }
+.toast-slide-leave-active { position: absolute; width: 100%; }
 .toast-slide-enter-from, .toast-slide-leave-to { opacity: 0; transform: translateX(16px) translateY(6px); }
 .toast-slide-move { transition: transform 220ms var(--ease-out-expo); }
 
@@ -2213,10 +2225,17 @@ select.ipt {
 .chip:active:not(:disabled),
 .seg-btn:active:not(:disabled),
 .nav-item:active:not(:disabled),
+.nav-section-title:active:not(:disabled),
 .icon-btn:active:not(:disabled),
 .btn-logout:active:not(:disabled),
 .sidebar-collapse-btn:active:not(:disabled),
-.fu-status-pill:active:not(:disabled) {
+.fu-status-pill:active:not(:disabled),
+.module-card:active:not(:disabled),
+.kpi-card-pro.is-interactive:active,
+.toast-close:active:not(:disabled),
+.menu-toggle-btn:active:not(:disabled),
+.sidebar-close-btn:active:not(:disabled),
+.btn-more:active:not(:disabled) {
   transform: scale(0.985);
 }
 .inline-bar-track {

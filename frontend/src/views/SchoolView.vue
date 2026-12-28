@@ -298,7 +298,7 @@ function rankClass(n) {
       <div class="bento-grid">
         <div class="card chart-card span-5">
           <div class="chart-head">
-            <div class="card-title"><Icon name="chart" />学校 GMV TOP10</div>
+            <div class="card-title"><Icon name="chart" />学校 GMV TOP 10</div>
             <span class="school-hint">点击右侧联动</span>
           </div>
           <EChart
@@ -314,7 +314,7 @@ function rankClass(n) {
 
         <div class="card chart-card span-7">
           <div class="chart-head">
-            <div class="card-title"><Icon name="building" />学校排行 TOP20 <span class="meta">点击行查看档案</span></div>
+            <div class="card-title"><Icon name="building" />学校排行 TOP 20 <span class="meta">点击行查看档案</span></div>
             <button class="btn-more" @click="openSchoolDrawer">查看更多 <Icon name="chevron" :size="13" /></button>
           </div>
           <div class="table-scroll table-scroll-y table-sticky-first school-table">

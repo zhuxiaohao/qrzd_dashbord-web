@@ -591,10 +591,15 @@ def _parse_strict_date_param(val, name="date"):
 
 def validate_date_range_params(start=None, end=None):
     """仅校验显式传入的 start/end 是否合法（供路由先做 400 判定，不触发数据查询）。"""
-    if start:
-        _parse_strict_date_param(start, "start")
-    if end:
-        _parse_strict_date_param(end, "end")
+    has_start = bool(start and str(start).strip())
+    has_end = bool(end and str(end).strip())
+    if has_start != has_end:
+        raise ValueError("start 与 end 须同时提供")
+    if has_start:
+        s_day = _parse_strict_date_param(start, "start")
+        e_day = _parse_strict_date_param(end, "end")
+        if s_day > e_day:
+            raise ValueError("start 不能晚于 end")
 
 
 def _wide_sum(start, end):
@@ -3608,7 +3613,9 @@ def get_merchants_page(page=1, page_size=20, q="", channel=""):
 
     rows = _cache("all_merchants_rank", TTL_HISTORY, load_all)
     ch_f = (channel or "").strip().lower()
-    if ch_f in ("abc", "llpay"):
+    if ch_f:
+        if ch_f not in ("abc", "llpay"):
+            raise ValueError(f"不支持的渠道筛选值: {channel}")
         rows = [r for r in rows if r["channel"] == ch_f]
     kw = (q or "").strip().lower()
     if kw:
@@ -4194,10 +4201,14 @@ def _load_silent_merchants_filtered(q="", channel="", level="", min_days=30):
 
     rows = _cache(f"silent_merchants:{min_days}", TTL_HISTORY, load_all)
     ch_f = (channel or "").strip().lower()
-    if ch_f in ("abc", "llpay"):
+    if ch_f:
+        if ch_f not in ("abc", "llpay"):
+            raise ValueError(f"不支持的渠道筛选值: {channel}")
         rows = [r for r in rows if r["channel"] == ch_f]
     lv_f = (level or "").strip().lower()
-    if lv_f in ("warn", "high", "danger"):
+    if lv_f:
+        if lv_f not in ("warn", "high", "danger"):
+            raise ValueError(f"不支持的沉默等级筛选值: {level}")
         rows = [r for r in rows if r["level"] == lv_f]
     kw = (q or "").strip().lower()
     if kw:

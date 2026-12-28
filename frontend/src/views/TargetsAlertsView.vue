@@ -460,7 +460,7 @@ function jumpToAlert(alert) {
 }
 .badge-ok { background: var(--status-ok-bg); color: var(--status-ok); }
 .badge-warn { background: var(--status-warn-bg); color: var(--status-warn); }
-.badge-neutral { background: var(--border); color: var(--text-sub); }
+.badge-neutral { background: var(--surface-hover); color: var(--text-sub); }
 .projected { margin-top: 2px; }
 .target-track { position: relative; height: 8px; background: var(--border); border-radius: var(--radius-pill); margin-top: 12px; overflow: visible; }
 .target-fill { height: 100%; border-radius: var(--radius-pill); transition: width 900ms var(--ease-out-expo); }
@@ -505,8 +505,9 @@ function jumpToAlert(alert) {
   position: fixed;
   inset: 0;
   z-index: var(--z-modal);
-  background: rgba(15, 23, 42, 0.42);
+  background: var(--overlay-bg);
   backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -527,5 +528,7 @@ function jumpToAlert(alert) {
   .alert-meta-col { margin-left: auto; flex-direction: row; align-items: center; gap: 10px; }
   .tm-foot { flex-direction: column; align-items: stretch; }
   .tm-actions .btn-primary, .tm-actions .btn-outline { flex: 1; justify-content: center; }
+  .tm-mask { align-items: flex-end; padding: 0; }
+  .tm-dialog { width: 100%; border-radius: var(--radius-modal) var(--radius-modal) 0 0; padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
 }
 </style>

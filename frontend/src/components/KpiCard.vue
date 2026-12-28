@@ -14,6 +14,7 @@ const props = defineProps({
   invertDelta: { type: Boolean, default: false },
   badge: { type: String, default: '' },
   badgeTone: { type: String, default: 'neutral' },
+  tone: { type: String, default: 'default' },
   caption: { type: String, default: '' },
   icon: { type: String, default: '' },
   danger: { type: Boolean, default: false },
@@ -77,12 +78,15 @@ const deltaInfo = computed(() => {
 <template>
   <div
     class="kpi-card kpi-card-pro stagger-in"
-    :class="{
-      'is-interactive': interactive,
-      'is-active': active,
-      'is-danger': danger,
-      'is-pulse': pulse
-    }"
+    :class="[
+      tone && tone !== 'default' ? 'tone-' + tone : '',
+      {
+        'is-interactive': interactive,
+        'is-active': active,
+        'is-danger': danger,
+        'is-pulse': pulse
+      }
+    ]"
     :style="{ '--i': staggerIndex }"
     :role="interactive ? 'button' : undefined"
     :tabindex="interactive ? 0 : undefined"
@@ -182,4 +186,9 @@ const deltaInfo = computed(() => {
   background: var(--status-err);
 }
 .is-interactive:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.tone-primary .kpi-value { color: var(--primary); }
+.tone-ok .kpi-value { color: var(--status-ok); }
+.tone-warn .kpi-value { color: var(--status-warn); }
+.tone-err .kpi-value { color: var(--status-err-text); }
+.tone-neutral .kpi-value { color: var(--text-sub); }
 </style>

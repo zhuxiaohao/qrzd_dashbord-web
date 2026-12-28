@@ -16,10 +16,10 @@ const emit = defineEmits(['close', 'saved'])
 
 const { state, showToast } = useStore()
 const STATUS_OPTIONS = [
-  { value: 'pending', label: '待跟进', color: '#94A3B8' },
-  { value: 'following', label: '跟进中', color: '#2563EB' },
-  { value: 'recovered', label: '已恢复', color: '#10B981' },
-  { value: 'churned', label: '确认流失', color: '#EF4444' }
+  { value: 'pending', label: '待跟进', color: 'var(--text-faint)' },
+  { value: 'following', label: '跟进中', color: 'var(--primary)' },
+  { value: 'recovered', label: '已恢复', color: 'var(--status-ok)' },
+  { value: 'churned', label: '确认流失', color: 'var(--status-err)' }
 ]
 const STATUS_LABELS = Object.fromEntries(STATUS_OPTIONS.map(o => [o.value, o.label]))
 
@@ -244,7 +244,7 @@ async function submit() {
   position: fixed;
   inset: 0;
   z-index: var(--z-modal);
-  background: rgba(15, 23, 42, 0.42);
+  background: var(--overlay-bg);
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
   display: flex;
@@ -366,7 +366,7 @@ async function submit() {
 .fu-tl-time { font-size: 11px; color: var(--text-muted); }
 .fu-tl-meta { display: flex; gap: 10px; flex-wrap: wrap; font-size: 11px; color: var(--text-muted); margin-top: 2px; }
 .fu-tl-note { margin: 4px 0 0; color: var(--text-main); line-height: 1.45; word-break: break-word; }
-@media (max-width: 480px) {
+@media (max-width: 768px) {
   .fu-mask { align-items: flex-end; padding: 0; }
   .fu-dialog { width: 100%; border-radius: var(--radius-modal) var(--radius-modal) 0 0; max-height: 90dvh; padding-bottom: env(safe-area-inset-bottom); }
 }

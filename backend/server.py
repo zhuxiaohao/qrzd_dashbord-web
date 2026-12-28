@@ -52,7 +52,7 @@ import dq as dq_mod  # noqa: E402
 import report_service  # noqa: E402
 import scheduler as scheduler_mod  # noqa: E402
 
-from fastapi import FastAPI, HTTPException, Query, Request, Response  # noqa: E402
+from fastapi import FastAPI, HTTPException, Path, Query, Request, Response  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
 from starlette.concurrency import run_in_threadpool  # noqa: E402
@@ -713,7 +713,7 @@ def api_change_password(req: ChangePasswordRequest, request: Request):
 
 @app.get("/api/users")
 def api_users_list(
-    q: Optional[str] = Query(""),
+    q: Optional[str] = Query("", max_length=100),
     status: Optional[str] = Query(None),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=200),
@@ -733,6 +733,8 @@ def api_users_create(req: UserCreateRequest, request: Request):
     try:
         item = user_service.create_user(actor, req.model_dump())
         return {"ok": True, "item": item}
+    except user_service.ConflictError as ex:
+        raise HTTPException(status_code=409, detail=str(ex))
     except PermissionError as ex:
         raise HTTPException(status_code=403, detail=str(ex))
     except ValueError as ex:
@@ -740,25 +742,27 @@ def api_users_create(req: UserCreateRequest, request: Request):
 
 
 @app.put("/api/users/{user_id}")
-def api_users_update(user_id: int, req: UserUpdateRequest, request: Request):
+def api_users_update(req: UserUpdateRequest, request: Request, user_id: int = Path(..., ge=1)):
     """编辑用户信息、启禁用与菜单权限。"""
     actor = getattr(request.state, "user", None) or {}
     try:
         actor_name = str(actor.get("username") or "").strip().lower()
         item = user_service.update_user(actor, user_id, req.model_dump(exclude_unset=True))
         resp = {"ok": True, "item": item}
-        # 若修改了当前登录账号自身的登录名，吊销旧 token 并签发新 token
+        # 若修改了当前登录账号自身的登录名，先查询解包并签发新 token，再吊销旧 token
         if actor.get("id") and int(actor.get("id")) == int(user_id) and str(item.get("username") or "").strip().lower() != actor_name:
             auth_header = request.headers.get("authorization", "")
             old_token = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else ""
-            if old_token:
-                auth_service.revoke_token_jti(old_token)
-            row = auth_service._get_cached_user_row(item["username"], use_cache=False)
-            if row:
+            row, err = auth_service._get_cached_user_row(item["username"], use_cache=False)
+            if err is None and row:
                 new_user = auth_service._row_to_user(row)
                 resp["token"] = auth_service.create_token(new_user)
                 resp["user"] = auth_service.sanitize_public_user(new_user)
+                if old_token:
+                    auth_service.revoke_token_jti(old_token)
         return resp
+    except user_service.ConflictError as ex:
+        raise HTTPException(status_code=409, detail=str(ex))
     except PermissionError as ex:
         raise HTTPException(status_code=403, detail=str(ex))
     except LookupError as ex:
@@ -768,7 +772,7 @@ def api_users_update(user_id: int, req: UserUpdateRequest, request: Request):
 
 
 @app.post("/api/users/{user_id}/reset-password")
-def api_users_reset_password(user_id: int, req: UserResetPasswordRequest, request: Request):
+def api_users_reset_password(req: UserResetPasswordRequest, request: Request, user_id: int = Path(..., ge=1)):
     """管理员重置指定账号密码（旧 Token 自动失效）。"""
     actor = getattr(request.state, "user", None) or {}
     try:
@@ -783,7 +787,7 @@ def api_users_reset_password(user_id: int, req: UserResetPasswordRequest, reques
 
 
 @app.delete("/api/users/{user_id}")
-def api_users_delete(user_id: int, request: Request):
+def api_users_delete(request: Request, user_id: int = Path(..., ge=1)):
     """删除指定账号（禁止删除内置 admin、自身或最后一个启用态超管）。"""
     actor = getattr(request.state, "user", None) or {}
     try:
@@ -1085,24 +1089,30 @@ def api_analytics_school_detail(school_id: int = Query(..., ge=1), days: int = Q
 def api_stats_merchants_page(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=200),
-    q: Optional[str] = Query(""),
+    q: Optional[str] = Query("", max_length=100),
     channel: Optional[str] = Query(""),
 ):
-    return {"ok": True, "data": stats_service.get_merchants_page(page=page, page_size=page_size, q=q, channel=channel)}
+    try:
+        return {"ok": True, "data": stats_service.get_merchants_page(page=page, page_size=page_size, q=q, channel=channel)}
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
 
 
 @app.get("/api/stats/silent-merchants")
 def api_stats_silent_merchants(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=200),
-    q: Optional[str] = Query(""),
+    q: Optional[str] = Query("", max_length=100),
     channel: Optional[str] = Query(""),
     level: Optional[str] = Query(""),
     min_days: int = Query(30, ge=1, le=3650),
 ):
     """沉默商户监控：按最后有订单日期分级，支持筛选与分页。"""
-    return {"ok": True, "data": stats_service.get_silent_merchants(
-        page=page, page_size=page_size, q=q, channel=channel, level=level, min_days=min_days)}
+    try:
+        return {"ok": True, "data": stats_service.get_silent_merchants(
+            page=page, page_size=page_size, q=q, channel=channel, level=level, min_days=min_days)}
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
 
 
 @app.get("/api/analytics/schools")
@@ -1112,7 +1122,7 @@ def api_analytics_schools_page(
     end: Optional[str] = Query(None),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=200),
-    q: Optional[str] = Query(""),
+    q: Optional[str] = Query("", max_length=100),
 ):
     try:
         return {"ok": True, "data": stats_service.get_schools_page(days=days, start=start, end=end, page=page, page_size=page_size, q=q)}
@@ -1128,7 +1138,7 @@ def api_analytics_product_rank_page(
     end: Optional[str] = Query(None),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=200),
-    q: Optional[str] = Query(""),
+    q: Optional[str] = Query("", max_length=100),
 ):
     try:
         return {"ok": True, "data": stats_service.get_product_rank_page(dim=dim, days=days, start=start, end=end, page=page, page_size=page_size, q=q)}
@@ -1145,7 +1155,7 @@ def api_analytics_region_rank_page(
     end: Optional[str] = Query(None),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=200),
-    q: Optional[str] = Query(""),
+    q: Optional[str] = Query("", max_length=100),
 ):
     norm_level = (level or "").strip().lower()
     if norm_level not in ("province", "city"):
@@ -1163,7 +1173,7 @@ def api_analytics_subscription_schools_page(
     end: Optional[str] = Query(None),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=200),
-    q: Optional[str] = Query(""),
+    q: Optional[str] = Query("", max_length=100),
 ):
     try:
         return {"ok": True, "data": stats_service.get_subscription_schools_page(days=days, start=start, end=end, page=page, page_size=page_size, q=q)}
@@ -1178,7 +1188,7 @@ def api_analytics_unpaid_page(
     end: Optional[str] = Query(None),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=200),
-    q: Optional[str] = Query(""),
+    q: Optional[str] = Query("", max_length=100),
 ):
     try:
         return {"ok": True, "data": stats_service.get_unpaid_orders_page(days=days, start=start, end=end, page=page, page_size=page_size, q=q)}
@@ -1191,7 +1201,7 @@ def api_analytics_unrenewed_page(
     month: str = Query(...),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=200),
-    q: Optional[str] = Query(""),
+    q: Optional[str] = Query("", max_length=100),
 ):
     try:
         return {"ok": True, "data": stats_service.get_unrenewed_accounts_page(month=month, page=page, page_size=page_size, q=q)}
@@ -1209,7 +1219,7 @@ def api_export(
     start: Optional[str] = Query(None),
     end: Optional[str] = Query(None),
     month: Optional[str] = Query(None),
-    q: Optional[str] = Query(""),
+    q: Optional[str] = Query("", max_length=100),
     channel: Optional[str] = Query(""),
     level: Optional[str] = Query(""),
     min_days: int = Query(30, ge=1, le=3650),
@@ -1309,7 +1319,7 @@ def api_audit_recent(limit: int = Query(100, ge=1, le=500)):
 def api_audit_page(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=200),
-    q: Optional[str] = Query(""),
+    q: Optional[str] = Query("", max_length=100),
     method: Optional[str] = Query(""),
     status_min: Optional[int] = Query(None, ge=100, le=599),
     start: Optional[str] = Query(None),

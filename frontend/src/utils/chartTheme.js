@@ -14,8 +14,9 @@ export const CHART_COLORS = {
   slateDark: '#334155',
   gridLine: '#F1F5F9',
   axisLine: '#E2E8F0',
-  // 语义告警/成功/退款（仅用于状态、涨跌与告警）
-  success: '#10B981',
+  // 语义告警/成功/退款（仅用于状态、涨跌与告警；文字用 success，图形填充可用 successLight）
+  success: '#047857',
+  successLight: '#10B981',
   danger: '#DC2626',
   dangerSoft: 'rgba(220, 38, 38, 0.25)',
   // 深色大屏专用
@@ -229,7 +230,7 @@ export function hbarRankOption(items, opts = {}) {
             : value
         },
         rich: {
-          rank: { color: '#2563EB', fontWeight: 700, fontFamily: MONO_FONT },
+          rank: { color: CHART_COLORS.primary, fontWeight: 700, fontFamily: MONO_FONT },
           name: { color: CHART_COLORS.slateDark, fontWeight: 600 }
         }
       },
@@ -239,7 +240,7 @@ export function hbarRankOption(items, opts = {}) {
       name: seriesName, type: 'bar', data: arr.map(x => x.value),
       barWidth: '54%', animationDelay: idx => idx * 30,
       showBackground: true,
-      backgroundStyle: { color: '#F1F5F9', borderRadius: [0, 6, 6, 0] },
+      backgroundStyle: { color: CHART_COLORS.gridLine, borderRadius: [0, 6, 6, 0] },
       itemStyle: { color, borderRadius: [0, 6, 6, 0] },
       label: {
         show: true, position: 'right', color: CHART_COLORS.slate,

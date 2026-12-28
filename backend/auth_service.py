@@ -65,17 +65,17 @@ MENU_CATALOG = [
     {"key": "annual", "label": "年度对比", "group": "analytics", "group_label": "数据分析"},
     {"key": "product", "label": "商品分析", "group": "analytics", "group_label": "数据分析"},
     {"key": "own_magazines", "label": "自研杂志", "group": "analytics", "group_label": "数据分析"},
-    {"key": "user", "label": "用户分析", "group": "analytics", "group_label": "数据分析"},
+    {"key": "user", "label": "订阅用户", "group": "analytics", "group_label": "数据分析"},
     {"key": "region", "label": "区域分析", "group": "analytics", "group_label": "数据分析"},
-    {"key": "channel", "label": "渠道与质量", "group": "analytics", "group_label": "数据分析"},
+    {"key": "channel", "label": "渠道与退款", "group": "analytics", "group_label": "数据分析"},
     {"key": "subscription", "label": "期满续订", "group": "analytics", "group_label": "数据分析"},
     {"key": "pay", "label": "支付转化", "group": "analytics", "group_label": "数据分析"},
     {"key": "school", "label": "学校分析", "group": "analytics", "group_label": "数据分析"},
     {"key": "targets", "label": "目标与预警", "group": "analytics", "group_label": "数据分析"},
     {"key": "screen", "label": "监控大屏", "group": "analytics", "group_label": "数据分析"},
-    {"key": "platform", "label": "调度与审计", "group": "ops", "group_label": "平台运维"},
+    {"key": "platform", "label": "运维与审计", "group": "ops", "group_label": "平台运维"},
     {"key": "silent_merchants", "label": "沉默商户", "group": "ops", "group_label": "平台运维"},
-    {"key": "users", "label": "用户管理", "group": "ops", "group_label": "平台运维"},
+    {"key": "users", "label": "账号与权限", "group": "ops", "group_label": "平台运维"},
     {"key": "tax", "label": "税局报送", "group": "reports", "group_label": "报表与导出"},
     {"key": "detail", "label": "商户明细对账", "group": "reports", "group_label": "报表与导出"},
     {"key": "finance", "label": "财务对账导出", "group": "reports", "group_label": "报表与导出"},
@@ -91,7 +91,7 @@ _READONLY_PRESET_KEYS = ["dashboard", "business", "annual", "screen"]
 MENU_PRESETS = [
     {"key": "ops", "label": "运营预设", "pages": _OPS_PRESET_KEYS},
     {"key": "finance", "label": "财务预设", "pages": _FINANCE_PRESET_KEYS},
-    {"key": "readonly", "label": "只读看板", "pages": _READONLY_PRESET_KEYS},
+    {"key": "readonly", "label": "管理层看板", "pages": _READONLY_PRESET_KEYS},
 ]
 
 # 兼容角色标签（仅用于审计日志与展示兼容；鉴权一律以 is_superadmin / pages 为准）
@@ -831,7 +831,7 @@ def _cli_init_admin(args):
     ensure_user_table()
     username = str(args.username or "").strip().lower()
     if not USERNAME_RE.match(username):
-        print("错误：用户名须为 3-32 位字母/数字/._-", file=sys.stderr)
+        print("错误：登录账号须为 3-32 位字母/数字/._-", file=sys.stderr)
         sys.exit(1)
     pw = args.password
     if not pw:

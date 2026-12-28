@@ -112,10 +112,10 @@ function openRankDrawer(dim) {
     </template>
     <div v-else-if="data" class="analytics-body" :class="{ 'is-refetching': loading }">
       <div v-if="summary" class="kpi-grid">
-        <KpiCard label="TOP10 套餐订单" icon="box" badge="TOP10" :value="summary.packOrders" unit="笔" caption="套餐排行 TOP10 订单汇总" :stagger-index="0" />
-        <KpiCard label="TOP10 杂志册数" icon="book" badge="TOP10" :value="summary.magazineQty" unit="册" caption="杂志排行 TOP10 销量汇总" :stagger-index="1" />
+        <KpiCard label="TOP 10 套餐订单" icon="box" badge="TOP 10" :value="summary.packOrders" unit="笔" caption="套餐排行 TOP10 订单汇总" :stagger-index="0" />
+        <KpiCard label="TOP 10 杂志册数" icon="book" badge="TOP 10" :value="summary.magazineQty" unit="册" caption="杂志排行 TOP10 销量汇总" :stagger-index="1" />
         <KpiCard :label="summary.hasTotalPublishers ? '活跃出版社' : '上榜出版社'" icon="layers" :badge="summary.hasTotalPublishers ? '全量' : 'TOP10'" :value="summary.publisherCount" unit="家" :caption="summary.hasTotalPublishers ? '区间内有销量的出版社（TOP10 榜单展示）' : '排行 TOP10 出版社数量（上限 10 家）'" :stagger-index="2" />
-        <KpiCard label="TOP10 退款额" icon="receipt" badge="警示" badge-tone="warn" :value="summary.refundAmount" prefix="¥" caption="退款商品 TOP10 金额汇总" :stagger-index="3" />
+        <KpiCard label="TOP 10 退款额" icon="receipt" badge="警示" badge-tone="warn" :value="summary.refundAmount" prefix="¥" caption="退款商品 TOP10 金额汇总" :stagger-index="3" />
       </div>
       <div class="chart-grid-2">
         <div class="card chart-card">

@@ -227,7 +227,7 @@ const healthKpis = computed(() => {
         : '仅管理员可见'
     },
     {
-      label: '经营报表归档',
+      label: '周报 / 月报归档',
       value: reports.value.length,
       unit: '份',
       icon: 'folder',
@@ -372,7 +372,7 @@ onMounted(loadAll)
 
       <section class="card">
         <div class="chart-head">
-          <div class="card-title"><Icon name="file" :size="16" />经营报表归档</div>
+          <div class="card-title"><Icon name="file" :size="16" />周报 / 月报归档</div>
           <span class="meta-right">周一 08:00 周报 · 每月 1 日 08:00 月报</span>
         </div>
         <SkeletonBlock v-if="reportsLoading" preset="lines" :count="5" />

@@ -228,7 +228,7 @@ async function request(path, options = {}) {
 
     if (resp.status === 401) {
       // FE-09：若其他并发请求已刷新出新 token，直接用新 token 重试，避免重复 refresh
-      if (token && !skipUnauthorized && !_authRetried) {
+      if (token && !skipUnauthorized && !_authRetried && epoch === authEpoch) {
         const current = getToken()
         if (current && current !== token) {
           clearReqTimer()

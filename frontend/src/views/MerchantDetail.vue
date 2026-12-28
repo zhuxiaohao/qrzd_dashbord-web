@@ -177,9 +177,9 @@ watch(() => state.running, (running, prev) => {
   margin: 0 0 10px;
   padding: 7px 10px;
   border-radius: var(--radius-control);
-  background: #0F172A;
-  border: 1px solid #1E293B;
-  color: #E2E8F0;
+  background: var(--dark-bg);
+  border: 1px solid var(--dark-border);
+  color: var(--dark-text);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
   overflow: hidden;
 }

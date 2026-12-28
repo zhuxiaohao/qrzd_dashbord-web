@@ -149,9 +149,9 @@ const ALL_NAV_GROUPS = [
       { key: 'annual', label: '年度对比', icon: 'calendar' },
       { key: 'product', label: '商品分析', icon: 'box' },
       { key: 'own_magazines', label: '自研杂志', icon: 'book' },
-      { key: 'user', label: '用户分析', icon: 'users' },
+      { key: 'user', label: '订阅用户', icon: 'users' },
       { key: 'region', label: '区域分析', icon: 'mapPin' },
-      { key: 'channel', label: '渠道与质量', icon: 'layers' },
+      { key: 'channel', label: '渠道与退款', icon: 'layers' },
       { key: 'subscription', label: '期满续订', icon: 'refresh' },
       { key: 'pay', label: '支付转化', icon: 'wallet' },
       { key: 'school', label: '学校分析', icon: 'building' },
@@ -163,18 +163,18 @@ const ALL_NAV_GROUPS = [
     key: 'ops',
     title: '平台运维',
     items: [
-      { key: 'platform', label: '调度与审计', icon: 'server' },
+      { key: 'platform', label: '运维与审计', icon: 'server' },
       { key: 'silent_merchants', label: '沉默商户', icon: 'alert' },
-      { key: 'users', label: '用户管理', icon: 'users', badge: '权限' }
+      { key: 'users', label: '账号与权限', icon: 'shield' }
     ]
   },
   {
     key: 'reports',
     title: '报表与导出',
     items: [
-      { key: 'tax', label: '税局报送', icon: 'shield', badge: '01' },
-      { key: 'detail', label: '商户明细对账', icon: 'receipt', badge: '02' },
-      { key: 'finance', label: '财务对账导出', icon: 'file', badge: '03' }
+      { key: 'tax', label: '税局报送', icon: 'shield' },
+      { key: 'detail', label: '商户明细对账', icon: 'receipt' },
+      { key: 'finance', label: '财务对账导出', icon: 'file' }
     ]
   }
 ]
@@ -574,6 +574,12 @@ async function submitChangePassword() {
           </div>
         </div>
       </nav>
+      <div v-if="isMobile" class="sidebar-mobile-foot">
+        <button class="sidebar-mobile-pwd-btn" type="button" @click="closeMobileMenu(); openPwdModal()">
+          <Icon name="lock" :size="15" />
+          <span>修改密码</span>
+        </button>
+      </div>
     </aside>
 
     <Teleport to="body">
@@ -723,7 +729,7 @@ async function submitChangePassword() {
   position: fixed;
   inset: 0;
   z-index: var(--z-modal);
-  background: rgba(15, 23, 42, 0.42);
+  background: var(--overlay-bg);
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
   display: flex;
@@ -738,6 +744,26 @@ async function submitChangePassword() {
 .pwd-field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--text-sub); font-weight: 500; }
 .pwd-field .ipt { height: var(--control-h-md); }
 .pwd-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.sidebar-mobile-foot {
+  padding: 10px 12px;
+  border-top: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+.sidebar-mobile-pwd-btn {
+  width: 100%;
+  height: var(--control-h-md);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--card-bg);
+  color: var(--text-sub);
+  font-size: 13px;
+  cursor: pointer;
+}
+.sidebar-mobile-pwd-btn:active { transform: scale(0.985); }
 @media (max-width: 768px) {
   .crumb-group, .crumb-sep, .btn-pwd-entry { display: none; }
   .pwd-mask { align-items: flex-end; padding: 0; }

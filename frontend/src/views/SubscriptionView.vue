@@ -418,7 +418,7 @@ const filteredUnrenewed = computed(() => {
         </div>
         <div class="card chart-card">
           <div class="chart-head">
-            <div class="card-title"><Icon name="database" />期满用户 TOP15 学校</div>
+            <div class="card-title"><Icon name="database" />期满用户 TOP 15 学校</div>
             <button class="btn-more" type="button" @click="openSchoolDrawer">查看更多 <Icon name="chevron" :size="13" /></button>
           </div>
           <div class="table-scroll table-scroll-y table-sticky-first sub-table">

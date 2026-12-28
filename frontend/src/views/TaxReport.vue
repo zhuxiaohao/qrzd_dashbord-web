@@ -93,13 +93,13 @@ async function run(mode) {
   launching.value = true
   const ok = await launch('tax', { mode })
   launching.value = false
-  if (ok) showToast('涉税报送任务已启动', 'info')
+  if (ok) showToast('税局报送任务已启动', 'info')
 }
 
 watch(() => state.running, (running, prev) => {
   if (prev && !running) {
-    if (state.lastSuccess === true) showToast('涉税报送文件已生成', 'success')
-    else if (state.lastSuccess === false) showToast('涉税报送执行失败：' + (state.error || state.statusText || '请查看下方日志'), 'error', 4000)
+    if (state.lastSuccess === true) showToast('税局报送文件已生成', 'success')
+    else if (state.lastSuccess === false) showToast('税局报送执行失败：' + (state.error || state.statusText || '请查看下方日志'), 'error', 4000)
   }
 })
 </script>
@@ -108,7 +108,7 @@ watch(() => state.running, (running, prev) => {
   <div class="report-form-wrap">
     <div v-if="state.error" class="error-banner">{{ state.error }}</div>
 
-    <div class="card-title"><Icon name="shield" :size="16" />涉税信息报送（身份与收入表）</div>
+    <div class="card-title"><Icon name="shield" :size="16" />税局报送 · 身份与收入表</div>
     <p class="tax-summary">
       覆盖 <b>农行、连连</b> 双渠道全量，输出 <b>身份信息表</b> 与 <b>收入信息表</b>（GBK CSV）；全量生成时自动依次拉取两渠道并去重合并为最终报送文件。
     </p>
@@ -161,7 +161,7 @@ watch(() => state.running, (running, prev) => {
     <Teleport to="body">
       <Transition name="modal-scale">
         <div v-if="pendingMode" class="confirm-mask" @mousedown="onMaskMouseDown" @click="onMaskClick">
-          <div ref="confirmDialogRef" class="confirm-dialog card modal-panel" role="dialog" aria-modal="true" aria-label="确认覆盖合并终稿">
+          <div ref="confirmDialogRef" class="confirm-dialog card modal-panel" role="dialog" aria-modal="true" aria-label="确认覆盖现有终稿">
             <div class="card-title"><Icon name="alert" :size="16" />确认覆盖现有终稿</div>
             <p class="confirm-text">
               {{ pendingMode === 'merge' ? '即将重新合并现有农行与连连税表。' : '即将重新拉取双渠道税表并去重合并。' }}
@@ -183,7 +183,7 @@ watch(() => state.running, (running, prev) => {
   background: var(--surface-subtle);
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
-  padding: 16px 18px;
+  padding: 16px 20px;
   margin: 14px 0 18px;
 }
 .pipeline-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 14px; }
@@ -230,8 +230,9 @@ watch(() => state.running, (running, prev) => {
   position: fixed;
   inset: 0;
   z-index: var(--z-modal);
-  background: rgba(15, 23, 42, 0.42);
+  background: var(--overlay-bg);
   backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -245,5 +246,7 @@ watch(() => state.running, (running, prev) => {
   .pipeline { flex-direction: column; }
   .pipeline-arrow { transform: rotate(90deg); justify-content: center; }
   .tax-actions .btn-outline { flex: 1 1 auto; }
+  .confirm-mask { align-items: flex-end; padding: 0; }
+  .confirm-dialog { width: 100%; border-radius: var(--radius-modal) var(--radius-modal) 0 0; padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
 }
 </style>

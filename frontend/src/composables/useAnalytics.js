@@ -112,8 +112,13 @@ export function useAnalytics(topic, fetcher, options = {}) {
   const error = ref('')
 
   let reqSeq = 0
+  let activeCtrl = null
   async function load({ force = false } = {}) {
     const mySeq = ++reqSeq
+    if (activeCtrl) {
+      try { activeCtrl.abort() } catch (_) {}
+      activeCtrl = null
+    }
     const key = makeCacheKey(topic, range.value)
     if (!force && analyticsCache.has(key)) {
       const entry = analyticsCache.get(key)
@@ -152,8 +157,10 @@ export function useAnalytics(topic, fetcher, options = {}) {
     loading.value = true
     error.value = ''
     const epoch = cacheEpoch
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null
+    activeCtrl = ctrl
     try {
-      const reqPromise = fetcher(range.value.days, range.value.start, range.value.end)
+      const reqPromise = fetcher(range.value.days, range.value.start, range.value.end, ctrl?.signal)
       inflightRequests.set(key, reqPromise)
       let res
       try {
@@ -176,10 +183,13 @@ export function useAnalytics(topic, fetcher, options = {}) {
         catch (cbErr) { error.value = cbErr?.message || '关联数据加载失败' }
       }
     } catch (e) {
-      if (mySeq !== reqSeq) return
+      if (mySeq !== reqSeq || e?.name === 'AbortError') return
       error.value = e.message || '加载失败'
     } finally {
-      if (mySeq === reqSeq) loading.value = false
+      if (mySeq === reqSeq) {
+        if (activeCtrl === ctrl) activeCtrl = null
+        loading.value = false
+      }
     }
   }
 

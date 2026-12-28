@@ -52,13 +52,13 @@ async function run() {
     split_by_month: splitByMonth.value
   })
   launching.value = false
-  if (ok) showToast('财务账单导出任务已启动', 'info')
+  if (ok) showToast('财务对账导出任务已启动', 'info')
 }
 
 watch(() => state.running, (running, prev) => {
   if (prev && !running) {
-    if (state.lastSuccess === true) showToast('财务账单导出已完成', 'success')
-    else if (state.lastSuccess === false) showToast('财务账单导出失败：' + (state.error || state.statusText || '请查看下方日志'), 'error', 4000)
+    if (state.lastSuccess === true) showToast('财务对账导出已完成', 'success')
+    else if (state.lastSuccess === false) showToast('财务对账导出失败：' + (state.error || state.statusText || '请查看下方日志'), 'error', 4000)
   }
 })
 </script>
@@ -67,7 +67,7 @@ watch(() => state.running, (running, prev) => {
   <div class="report-form-wrap finance-compact">
     <div v-if="state.error" class="error-banner">{{ state.error }}</div>
     <div class="finance-head">
-      <div class="card-title"><Icon name="file" :size="16" />财务账单对账导出（固定商户）</div>
+      <div class="card-title"><Icon name="file" :size="16" />财务对账导出（固定商户）</div>
       <div class="finance-channels">
         <span class="tag active">农行订单流水</span>
         <span class="tag active">连连提款单明细</span>

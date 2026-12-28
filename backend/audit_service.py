@@ -131,12 +131,14 @@ def page(page_num=1, page_size=20, q="", method="", status_min=None, start=None,
             raise ValueError("status_min 必须为整数")
         clauses.append("status_code >= %s")
         params.append(sm)
-    if start:
-        start_day = _parse_date_param(start, "start")
+    start_day = _parse_date_param(start, "start") if start else None
+    end_day = _parse_date_param(end, "end") if end else None
+    if start_day and end_day and start_day > end_day:
+        raise ValueError("start 不能晚于 end")
+    if start_day:
         clauses.append("created_at >= %s")
         params.append(f"{start_day.isoformat()} 00:00:00")
-    if end:
-        end_day = _parse_date_param(end, "end")
+    if end_day:
         clauses.append("created_at <= %s")
         params.append(f"{end_day.isoformat()} 23:59:59")
     where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""

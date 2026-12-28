@@ -302,7 +302,7 @@ onUnmounted(() => {
       <div class="screen-header">
         <div class="screen-title">
           <span class="screen-title-dot"></span>
-          征订运营数据中心-数据看板 · 监控大屏
+          监控大屏 · 征订运营数据中心
         </div>
         <div class="screen-right">
           <span class="live-tag"><span class="live-dot"></span>实时同步</span>
