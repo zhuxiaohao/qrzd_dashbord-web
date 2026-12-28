@@ -225,24 +225,26 @@ function isSelected(d) {
       >
         <option v-for="p in state.periods" :key="p.label" :value="p.label">{{ p.label }}</option>
       </select>
-      <span v-if="!customExpanded" class="time-range-summary mono">{{ rangeSummary }}</span>
-      <div v-if="customExpanded" class="time-custom-fields">
-        <template
-          v-for="(field, fi) in [{ key: 'start', label: '开始', title: '选择开始日期', value: state.startDate }, { key: 'end', label: '结束', title: '选择结束日期', value: state.endDate }]"
-          :key="field.key"
-        >
-          <div class="time-custom-field">
-            <span class="time-custom-prefix">{{ field.label }}</span>
-            <div class="readonly-group">
-              <input :value="field.value" readonly />
-              <button :ref="el => setTriggerRef(field.key, el)" class="icon-btn" type="button" :title="field.title" @click="openPicker(field.key, $event)">
-                <Icon name="calendar" :size="15" />
-              </button>
+      <Transition name="fade" mode="out-in">
+        <span v-if="!customExpanded" key="summary" class="time-range-summary mono">{{ rangeSummary }}</span>
+        <div v-else key="custom" class="time-custom-fields">
+          <template
+            v-for="(field, fi) in [{ key: 'start', label: '开始', title: '选择开始日期', value: state.startDate }, { key: 'end', label: '结束', title: '选择结束日期', value: state.endDate }]"
+            :key="field.key"
+          >
+            <div class="time-custom-field">
+              <span class="time-custom-prefix">{{ field.label }}</span>
+              <div class="readonly-group">
+                <input :value="field.value" readonly />
+                <button :ref="el => setTriggerRef(field.key, el)" class="icon-btn" type="button" :title="field.title" @click="openPicker(field.key, $event)">
+                  <Icon name="calendar" :size="15" />
+                </button>
+              </div>
             </div>
-          </div>
-          <span v-if="fi === 0" class="time-bar-sep">至</span>
-        </template>
-      </div>
+            <span v-if="fi === 0" class="time-bar-sep">至</span>
+          </template>
+        </div>
+      </Transition>
       <button
         class="btn-mini time-custom-toggle"
         type="button"
@@ -255,32 +257,36 @@ function isSelected(d) {
   </div>
 
   <Teleport to="body">
-    <div v-if="picker" class="date-pop-mask" @click="closePicker" @wheel.prevent.stop @touchmove.prevent.stop></div>
-    <div
-      v-if="picker"
-      ref="popRef"
-      class="date-pop"
-      role="dialog"
-      :aria-label="picker === 'start' ? '选择开始日期' : '选择结束日期'"
-      :style="pickerPos ? { position: 'fixed', top: pickerPos.top + 'px', left: pickerPos.left + 'px' } : null"
-    >
-      <div class="date-pop-head">
-        <button type="button" aria-label="上个月" @click="shiftMonth(-1)">‹</button>
-        <b>{{ viewYear }} 年 {{ viewMonth + 1 }} 月</b>
-        <button type="button" aria-label="下个月" @click="shiftMonth(1)">›</button>
+    <Transition name="fade">
+      <div v-if="picker" class="date-pop-mask" @click="closePicker" @wheel.prevent.stop @touchmove.prevent.stop></div>
+    </Transition>
+    <Transition name="pop-scale">
+      <div
+        v-if="picker"
+        ref="popRef"
+        class="date-pop"
+        role="dialog"
+        :aria-label="picker === 'start' ? '选择开始日期' : '选择结束日期'"
+        :style="pickerPos ? { position: 'fixed', top: pickerPos.top + 'px', left: pickerPos.left + 'px' } : null"
+      >
+        <div class="date-pop-head">
+          <button type="button" aria-label="上个月" @click="shiftMonth(-1)">‹</button>
+          <b>{{ viewYear }} 年 {{ viewMonth + 1 }} 月</b>
+          <button type="button" aria-label="下个月" @click="shiftMonth(1)">›</button>
+        </div>
+        <div class="date-grid" role="grid" :aria-label="`${viewYear}年${viewMonth + 1}月日历`">
+          <div v-for="(w,i) in weekdays" :key="'w'+i" class="dow">{{ w }}</div>
+          <template v-for="(d,i) in days" :key="i">
+            <span v-if="d === null" class="day empty" aria-hidden="true"></span>
+            <button v-else type="button" class="day" :class="{ selected: isSelected(d) }" :aria-pressed="isSelected(d)" @click="pickDay(d)">{{ d }}</button>
+          </template>
+        </div>
+        <div class="date-pop-foot">
+          <input v-model="draft" type="date" min="2020-01-01" max="2035-12-31" />
+          <button type="button" class="btn-mini" @click="closePicker">取消</button>
+          <button type="button" class="btn-mini primary" @click="confirm">确定</button>
+        </div>
       </div>
-      <div class="date-grid" role="grid" :aria-label="`${viewYear}年${viewMonth + 1}月日历`">
-        <div v-for="(w,i) in weekdays" :key="'w'+i" class="dow">{{ w }}</div>
-        <template v-for="(d,i) in days" :key="i">
-          <span v-if="d === null" class="day empty" aria-hidden="true"></span>
-          <button v-else type="button" class="day" :class="{ selected: isSelected(d) }" :aria-pressed="isSelected(d)" @click="pickDay(d)">{{ d }}</button>
-        </template>
-      </div>
-      <div class="date-pop-foot">
-        <input v-model="draft" type="date" min="2020-01-01" max="2035-12-31" />
-        <button type="button" class="btn-mini" @click="closePicker">取消</button>
-        <button type="button" class="btn-mini primary" @click="confirm">确定</button>
-      </div>
-    </div>
+    </Transition>
   </Teleport>
 </template>

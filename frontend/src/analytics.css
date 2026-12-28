@@ -79,7 +79,7 @@
   color: var(--text-main);
   outline: none;
 }
-.range-custom-bar input[type="date"]:focus { border-color: var(--primary); }
+.range-custom-bar input[type="date"]:focus { border-color: var(--primary); box-shadow: var(--focus-ring); }
 
 .kpi-grid.six { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .kpi-grid.six .kpi-card { padding: 12px 14px; min-width: 0; }
@@ -524,7 +524,7 @@ select.btn-mini {
   background: rgba(15, 23, 42, 0.92);
   color: #F8FAFC;
   backdrop-filter: blur(8px);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   padding: 8px 12px;
   font-size: 11px;
   line-height: 1.5;

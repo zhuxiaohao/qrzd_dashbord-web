@@ -515,8 +515,8 @@ function jumpToAlert(alert) {
 .tm-dialog { width: min(460px, 100%); padding: 20px; box-shadow: var(--shadow-pop); }
 .tm-form { display: flex; flex-direction: column; gap: 14px; margin: 18px 0; }
 .tm-field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--text-sub); font-weight: 500; }
-.tm-field .ipt { width: 100%; height: 38px; border: 1px solid var(--border); border-radius: var(--radius-control); padding: 0 12px; font-size: 13px; color: var(--text-main); outline: none; }
-.tm-field .ipt:focus { border-color: var(--primary); }
+.tm-field .ipt { width: 100%; height: var(--control-h-md); border: 1px solid var(--border); border-radius: var(--radius-control); padding: 0 12px; font-size: 13px; color: var(--text-main); outline: none; }
+.tm-field .ipt:focus { border-color: var(--primary); box-shadow: var(--focus-ring); }
 .tm-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .tm-actions { display: flex; gap: 8px; margin-left: auto; }
 @media (max-width: 768px) {

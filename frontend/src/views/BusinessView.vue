@@ -224,6 +224,8 @@ const hourlyOption = computed(() => {
     </div>
     <EmptyState v-else tone="error" title="经营分析数据加载失败" :description="error || '请检查网络后重试'" retry @retry="refresh" />
 
-    <div v-if="heatTip" class="hm-tooltip" :style="{ left: heatTip.x + 'px', top: heatTip.y + 'px' }">{{ heatTip.text }}</div>
+    <Transition name="fade">
+      <div v-if="heatTip" class="hm-tooltip" :style="{ left: heatTip.x + 'px', top: heatTip.y + 'px' }">{{ heatTip.text }}</div>
+    </Transition>
   </div>
 </template>

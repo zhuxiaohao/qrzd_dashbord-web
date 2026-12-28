@@ -496,8 +496,8 @@ onUnmounted(() => {
   border-color: rgba(34, 211, 238, 0.75);
   border-style: solid;
 }
-.corner-card::before { top: -1px; left: -1px; border-width: 1.5px 0 0 1.5px; border-top-left-radius: 4px; }
-.corner-card::after { right: -1px; bottom: -1px; border-width: 0 1.5px 1.5px 0; border-bottom-right-radius: 4px; }
+.corner-card::before { top: 4px; left: 4px; border-width: 1.5px 0 0 1.5px; border-top-left-radius: var(--radius-badge); }
+.corner-card::after { right: 4px; bottom: 4px; border-width: 0 1.5px 1.5px 0; border-bottom-right-radius: var(--radius-badge); }
 .screen-flagship .s-card-title {
   color: #E2E8F0;
   font-weight: 600;
@@ -538,7 +538,7 @@ onUnmounted(() => {
 .sk-dark-chart { flex: 1; min-height: 140px; width: 100%; border-radius: var(--radius-control); }
 @media (max-width: 768px) {
   .screen-right { gap: 8px; flex-wrap: wrap; }
-  .screen-exit { padding: 5px 10px; min-height: 30px; }
+  .screen-exit { padding: 5px 10px; min-height: var(--control-h-md); }
 }
 @media (prefers-reduced-motion: reduce) {
   .countdown-fill, .s-k-value { transition: none; }

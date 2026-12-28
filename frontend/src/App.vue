@@ -287,6 +287,7 @@ function updateDocumentTitle() {
 let routeBooted = false
 watch(current, (v) => {
   updateDocumentTitle()
+  hideNavTooltip()
   if (routeBooted) ensureActiveGroupExpanded(v)
   if (v === 'screen') {
     mobileMenuOpen.value = false
@@ -298,7 +299,7 @@ watch(current, (v) => {
 })
 
 const navTooltip = ref({ visible: false, text: '', top: 0, left: 0 })
-/** 收起态显示菜单项固定定位提示（位于图标右侧 10px） */
+/** 收起态显示菜单项固定定位提示（侧栏固定 64px，横坐标锚定 74px） */
 function showNavTooltip(label, ev) {
   if (!isRailCollapsed.value) return
   const el = ev?.currentTarget
@@ -308,11 +309,14 @@ function showNavTooltip(label, ev) {
     visible: true,
     text: label,
     top: Math.round(rect.top + rect.height / 2),
-    left: Math.round(rect.right + 10)
+    left: 74
   }
 }
 function hideNavTooltip() {
   if (navTooltip.value.visible) navTooltip.value.visible = false
+}
+function onGlobalTooltipEsc(e) {
+  if (e && e.key === 'Escape') hideNavTooltip()
 }
 watch(isRailCollapsed, (collapsed) => {
   if (!collapsed) hideNavTooltip()
@@ -383,6 +387,7 @@ onMounted(() => {
   window.addEventListener('hashchange', onHashChange)
   window.addEventListener('qrzd:unauthorized', onUnauthorized)
   window.addEventListener('resize', hideNavTooltip)
+  window.addEventListener('keydown', onGlobalTooltipEsc)
   if (typeof window !== 'undefined' && window.matchMedia) {
     tabletMq = window.matchMedia('(min-width: 769px) and (max-width: 1024px)')
     if (!isMobileViewport() && tabletMq.matches) sidebarCollapsed.value = true
@@ -397,6 +402,7 @@ onUnmounted(() => {
   window.removeEventListener('hashchange', onHashChange)
   window.removeEventListener('qrzd:unauthorized', onUnauthorized)
   window.removeEventListener('resize', hideNavTooltip)
+  window.removeEventListener('keydown', onGlobalTooltipEsc)
   tabletMq?.removeEventListener?.('change', syncTabletSidebar)
   desktopMq?.removeEventListener?.('change', syncDesktopMenu)
   if (releaseMenuEsc) { releaseMenuEsc(); releaseMenuEsc = null }
@@ -468,7 +474,7 @@ function avatarText() {
           >
             <span class="nav-section-label">
               {{ g.title }}
-              <span v-if="!isRailCollapsed && isGroupCollapsed(g.key) && isGroupActive(g)" class="nav-section-dot" aria-hidden="true"></span>
+              <span v-if="isGroupCollapsed(g.key) && isGroupActive(g)" class="nav-section-dot" aria-hidden="true"></span>
             </span>
             <Icon name="chevron" :size="12" class="nav-section-chevron" />
           </button>
@@ -499,12 +505,14 @@ function avatarText() {
     </aside>
 
     <Teleport to="body">
-      <div
-        v-if="navTooltip.visible"
-        class="sidebar-nav-tooltip"
-        aria-hidden="true"
-        :style="{ top: navTooltip.top + 'px', left: navTooltip.left + 'px' }"
-      >{{ navTooltip.text }}</div>
+      <Transition name="tooltip-pop">
+        <div
+          v-if="navTooltip.visible"
+          class="sidebar-nav-tooltip"
+          aria-hidden="true"
+          :style="{ top: navTooltip.top + 'px', left: navTooltip.left + 'px' }"
+        >{{ navTooltip.text }}</div>
+      </Transition>
     </Teleport>
 
     <div class="main-wrap">
@@ -551,7 +559,9 @@ function avatarText() {
                       :log-count="state.logs.length"
                       @toggle="runPanelOpen = !runPanelOpen"
                     />
-                    <LogConsole v-if="runPanelOpen" embedded />
+                    <Transition name="slide-down">
+                      <LogConsole v-if="runPanelOpen" embedded />
+                    </Transition>
                   </div>
                 </div>
                 <div class="report-side">

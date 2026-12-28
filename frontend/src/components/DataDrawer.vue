@@ -290,7 +290,7 @@ function cellText(col, row) {
 .drawer-search input {
   width: 100%;
   max-width: 300px;
-  height: 32px;
+  height: var(--control-h-sm);
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
   padding: 0 10px;
@@ -298,7 +298,7 @@ function cellText(col, row) {
   color: var(--text-main);
   outline: none;
 }
-.drawer-search input:focus { border-color: var(--primary); }
+.drawer-search input:focus { border-color: var(--primary); box-shadow: var(--focus-ring); }
 .drawer-clear {
   border: none;
   background: transparent;

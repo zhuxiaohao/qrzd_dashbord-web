@@ -286,7 +286,7 @@ onUnmounted(() => {
 .ss-search-box input {
   flex: 1;
   min-width: 0;
-  height: 30px;
+  height: var(--control-h-sm);
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
   padding: 0 10px;
@@ -297,6 +297,7 @@ onUnmounted(() => {
 }
 .ss-search-box input:focus {
   border-color: var(--primary);
+  box-shadow: var(--focus-ring);
 }
 .ss-count {
   font-size: 11px;

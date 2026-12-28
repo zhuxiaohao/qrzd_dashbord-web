@@ -123,6 +123,40 @@ export function stopAutoRefresh() {
   if (autoRefreshTimer) { clearInterval(autoRefreshTimer); autoRefreshTimer = null }
 }
 
+function statusFallback(status) {
+  const map = {
+    401: '未登录或登录已过期',
+    403: '无权限访问该功能',
+    404: '请求的资源不存在',
+    409: '请求冲突或已有任务运行中',
+    422: '请求参数格式不正确',
+    429: '请求过于频繁，请稍后重试',
+    500: '服务内部错误，请稍后重试',
+    502: '服务正在重启或网关异常，请稍后重试',
+    503: '服务暂时不可用，请稍后重试',
+    504: '网关超时，请稍后重试'
+  }
+  return map[status] || `请求失败 (${status || '网络异常'})`
+}
+
+function formatDetail(detail, fallback) {
+  if (typeof detail === 'string' && detail.trim()) return detail.trim()
+  if (Array.isArray(detail) && detail.length) {
+    const msgs = detail.map(item => {
+      if (typeof item === 'string') return item.trim()
+      if (!item || typeof item !== 'object') return ''
+      const loc = Array.isArray(item.loc)
+        ? item.loc.filter(p => p !== 'body' && p !== 'query' && p !== 'path' && p !== 'header').join('.')
+        : ''
+      const msg = typeof item.msg === 'string' ? item.msg.trim() : ''
+      if (loc && msg) return `${loc}: ${msg}`
+      return msg || loc
+    }).filter(Boolean)
+    if (msgs.length) return msgs.join('；')
+  }
+  return fallback || '请求失败，请稍后重试'
+}
+
 // 响应头携带续签后的 token（滑动续签）：任何业务请求都会顺带拿到新 token 并替换本地
 function absorbNewToken(resp, epoch) {
   try {
@@ -209,15 +243,15 @@ async function request(path, options = {}) {
         throw err
       }
       handleUnauthorized(skipUnauthorized)
-      let detail = '未登录或登录已过期'
-      try { const body = await resp.json(); detail = body.detail || detail } catch (_) {}
+      let detail = statusFallback(401)
+      try { const body = await resp.json(); detail = formatDetail(body?.detail, detail) } catch (_) {}
       const err = new Error(detail)
       err.status = 401
       throw err
     }
     if (!resp.ok) {
-      let detail = resp.statusText
-      try { const body = await resp.json(); detail = body.detail || detail } catch (_) {}
+      let detail = (resp.statusText || '').trim() || statusFallback(resp.status)
+      try { const body = await resp.json(); detail = formatDetail(body?.detail, detail) } catch (_) {}
       const err = new Error(detail)
       err.status = resp.status
       throw err
@@ -380,12 +414,18 @@ async function _blobDownload(url, fallbackName, timeoutMs = 120000) {
         throw err
       }
       handleUnauthorized(false)
-      throw new Error('未登录或登录已过期')
+      let detail = statusFallback(401)
+      try { const body = await resp.json(); detail = formatDetail(body?.detail, detail) } catch (_) {}
+      const err = new Error(detail)
+      err.status = 401
+      throw err
     }
     if (!resp.ok) {
-      let detail = '下载失败'
-      try { const body = await resp.json(); detail = body.detail || detail } catch (_) {}
-      throw new Error(detail)
+      let detail = statusFallback(resp.status)
+      try { const body = await resp.json(); detail = formatDetail(body?.detail, detail) } catch (_) {}
+      const err = new Error(detail)
+      err.status = resp.status
+      throw err
     }
     try {
       blob = await resp.blob()

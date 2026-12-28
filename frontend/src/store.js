@@ -314,7 +314,10 @@ async function clearLogs() {
 }
 
 function basePayload() {
-  return { start_date: state.startDate, end_date: state.endDate }
+  return {
+    start_date: String(state.startDate || '').slice(0, 10),
+    end_date: String(state.endDate || '').slice(0, 10)
+  }
 }
 
 async function launch(kind, extra) {

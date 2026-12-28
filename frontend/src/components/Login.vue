@@ -706,7 +706,7 @@ onUnmounted(() => {
   width: 38px;
   height: 38px;
   flex-shrink: 0;
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -719,7 +719,7 @@ onUnmounted(() => {
   align-items: center;
   gap: 8px;
   padding: 5px 12px;
-  border-radius: 9999px;
+  border-radius: var(--radius-pill);
   border: 1px solid rgba(var(--screen-line-rgb), 0.24);
   background: rgba(17, 34, 68, 0.62);
   font-size: 12px;
@@ -730,7 +730,7 @@ onUnmounted(() => {
 .login-live-pulse {
   width: 7px;
   height: 7px;
-  border-radius: 9999px;
+  border-radius: var(--radius-pill);
   background: #34D399;
   box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.65);
   animation: loginPulseDot 2.4s ease-out infinite;
@@ -745,7 +745,7 @@ onUnmounted(() => {
   align-items: baseline;
   gap: 10px;
   padding: 5px 12px;
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   border: 1px solid rgba(var(--screen-line-rgb), 0.16);
   background: rgba(17, 34, 68, 0.42);
   white-space: nowrap;
@@ -791,7 +791,7 @@ onUnmounted(() => {
   position: absolute;
   width: 96px;
   height: 96px;
-  border-radius: 9999px;
+  border-radius: var(--radius-pill);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -812,7 +812,7 @@ onUnmounted(() => {
   align-items: center;
   gap: 10px;
   padding: 9px 13px;
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   border: 1px solid rgba(var(--screen-line-rgb), 0.22);
   background: rgba(17, 34, 68, 0.76);
   backdrop-filter: blur(12px);
@@ -843,7 +843,7 @@ onUnmounted(() => {
   width: 32px;
   height: 32px;
   flex-shrink: 0;
-  border-radius: 9px;
+  border-radius: var(--radius-control);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -865,7 +865,7 @@ onUnmounted(() => {
   align-items: center;
   gap: 7px;
   padding: 6px 12px;
-  border-radius: 9999px;
+  border-radius: var(--radius-pill);
   border: 1px solid rgba(var(--screen-line-rgb), 0.18);
   background: rgba(17, 34, 68, 0.48);
   color: var(--screen-text-muted);
@@ -881,11 +881,11 @@ onUnmounted(() => {
 .login-module-pill[data-tone='orange'] { --pill-accent: #FB923C; --pill-rgb: 251, 146, 60; }
 .login-module-pill:hover { border-color: rgba(var(--pill-rgb), 0.5); color: var(--screen-text); }
 .login-module-pill--active { border-color: rgba(var(--pill-rgb), 0.72); background: rgba(var(--pill-rgb), 0.16); color: var(--screen-text); font-weight: 600; }
-.login-module-pill__dot { width: 7px; height: 7px; border-radius: 9999px; background: var(--pill-accent); }
+.login-module-pill__dot { width: 7px; height: 7px; border-radius: var(--radius-pill); background: var(--pill-accent); }
 
 .login-telemetry-readout {
   padding: 13px 16px;
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   border: 1px solid rgba(var(--accent-rgb), 0.26);
   background: linear-gradient(135deg, rgba(17, 34, 68, 0.78) 0%, rgba(17, 34, 68, 0.48) 100%);
   transition: border-color 260ms var(--ease);
@@ -897,7 +897,7 @@ onUnmounted(() => {
 
 .login-arch-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding-top: 2px; }
 .login-arch-strip__item { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--screen-text-faint); }
-.login-arch-strip__dot { width: 5px; height: 5px; border-radius: 9999px; background: rgba(var(--screen-brand-rgb), 0.72); }
+.login-arch-strip__dot { width: 5px; height: 5px; border-radius: var(--radius-pill); background: rgba(var(--screen-brand-rgb), 0.72); }
 
 .login-dock-wrap { width: 100%; display: flex; justify-content: center; }
 .login-dock {
@@ -907,7 +907,7 @@ onUnmounted(() => {
   width: 100%;
   max-width: 444px;
   padding: 28px 28px 22px;
-  border-radius: 18px;
+  border-radius: var(--radius-modal);
   background: linear-gradient(162deg, rgba(22, 41, 79, 0.86) 0%, rgba(17, 34, 68, 0.92) 55%, rgba(5, 11, 24, 0.94) 100%);
   border: 1px solid rgba(var(--screen-line-rgb), 0.26);
   backdrop-filter: blur(20px);
@@ -945,7 +945,7 @@ onUnmounted(() => {
   width: 40px;
   height: 40px;
   flex-shrink: 0;
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -958,7 +958,7 @@ onUnmounted(() => {
 .login-dock__portal-pill {
   flex-shrink: 0;
   padding: 4px 10px;
-  border-radius: 9999px;
+  border-radius: var(--radius-pill);
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.04em;
@@ -976,9 +976,9 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 9px;
-  height: 42px;
+  height: var(--control-h-lg);
   border: 1px solid rgba(var(--screen-line-rgb), 0.24);
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   padding: 0 12px;
   background: rgba(5, 11, 24, 0.72);
   transition: border-color 180ms var(--ease), box-shadow 180ms var(--ease), background-color 180ms var(--ease);
@@ -1019,7 +1019,7 @@ onUnmounted(() => {
   color: #FCA5A5;
   background: rgba(220, 38, 38, 0.14);
   border: 1px solid rgba(248, 113, 113, 0.36);
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   padding: 9px 11px;
   font-size: 12px;
 }
@@ -1030,7 +1030,7 @@ onUnmounted(() => {
   height: 44px;
   margin-top: 4px;
   border: none;
-  border-radius: 11px;
+  border-radius: var(--radius-control);
   background: linear-gradient(135deg, #2563EB 0%, #4F46E5 100%);
   color: #FFFFFF;
   font-size: 14px;
@@ -1083,18 +1083,18 @@ onUnmounted(() => {
   .login-orbital-ring { height: 248px; }
   .login-orbital-svg { width: 240px; height: 240px; }
 }
-@media (max-width: 1023px) {
+@media (max-width: 1024px) {
   .login-stage { grid-template-columns: minmax(0, 1fr); max-width: 520px; gap: 20px; }
   .login-showcase { gap: 14px; }
   .login-orbital-stage, .login-telemetry-readout { display: none; }
   .login-dock { max-width: 100%; }
 }
-@media (max-width: 767px) {
+@media (max-width: 768px) {
   .login-gateway { align-items: flex-start; padding: 18px 14px calc(24px + env(safe-area-inset-bottom)); }
   .login-telemetry-clock, .login-orbital-stage, .login-telemetry-readout, .login-arch-strip { display: none; }
   .login-hero-copy__title { font-size: 22px; }
   .login-hero-copy__desc { font-size: 12.5px; }
-  .login-dock { padding: 20px 16px 18px; border-radius: 16px; }
+  .login-dock { padding: 20px 16px 18px; border-radius: var(--radius-modal); }
   .login-dock__header { align-items: center; flex-wrap: wrap; gap: 8px 10px; }
 }
 @media (max-width: 480px) {

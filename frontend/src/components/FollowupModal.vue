@@ -311,9 +311,9 @@ async function submit() {
   outline: none;
   font-family: inherit;
 }
-.fu-input { height: 36px; padding: 0 10px; }
+.fu-input { height: var(--control-h-md); padding: 0 10px; }
 .fu-textarea { resize: vertical; min-height: 72px; line-height: 1.5; }
-.fu-input:focus, .fu-textarea:focus { border-color: var(--primary); }
+.fu-input:focus, .fu-textarea:focus { border-color: var(--primary); box-shadow: var(--focus-ring); }
 .fu-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .fu-history { border-top: 1px solid var(--border-subtle); padding-top: 12px; }
 .fu-history-title { font-size: 12px; font-weight: 600; color: var(--text-main); margin-bottom: 8px; }
@@ -366,6 +366,6 @@ async function submit() {
 .fu-tl-note { margin: 4px 0 0; color: var(--text-main); line-height: 1.45; word-break: break-word; }
 @media (max-width: 480px) {
   .fu-mask { align-items: flex-end; padding: 0; }
-  .fu-dialog { width: 100%; border-radius: 14px 14px 0 0; max-height: 90dvh; padding-bottom: env(safe-area-inset-bottom); }
+  .fu-dialog { width: 100%; border-radius: var(--radius-modal) var(--radius-modal) 0 0; max-height: 90dvh; padding-bottom: env(safe-area-inset-bottom); }
 }
 </style>

@@ -55,6 +55,7 @@ from fastapi import FastAPI, HTTPException, Query, Request, Response  # noqa: E4
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
 from starlette.concurrency import run_in_threadpool  # noqa: E402
+from starlette.middleware.gzip import GZipMiddleware  # noqa: E402
 from pydantic import BaseModel, field_validator  # noqa: E402
 from dateutil.relativedelta import relativedelta  # noqa: E402
 
@@ -62,6 +63,7 @@ from dateutil.relativedelta import relativedelta  # noqa: E402
 # 应用初始化（P1-01：CORSMiddleware 在所有 @app.middleware 之后注册，成为最外层）
 # ==============================================================================
 app = FastAPI(title="征订运营数据中心-数据看板 API", version="1.0.0")
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 
 @app.exception_handler(Exception)
@@ -96,6 +98,9 @@ async def no_cache_html(request, call_next):
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    if request.url.path.startswith("/api/"):
+        response.headers.setdefault("Cache-Control", "no-store")
+        response.headers.setdefault("Pragma", "no-cache")
     accept = request.headers.get("accept", "")
     if "text/html" in accept and not request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
@@ -1348,17 +1353,22 @@ def api_clear_logs():
     return {"ok": True}
 
 
-_TASK_DATE_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+_TASK_DATE_RE = re.compile(r"^([0-9]{4}-[0-9]{2}-[0-9]{2})(?: ([0-9]{2}):([0-9]{2}):([0-9]{2}))?$")
 
 
 def _validate_task_dates(start_date, end_date):
-    """后台任务日期入参同步校验：严格 YYYY-MM-DD 且 start_date <= end_date，非法直接 400。"""
+    """后台任务日期入参同步校验：兼容 YYYY-MM-DD 与 YYYY-MM-DD HH:MM:SS，归一化为 YYYY-MM-DD。"""
     def parse(val, label):
         s = str(val or "").strip()
-        if not _TASK_DATE_RE.match(s):
+        m = _TASK_DATE_RE.match(s)
+        if not m:
             raise HTTPException(status_code=400, detail=f"{label} 格式应为 YYYY-MM-DD")
+        if m.group(2) is not None:
+            hh, mm, ss = int(m.group(2)), int(m.group(3)), int(m.group(4))
+            if not (0 <= hh <= 23 and 0 <= mm <= 59 and 0 <= ss <= 59):
+                raise HTTPException(status_code=400, detail=f"{label} 时间部分不合法")
         try:
-            return date.fromisoformat(s)
+            return date.fromisoformat(m.group(1))
         except ValueError:
             raise HTTPException(status_code=400, detail=f"{label} 不是合法日期")
 
@@ -1366,6 +1376,7 @@ def _validate_task_dates(start_date, end_date):
     e = parse(end_date, "end_date")
     if s > e:
         raise HTTPException(status_code=400, detail="start_date 不能晚于 end_date")
+    return s.isoformat(), e.isoformat()
 
 
 def _start_task(status_text, target_fn, indeterminate=True):
@@ -1392,7 +1403,7 @@ def _start_task(status_text, target_fn, indeterminate=True):
 # ---- 模块一：税局报送 -------------------------------------------------------
 @app.post("/api/task/tax")
 def api_task_tax(req: TaskRequest):
-    _validate_task_dates(req.start_date, req.end_date)
+    req.start_date, req.end_date = _validate_task_dates(req.start_date, req.end_date)
     mode = (req.mode or "all").strip().lower()
     if mode not in ("all", "abc", "ll", "merge"):
         raise HTTPException(status_code=400, detail=f"不支持的任务模式: {mode}")
@@ -1474,7 +1485,7 @@ def _resolve_detail_filters(target_info: Optional[dict], is_all: bool) -> tuple:
 # ---- 模块二：商户明细导出 ---------------------------------------------------
 @app.post("/api/task/detail")
 def api_task_detail(req: TaskRequest):
-    _validate_task_dates(req.start_date, req.end_date)
+    req.start_date, req.end_date = _validate_task_dates(req.start_date, req.end_date)
     selected = (req.merchant_name or "").strip()
     is_all = ("【全部商户】" in selected) or (not selected)
     if not is_all:
@@ -1535,7 +1546,7 @@ def api_task_detail(req: TaskRequest):
 # ---- 模块三：财务对账导出 ---------------------------------------------------
 @app.post("/api/task/finance")
 def api_task_finance(req: TaskRequest):
-    _validate_task_dates(req.start_date, req.end_date)
+    req.start_date, req.end_date = _validate_task_dates(req.start_date, req.end_date)
     selected = (req.finance_selection or "").strip()
     selected_name = None
     if selected and "全部" not in selected:

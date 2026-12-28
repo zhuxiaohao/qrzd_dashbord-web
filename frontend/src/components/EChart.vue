@@ -206,12 +206,20 @@ function scheduleRender() {
   })
 }
 
+let resizeRafId = 0
+let resizeSettleTimer = 0
 onMounted(() => {
   if (unmounted || !el.value) return
   render()
   resizeObserver = new ResizeObserver(() => {
-    clearTimeout(resizeTimer)
-    resizeTimer = setTimeout(handleResize, 60)
+    if (!resizeRafId) {
+      resizeRafId = requestAnimationFrame(() => {
+        resizeRafId = 0
+        if (!unmounted && chart) chart.resize()
+      })
+    }
+    clearTimeout(resizeSettleTimer)
+    resizeSettleTimer = setTimeout(handleResize, 180)
   })
   resizeObserver.observe(el.value)
 })
@@ -224,6 +232,8 @@ watch(() => [props.loading, props.empty], () => {
 onUnmounted(() => {
   unmounted = true
   clearTimeout(resizeTimer)
+  clearTimeout(resizeSettleTimer)
+  if (resizeRafId) { cancelAnimationFrame(resizeRafId); resizeRafId = 0 }
   if (resizeObserver) resizeObserver.disconnect()
   if (chart) { chart.dispose(); chart = null }
 })
@@ -236,19 +246,21 @@ onUnmounted(() => {
     :style="{ '--chart-h': height, '--chart-h-sm': mobileHeight || height }"
   >
     <div ref="el" class="echart-box"></div>
-    <div v-if="loading" class="echart-overlay" aria-hidden="true">
-      <div class="skeleton-shimmer echart-skeleton-head"></div>
-      <div class="skeleton-shimmer echart-skeleton-body"></div>
-    </div>
-    <div v-else-if="empty" class="echart-overlay">
-      <EmptyState
-        compact
-        :title="emptyTitle"
-        :description="emptyDescription"
-        :retry="retryable"
-        @retry="$emit('retry')"
-      />
-    </div>
+    <Transition name="fade">
+      <div v-if="loading" key="loading" class="echart-overlay" aria-hidden="true">
+        <div class="skeleton-shimmer echart-skeleton-head"></div>
+        <div class="skeleton-shimmer echart-skeleton-body"></div>
+      </div>
+      <div v-else-if="empty" key="empty" class="echart-overlay">
+        <EmptyState
+          compact
+          :title="emptyTitle"
+          :description="emptyDescription"
+          :retry="retryable"
+          @retry="$emit('retry')"
+        />
+      </div>
+    </Transition>
   </div>
 </template>
 

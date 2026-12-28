@@ -41,13 +41,19 @@ export function verticalGradient(topColor, bottomColor) {
   ])
 }
 
+export const CHART_RADIUS = {
+  barV: [6, 6, 0, 0],
+  barH: [0, 6, 6, 0],
+  barCompactV: [4, 4, 0, 0]
+}
+
 export const BASE_TOOLTIP = {
   confine: true,
   backgroundColor: 'rgba(15, 23, 42, 0.92)',
   borderWidth: 0,
   padding: 0,
   textStyle: { color: '#F9FAFB', fontSize: 12, fontFamily: SANS_FONT },
-  extraCssText: 'backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border-radius: 10px; box-shadow: 0 10px 28px rgba(15,23,42,0.22); padding: 10px 14px;'
+  extraCssText: 'backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border-radius: 8px; box-shadow: 0 10px 28px rgba(15,23,42,0.22); padding: 10px 14px;'
 }
 
 // ============================================================================
