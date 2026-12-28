@@ -17,7 +17,7 @@ _PATCHED = False
 
 
 def install_test_local_users():
-    """在测试进程内安装内存态 qrzd_dashboard_user 测试替身（仅供 unittest 使用）。"""
+    """在测试进程内安装内存态 qrzd_stats_dashboard_user 测试替身（仅供 unittest 使用）。"""
     global _PATCHED
     ops_pages = [m["key"] for m in auth_service.MENU_CATALOG if m["key"] not in (*auth_service.REPORT_MENU_KEYS, "users")]
     fin_pages = list(auth_service.REPORT_MENU_KEYS)

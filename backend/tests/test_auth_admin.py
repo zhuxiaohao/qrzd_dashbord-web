@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""独立账密认证单元测试（唯一数据源 qrzd_dashboard_user + PBKDF2-SHA256 + 菜单驱动权限）。"""
+"""独立账密认证单元测试（唯一数据源 qrzd_stats_dashboard_user + PBKDF2-SHA256 + 菜单驱动权限）。"""
 import json
 import os
 import sys

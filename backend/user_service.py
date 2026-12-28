@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""独立用户管理服务（qrzd_dashboard_user CRUD、菜单权限配置、重置密码与自助改密）。"""
+"""独立用户管理服务（qrzd_stats_dashboard_user CRUD、菜单权限配置、重置密码与自助改密）。"""
 import json
 
 import auth_service

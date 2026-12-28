@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""token 自动续签接口测试（TestClient，mock qrzd_dashboard_user 查询，不依赖真实数据库）。"""
+"""token 自动续签接口测试（TestClient，mock qrzd_stats_dashboard_user 查询，不依赖真实数据库）。"""
 import json
 import os
 import sys

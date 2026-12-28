@@ -1,7 +1,7 @@
 -- 30_auth_users.sql
 -- 独立账号与菜单权限表（兼容 MySQL 5.6.16：不使用 JSON 类型，索引列 <= 767B）
 
-CREATE TABLE IF NOT EXISTS `qrzd_dashboard_user` (
+CREATE TABLE IF NOT EXISTS `qrzd_stats_dashboard_user` (
   `id`               BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '主键ID',
   `username`         VARCHAR(64)         NOT NULL COMMENT '登录账号（唯一，字母/数字/._-）',
   `display_name`     VARCHAR(64)         NOT NULL DEFAULT '' COMMENT '显示姓名',
@@ -17,6 +17,6 @@ CREATE TABLE IF NOT EXISTS `qrzd_dashboard_user` (
   `created_at`       DATETIME            NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   `updated_at`       DATETIME            NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_qrzd_dashboard_user_username` (`username`),
-  KEY `idx_qrzd_dashboard_user_status` (`status`, `is_superadmin`)
+  UNIQUE KEY `uk_qrzd_stats_dashboard_user_username` (`username`),
+  KEY `idx_qrzd_stats_dashboard_user_status` (`status`, `is_superadmin`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='运营看板独立用户与菜单权限表';

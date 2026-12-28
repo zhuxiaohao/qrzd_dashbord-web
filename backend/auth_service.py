@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-独立账密登录认证与菜单粒度权限引擎（唯一数据源：qrzd_dashboard_user）
+独立账密登录认证与菜单粒度权限引擎（唯一数据源：qrzd_stats_dashboard_user）
 
 - 密码采用 PBKDF2-HMAC-SHA256（200,000 次迭代 + 16 字节随机盐），恒定时间比对；
 - 权限模型基于权威 MENU_CATALOG（19 个菜单键，含用户管理 users）与 is_superadmin；
@@ -45,7 +45,7 @@ else:
         )
     TOKEN_SECRET = _RAW_TOKEN_SECRET
 
-USER_TABLE = "qrzd_dashboard_user"
+USER_TABLE = "qrzd_stats_dashboard_user"
 PBKDF2_ITERATIONS = 200_000
 USERNAME_RE = re.compile(r"^[a-zA-Z0-9._-]{3,32}$")
 MIN_PASSWORD_LEN = 8
@@ -122,7 +122,7 @@ REVOKED_NEG_MAX = 4096
 REVOKED_TABLE = "qrzd_revoked_jti"
 
 _CREATE_USER_TABLE_SQL = """
-CREATE TABLE IF NOT EXISTS `qrzd_dashboard_user` (
+CREATE TABLE IF NOT EXISTS `qrzd_stats_dashboard_user` (
   `id`               BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '主键ID',
   `username`         VARCHAR(64)         NOT NULL COMMENT '登录账号（唯一，字母/数字/._-）',
   `display_name`     VARCHAR(64)         NOT NULL DEFAULT '' COMMENT '显示姓名',
@@ -138,8 +138,8 @@ CREATE TABLE IF NOT EXISTS `qrzd_dashboard_user` (
   `created_at`       DATETIME            NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   `updated_at`       DATETIME            NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_qrzd_dashboard_user_username` (`username`),
-  KEY `idx_qrzd_dashboard_user_status` (`status`, `is_superadmin`)
+  UNIQUE KEY `uk_qrzd_stats_dashboard_user_username` (`username`),
+  KEY `idx_qrzd_stats_dashboard_user_status` (`status`, `is_superadmin`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='运营看板独立用户与菜单权限表'
 """
 
@@ -227,7 +227,7 @@ def _row_to_user(row: dict) -> dict:
 
 
 def _fetch_user_row(username: str):
-    """按用户名查询 qrzd_dashboard_user。失败抛异常，由调用方转为 AUTH_UNAVAILABLE。"""
+    """按用户名查询 qrzd_stats_dashboard_user。失败抛异常，由调用方转为 AUTH_UNAVAILABLE。"""
     import core_service
 
     conn = core_service.get_db_connection(core_service.DB_CONFIG, pooled=False)
@@ -315,7 +315,7 @@ def _remember_user_row(username: str, row):
 
 
 def ensure_user_table():
-    """确保独立用户表 qrzd_dashboard_user 已存在（兼容 MySQL 5.6.16）。"""
+    """确保独立用户表 qrzd_stats_dashboard_user 已存在（兼容 MySQL 5.6.16）。"""
     import core_service
 
     if not core_service.DB_CONFIG.get("host"):
@@ -350,7 +350,7 @@ def bootstrap_initial_admin():
                 return False
             if not init_user or not init_pass:
                 print(
-                    "[WARN] auth_service: qrzd_dashboard_user 表为空且未配置 QRZD_INIT_ADMIN_USER / "
+                    "[WARN] auth_service: qrzd_stats_dashboard_user 表为空且未配置 QRZD_INIT_ADMIN_USER / "
                     "QRZD_INIT_ADMIN_PASSWORD；请运行 python auth_service.py init-admin 初始化首个超级管理员。",
                     file=sys.stderr,
                     flush=True,
@@ -554,7 +554,7 @@ def record_login_result(ip: str, username: str, ok: bool):
 # 登录与 Token 校验
 # ==============================================================================
 def authenticate_detail(username: str, password: str):
-    """仅校验 qrzd_dashboard_user，返回 (user|None, reason)。"""
+    """仅校验 qrzd_stats_dashboard_user，返回 (user|None, reason)。"""
     raw_name = str(username or "").strip().lower()
     if not raw_name or not password:
         return None, AUTH_INVALID
@@ -624,7 +624,7 @@ def _decode_payload(token: str, verify_exp: bool = True):
 
 
 def _user_from_payload(payload: dict):
-    """按 payload 实时复核 qrzd_dashboard_user 状态、密码指纹与最新菜单权限。"""
+    """按 payload 实时复核 qrzd_stats_dashboard_user 状态、密码指纹与最新菜单权限。"""
     username = str(payload.get("u", "") or "").strip().lower()
     pw_fp = str(payload.get("pw", "") or "")
     if not username or not pw_fp:
