@@ -142,6 +142,7 @@ const navGroups = computed(() => {
   const groups = []
   if (role === 'admin' || role === 'ops') {
     groups.push({
+      key: 'analytics',
       title: '数据分析',
       items: [
         { key: 'dashboard', label: '运营概览', icon: 'grid' },
@@ -162,6 +163,7 @@ const navGroups = computed(() => {
   }
   if (role === 'admin' || role === 'ops') {
     groups.push({
+      key: 'ops',
       title: '平台运维',
       items: [
         { key: 'platform', label: '调度与审计', icon: 'server' },
@@ -171,6 +173,7 @@ const navGroups = computed(() => {
   }
   if (role === 'admin' || role === 'finance') {
     groups.push({
+      key: 'reports',
       title: '报表与导出',
       items: [
         { key: 'tax', label: '税局报送', icon: 'shield', badge: '01' },
@@ -229,6 +232,44 @@ const currentView = computed(() => ({
 
 const currentNav = computed(() => visibleNav.value.find(n => n.key === current.value) || { label: '运营概览', icon: 'grid' })
 const currentGroup = computed(() => navGroups.value.find(g => g.items.some(n => n.key === current.value)) || { title: '数据分析' })
+/** 一级菜单分组折叠状态（持久化至 localStorage） */
+const NAV_COLLAPSE_KEY = 'qrzd_nav_collapsed_groups'
+function loadCollapsedGroups() {
+  try {
+    const raw = localStorage.getItem(NAV_COLLAPSE_KEY)
+    const arr = raw ? JSON.parse(raw) : []
+    return Array.isArray(arr) ? arr.filter(k => typeof k === 'string') : []
+  } catch (_) {
+    return []
+  }
+}
+const collapsedGroups = ref(loadCollapsedGroups())
+const isRailCollapsed = computed(() => !isMobile.value && sidebarCollapsed.value)
+function isGroupCollapsed(key) {
+  return collapsedGroups.value.includes(key)
+}
+function isGroupActive(group) {
+  return group.items.some(n => n.key === current.value)
+}
+function saveCollapsedGroups(list) {
+  try { localStorage.setItem(NAV_COLLAPSE_KEY, JSON.stringify(list)) } catch (_) {}
+}
+function toggleNavGroup(key) {
+  if (isRailCollapsed.value) return
+  const next = isGroupCollapsed(key)
+    ? collapsedGroups.value.filter(k => k !== key)
+    : [...collapsedGroups.value, key]
+  collapsedGroups.value = next
+  saveCollapsedGroups(next)
+}
+function ensureActiveGroupExpanded(viewKey) {
+  const grp = navGroups.value.find(g => g.items.some(n => n.key === viewKey))
+  if (grp && isGroupCollapsed(grp.key)) {
+    const next = collapsedGroups.value.filter(k => k !== grp.key)
+    collapsedGroups.value = next
+    saveCollapsedGroups(next)
+  }
+}
 const isReportView = computed(() => ['tax', 'detail', 'finance'].includes(current.value))
 const reportCategory = computed(() => current.value === 'tax' ? 'tax' : 'detail')
 /** 进度与运行日志面板展开态（空闲时默认收起） */
@@ -243,8 +284,10 @@ function updateDocumentTitle() {
   if (typeof document === 'undefined') return
   document.title = `${currentNav.value?.label || '数据看板'} · 征订运营数据中心`
 }
+let routeBooted = false
 watch(current, (v) => {
   updateDocumentTitle()
+  if (routeBooted) ensureActiveGroupExpanded(v)
   if (v === 'screen') {
     mobileMenuOpen.value = false
     runPanelOpen.value = false
@@ -293,9 +336,12 @@ function onUnauthorized() {
 
 watch(() => state.user, (u) => {
   if (u) {
+    routeBooted = false
     syncView()
     updateDocumentTitle()
+    nextTick(() => { routeBooted = true })
   } else {
+    routeBooted = false
     current.value = 'dashboard'
     mobileMenuOpen.value = false
     runPanelOpen.value = false
@@ -377,23 +423,46 @@ function avatarText() {
       </div>
 
       <nav class="sidebar-nav" aria-label="主导航">
-        <template v-for="g in navGroups" :key="g.title">
-          <div class="nav-section-title" :title="g.title">{{ g.title }}</div>
+        <div v-for="g in navGroups" :key="g.key" class="nav-section-group">
           <button
-            v-for="n in g.items" :key="n.key"
-            class="nav-item" :class="{ active: current === n.key }"
-            :title="sidebarCollapsed ? n.label : ''"
-            @click="navigate(n.key)"
-            @mouseenter="onNavPrefetch(n.key)"
-            @mouseleave="cancelNavPrefetch"
-            @focus="onNavPrefetch(n.key)"
-            @blur="cancelNavPrefetch"
+            type="button"
+            class="nav-section-title"
+            :class="{ collapsed: !isRailCollapsed && isGroupCollapsed(g.key), 'has-active': isGroupActive(g) }"
+            :aria-expanded="isRailCollapsed ? 'true' : String(!isGroupCollapsed(g.key))"
+            :aria-controls="`nav-group-${g.key}`"
+            :title="g.title"
+            @click="toggleNavGroup(g.key)"
           >
-            <Icon :name="n.icon" :size="16" />
-            <span class="nav-label">{{ n.label }}</span>
-            <span v-if="n.badge" class="badge">{{ n.badge }}</span>
+            <span class="nav-section-label">
+              {{ g.title }}
+              <span v-if="!isRailCollapsed && isGroupCollapsed(g.key) && isGroupActive(g)" class="nav-section-dot" aria-hidden="true"></span>
+            </span>
+            <Icon name="chevron" :size="12" class="nav-section-chevron" />
           </button>
-        </template>
+          <div
+            :id="`nav-group-${g.key}`"
+            class="nav-section-items"
+            :class="{ collapsed: !isRailCollapsed && isGroupCollapsed(g.key) }"
+            :inert="!isRailCollapsed && isGroupCollapsed(g.key)"
+          >
+            <div class="nav-section-items-inner">
+              <button
+                v-for="n in g.items" :key="n.key"
+                class="nav-item" :class="{ active: current === n.key }"
+                :title="sidebarCollapsed ? n.label : ''"
+                @click="navigate(n.key)"
+                @mouseenter="onNavPrefetch(n.key)"
+                @mouseleave="cancelNavPrefetch"
+                @focus="onNavPrefetch(n.key)"
+                @blur="cancelNavPrefetch"
+              >
+                <Icon :name="n.icon" :size="16" />
+                <span class="nav-label">{{ n.label }}</span>
+                <span v-if="n.badge" class="badge">{{ n.badge }}</span>
+              </button>
+            </div>
+          </div>
+        </div>
       </nav>
     </aside>
 
