@@ -99,6 +99,10 @@ function isSelf(row) {
   return String(row.username || '').toLowerCase() === actorUsername.value
 }
 
+function isBuiltinAdmin(row) {
+  return String(row.username || '').toLowerCase() === 'admin' && !!row.is_superadmin
+}
+
 function isLastActiveSuper(row) {
   if (!row.is_superadmin || row.status !== 1) return false
   const activeSupers = items.value.filter(u => u.is_superadmin && u.status === 1).length
@@ -482,7 +486,8 @@ onUnmounted(() => {
               <td class="mono text-muted">{{ row.last_login_at || '从未登录' }}</td>
               <td class="text-muted col-remark" :title="row.remark">{{ row.remark || '—' }}</td>
               <td class="col-actions">
-                <div class="row-actions">
+                <span v-if="isBuiltinAdmin(row)" class="text-muted builtin-hint" title="内置超级管理员拥有全部权限，如需改密请使用右上角「修改密码」">系统内置</span>
+                <div v-else class="row-actions">
                   <button
                     class="btn-mini"
                     type="button"
@@ -759,6 +764,7 @@ onUnmounted(() => {
 .status-pill.is-off { background: var(--surface-hover); color: var(--text-muted); }
 .col-remark { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .col-actions { white-space: nowrap; }
+.builtin-hint { font-size: 12px; color: var(--text-muted); }
 .row-actions { display: inline-flex; gap: 6px; flex-wrap: nowrap; }
 .btn-danger-ghost:hover:not(:disabled) { border-color: var(--status-err); color: var(--status-err); }
 .btn-ok-ghost:hover:not(:disabled) { border-color: var(--status-ok); color: var(--status-ok); }
