@@ -297,6 +297,27 @@ watch(current, (v) => {
   }
 })
 
+const navTooltip = ref({ visible: false, text: '', top: 0, left: 0 })
+/** 收起态显示菜单项固定定位提示（位于图标右侧 10px） */
+function showNavTooltip(label, ev) {
+  if (!isRailCollapsed.value) return
+  const el = ev?.currentTarget
+  if (!el || typeof el.getBoundingClientRect !== 'function') return
+  const rect = el.getBoundingClientRect()
+  navTooltip.value = {
+    visible: true,
+    text: label,
+    top: Math.round(rect.top + rect.height / 2),
+    left: Math.round(rect.right + 10)
+  }
+}
+function hideNavTooltip() {
+  if (navTooltip.value.visible) navTooltip.value.visible = false
+}
+watch(isRailCollapsed, (collapsed) => {
+  if (!collapsed) hideNavTooltip()
+})
+
 let prefetchTimer = null
 function onNavPrefetch(key) {
   if (prefetchTimer) clearTimeout(prefetchTimer)
@@ -313,8 +334,17 @@ function cancelNavPrefetch() {
     prefetchTimer = null
   }
 }
+function onNavItemEnter(item, ev) {
+  onNavPrefetch(item.key)
+  showNavTooltip(item.label, ev)
+}
+function onNavItemLeave() {
+  cancelNavPrefetch()
+  hideNavTooltip()
+}
 
 function navigate(key) {
+  hideNavTooltip()
   if (state.user && !allowedKeys().includes(key)) return
   navigateTo(key, {})
   if (isMobileViewport()) closeMobileMenu()
@@ -352,6 +382,7 @@ onMounted(() => {
   bootstrap()
   window.addEventListener('hashchange', onHashChange)
   window.addEventListener('qrzd:unauthorized', onUnauthorized)
+  window.addEventListener('resize', hideNavTooltip)
   if (typeof window !== 'undefined' && window.matchMedia) {
     tabletMq = window.matchMedia('(min-width: 769px) and (max-width: 1024px)')
     if (!isMobileViewport() && tabletMq.matches) sidebarCollapsed.value = true
@@ -362,8 +393,10 @@ onMounted(() => {
 })
 onUnmounted(() => {
   cancelNavPrefetch()
+  hideNavTooltip()
   window.removeEventListener('hashchange', onHashChange)
   window.removeEventListener('qrzd:unauthorized', onUnauthorized)
+  window.removeEventListener('resize', hideNavTooltip)
   tabletMq?.removeEventListener?.('change', syncTabletSidebar)
   desktopMq?.removeEventListener?.('change', syncDesktopMenu)
   if (releaseMenuEsc) { releaseMenuEsc(); releaseMenuEsc = null }
@@ -422,7 +455,7 @@ function avatarText() {
         </button>
       </div>
 
-      <nav class="sidebar-nav" aria-label="主导航">
+      <nav class="sidebar-nav" aria-label="主导航" @scroll.passive="hideNavTooltip">
         <div v-for="g in navGroups" :key="g.key" class="nav-section-group">
           <button
             type="button"
@@ -449,12 +482,11 @@ function avatarText() {
               <button
                 v-for="n in g.items" :key="n.key"
                 class="nav-item" :class="{ active: current === n.key }"
-                :title="sidebarCollapsed ? n.label : ''"
                 @click="navigate(n.key)"
-                @mouseenter="onNavPrefetch(n.key)"
-                @mouseleave="cancelNavPrefetch"
-                @focus="onNavPrefetch(n.key)"
-                @blur="cancelNavPrefetch"
+                @mouseenter="onNavItemEnter(n, $event)"
+                @mouseleave="onNavItemLeave"
+                @focus="onNavItemEnter(n, $event)"
+                @blur="onNavItemLeave"
               >
                 <Icon :name="n.icon" :size="16" />
                 <span class="nav-label">{{ n.label }}</span>
@@ -465,6 +497,15 @@ function avatarText() {
         </div>
       </nav>
     </aside>
+
+    <Teleport to="body">
+      <div
+        v-if="navTooltip.visible"
+        class="sidebar-nav-tooltip"
+        aria-hidden="true"
+        :style="{ top: navTooltip.top + 'px', left: navTooltip.left + 'px' }"
+      >{{ navTooltip.text }}</div>
+    </Teleport>
 
     <div class="main-wrap">
       <header class="topbar">
