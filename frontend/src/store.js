@@ -109,7 +109,7 @@ async function login(username, password) {
   const epoch = sessionEpoch
   const res = await api.login(username, password)
   if (epoch !== sessionEpoch) return
-  api.setToken(res.token)
+  api.replaceToken(res.token)
   state.user = res.user
   api.startAutoRefresh()
   await init()

@@ -464,7 +464,7 @@ function jumpToAlert(alert) {
 .projected { margin-top: 2px; }
 .target-track { position: relative; height: 8px; background: var(--border); border-radius: var(--radius-pill); margin-top: 12px; overflow: visible; }
 .target-fill { height: 100%; border-radius: var(--radius-pill); transition: width 900ms var(--ease-out-expo); }
-.target-mark { position: absolute; top: -3px; width: 2px; height: 14px; background: var(--text-main); border-radius: 1px; }
+.target-mark { position: absolute; top: -3px; width: 2px; height: 14px; background: var(--text-main); border-radius: var(--radius-pill); }
 .target-scale { display: flex; justify-content: space-between; font-size: 10px; color: var(--text-muted); margin-top: 5px; font-family: var(--font-mono); }
 .target-meta { font-size: 12px; color: var(--text-muted); margin-top: 12px; }
 .alert-filters { margin: 0 0 12px; }
@@ -516,7 +516,7 @@ function jumpToAlert(alert) {
 .tm-form { display: flex; flex-direction: column; gap: 14px; margin: 18px 0; }
 .tm-field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--text-sub); font-weight: 500; }
 .tm-field .ipt { width: 100%; height: var(--control-h-md); border: 1px solid var(--border); border-radius: var(--radius-control); padding: 0 12px; font-size: 13px; color: var(--text-main); outline: none; }
-.tm-field .ipt:focus { border-color: var(--primary); box-shadow: var(--focus-ring); }
+.tm-field .ipt:focus-visible { border-color: var(--primary); box-shadow: var(--focus-ring); }
 .tm-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .tm-actions { display: flex; gap: 8px; margin-left: auto; }
 @media (max-width: 768px) {

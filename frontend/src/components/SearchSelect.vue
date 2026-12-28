@@ -113,6 +113,12 @@ function onDocClick(e) {
   }
 }
 
+function onFocusOut(e) {
+  if (open.value && rootRef.value && !rootRef.value.contains(e.relatedTarget)) {
+    open.value = false
+  }
+}
+
 onMounted(() => document.addEventListener('pointerdown', onDocClick))
 onUnmounted(() => {
   document.removeEventListener('pointerdown', onDocClick)
@@ -121,7 +127,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div ref="rootRef" class="ss-wrap">
+  <div ref="rootRef" class="ss-wrap" @focusout="onFocusOut">
     <button
       ref="triggerRef"
       type="button"
@@ -295,7 +301,7 @@ onUnmounted(() => {
   background: var(--card-bg);
   outline: none;
 }
-.ss-search-box input:focus {
+.ss-search-box input:focus-visible {
   border-color: var(--primary);
   box-shadow: var(--focus-ring);
 }
@@ -319,6 +325,7 @@ onUnmounted(() => {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  transition: background 120ms var(--ease-out-expo), color 120ms var(--ease-out-expo);
 }
 .ss-item.highlighted {
   background: var(--surface-subtle);

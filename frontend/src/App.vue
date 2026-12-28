@@ -132,8 +132,8 @@ watch(mobileMenuOpen, (open) => {
       releaseMenuScroll()
       releaseMenuScroll = null
     }
-    // 关闭抽屉后仅在移动端把焦点还给菜单按钮，避免桌面端聚焦已隐藏元素
-    if (isMobile.value && typeof document !== 'undefined' && menuToggleRef.value) {
+    // 关闭抽屉后仅在移动端且未切往大屏时把焦点还给菜单按钮
+    if (isMobile.value && current.value !== 'screen' && typeof document !== 'undefined' && menuToggleRef.value) {
       try { menuToggleRef.value.focus() } catch (_) {}
     }
   }
@@ -360,12 +360,14 @@ function exitScreen() {
 }
 
 function onLogout() {
+  closePwdModal(true)
   logout()
   current.value = 'dashboard'
   window.history.replaceState(null, '', '#/')
 }
 
 function onUnauthorized() {
+  closePwdModal(true)
   logout()
 }
 
@@ -409,6 +411,7 @@ onUnmounted(() => {
   if (releaseMenuEsc) { releaseMenuEsc(); releaseMenuEsc = null }
   if (releaseMenuTrap) { releaseMenuTrap(); releaseMenuTrap = null }
   if (releaseMenuScroll) { releaseMenuScroll(); releaseMenuScroll = null }
+  closePwdModal(true)
 })
 
 function avatarText() {
@@ -473,7 +476,7 @@ async function submitChangePassword() {
   pwdSaving.value = true
   try {
     const r = await api.changePassword(pwdOld.value, pwdNew.value)
-    if (r && r.token) api.setToken(r.token)
+    if (r && r.token) api.replaceToken(r.token)
     if (r && r.user) state.user = r.user
     showToast('密码已更新，旧会话已失效', 'success')
     closePwdModal(true)
@@ -605,7 +608,7 @@ async function submitChangePassword() {
                 <b>{{ state.user.name || state.user.display }} <span v-if="isSuperadmin()" class="sa-badge">超管</span></b>
                 <span>{{ state.user.role_label }} · {{ state.user.username }}</span>
               </div>
-              <button class="btn-logout" type="button" @click="openPwdModal">修改密码</button>
+              <button class="btn-logout btn-pwd-entry" type="button" @click="openPwdModal">修改密码</button>
               <button class="btn-logout" type="button" @click="onLogout">退出</button>
             </div>
           </div>
@@ -677,7 +680,8 @@ async function submitChangePassword() {
             </label>
             <div class="pwd-actions">
               <button class="btn-outline" type="button" :disabled="pwdSaving" @click="closePwdModal()">取消</button>
-              <button class="btn-primary" type="submit" :disabled="pwdSaving">
+              <button class="btn-primary" type="submit" :disabled="pwdSaving" :aria-busy="pwdSaving">
+                <Icon v-if="pwdSaving" name="spin" :size="14" />
                 {{ pwdSaving ? '提交中...' : '确认修改' }}
               </button>
             </div>
@@ -694,13 +698,23 @@ async function submitChangePassword() {
 .sa-badge {
   display: inline-block;
   margin-left: 4px;
-  padding: 0 5px;
+  padding: 0 6px;
   font-size: 10px;
   font-weight: 600;
-  border-radius: var(--radius-badge);
-  background: #F3E8FF;
-  color: #6D28D9;
+  border-radius: var(--radius-pill);
+  background: var(--role-super-bg);
+  color: var(--role-super-text);
   vertical-align: middle;
+}
+.btn-pwd-entry {
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-sub);
+}
+.btn-pwd-entry:hover {
+  border-color: var(--border);
+  background: var(--surface-subtle);
+  color: var(--primary);
 }
 .empty-perm-card { text-align: center; padding: 48px 24px; color: var(--text-sub); }
 .empty-perm-card h2 { margin: 0 0 8px; font-size: 16px; color: var(--text-main); }
@@ -711,6 +725,7 @@ async function submitChangePassword() {
   z-index: var(--z-modal);
   background: rgba(15, 23, 42, 0.42);
   backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -724,6 +739,8 @@ async function submitChangePassword() {
 .pwd-field .ipt { height: var(--control-h-md); }
 .pwd-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 @media (max-width: 768px) {
-  .crumb-group, .crumb-sep { display: none; }
+  .crumb-group, .crumb-sep, .btn-pwd-entry { display: none; }
+  .pwd-mask { align-items: flex-end; padding: 0; }
+  .pwd-dialog { width: 100%; border-radius: var(--radius-modal) var(--radius-modal) 0 0; padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
 }
 </style>

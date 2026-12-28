@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """独立用户管理服务（qrzd_stats_dashboard_user CRUD、菜单权限配置、重置密码与自助改密）。"""
 import json
+import pymysql
 
 import auth_service
 import core_service
@@ -57,10 +58,9 @@ def _ensure_grant_allowed(actor: dict, target_is_sa: bool, target_pages: list):
         raise PermissionError("不能授予超出自身已拥有范围的菜单权限")
 
 
-def _count_active_superadmins(cur) -> int:
-    cur.execute(f"SELECT COUNT(*) AS c FROM {USER_TABLE} WHERE status = 1 AND is_superadmin = 1")
-    row = cur.fetchone()
-    return int((row["c"] if isinstance(row, dict) else row[0]) or 0)
+def _active_superadmin_ids_for_update(cur) -> list:
+    cur.execute(f"SELECT id FROM {USER_TABLE} WHERE status = 1 AND is_superadmin = 1 FOR UPDATE")
+    return [int(r["id"] if isinstance(r, dict) else r[0]) for r in (cur.fetchall() or [])]
 
 
 def list_users(q: str = "", status=None, page: int = 1, page_size: int = 20) -> dict:
@@ -93,7 +93,8 @@ def list_users(q: str = "", status=None, page: int = 1, page_size: int = 20) -> 
                 f"SELECT COUNT(*) AS total, "
                 f"SUM(CASE WHEN status = 1 THEN 1 ELSE 0 END) AS active, "
                 f"SUM(CASE WHEN status = 0 THEN 1 ELSE 0 END) AS disabled, "
-                f"SUM(CASE WHEN is_superadmin = 1 THEN 1 ELSE 0 END) AS superadmin "
+                f"SUM(CASE WHEN is_superadmin = 1 THEN 1 ELSE 0 END) AS superadmin, "
+                f"SUM(CASE WHEN is_superadmin = 1 AND status = 1 THEN 1 ELSE 0 END) AS active_superadmin "
                 f"FROM {USER_TABLE}"
             )
             srow = cur.fetchone() or {}
@@ -102,6 +103,7 @@ def list_users(q: str = "", status=None, page: int = 1, page_size: int = 20) -> 
                 "active": int(srow.get("active") or 0),
                 "disabled": int(srow.get("disabled") or 0),
                 "superadmin": int(srow.get("superadmin") or 0),
+                "active_superadmin": int(srow.get("active_superadmin") or 0),
             }
 
             cur.execute(f"SELECT COUNT(*) AS c FROM {USER_TABLE} {where_sql}", tuple(params))
@@ -138,7 +140,9 @@ def create_user(actor: dict, payload: dict) -> dict:
     display_name = str(payload.get("display_name") or "").strip()[:64] or username
     remark = str(payload.get("remark") or "").strip()[:255]
     is_sa = bool(payload.get("is_superadmin", False))
-    status = 1 if int(payload.get("status", 1)) == 1 else 0
+    status = int(payload.get("status", 1))
+    if status not in (0, 1):
+        raise ValueError("status 仅支持 0 / 1")
     pages = list(auth_service.ALL_MENU_KEYS) if is_sa else auth_service.normalize_menu_permissions(payload.get("menu_permissions"))
     _ensure_grant_allowed(actor, is_sa, pages)
 
@@ -151,16 +155,21 @@ def create_user(actor: dict, payload: dict) -> dict:
             cur.execute(f"SELECT id FROM {USER_TABLE} WHERE username = %s LIMIT 1", (username,))
             if cur.fetchone():
                 raise ValueError(f"账号「{username}」已存在")
-            cur.execute(
-                f"INSERT INTO {USER_TABLE} "
-                f"(username, display_name, password_salt, password_hash, is_superadmin, status, menu_permissions, remark, created_by, updated_by) "
-                f"VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-                (
-                    username, display_name, salt, pw_hash,
-                    1 if is_sa else 0, status, json.dumps(pages, ensure_ascii=False),
-                    remark, actor_name, actor_name,
-                ),
-            )
+            try:
+                cur.execute(
+                    f"INSERT INTO {USER_TABLE} "
+                    f"(username, display_name, password_salt, password_hash, is_superadmin, status, menu_permissions, remark, created_by, updated_by) "
+                    f"VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                    (
+                        username, display_name, salt, pw_hash,
+                        1 if is_sa else 0, status, json.dumps(pages, ensure_ascii=False),
+                        remark, actor_name, actor_name,
+                    ),
+                )
+            except pymysql.err.IntegrityError as ex:
+                if getattr(ex, "args", None) and ex.args[0] == 1062:
+                    raise ValueError(f"账号「{username}」已存在")
+                raise
             new_id = cur.lastrowid
             cur.execute(
                 f"SELECT id, username, display_name, is_superadmin, status, menu_permissions, "
@@ -234,7 +243,7 @@ def update_user(actor: dict, user_id: int, payload: dict) -> dict:
             if t_username == actor_name and t_is_sa and not new_is_sa:
                 raise ValueError("不能取消当前登录账号的超级管理员身份")
             if t_is_sa and t_status == 1 and (new_status == 0 or not new_is_sa):
-                if _count_active_superadmins(cur) <= 1:
+                if len(_active_superadmin_ids_for_update(cur)) <= 1:
                     raise ValueError("不能禁用或降级系统中最后一个启用态超级管理员")
 
             cur.execute(
@@ -317,7 +326,7 @@ def delete_user(actor: dict, user_id: int) -> dict:
                 raise ValueError("不能删除系统内置超级管理员账号")
             if t_username == actor_name:
                 raise ValueError("不能删除当前登录账号自身")
-            if t_is_sa and t_status == 1 and _count_active_superadmins(cur) <= 1:
+            if t_is_sa and t_status == 1 and len(_active_superadmin_ids_for_update(cur)) <= 1:
                 raise ValueError("不能删除系统中最后一个启用态超级管理员")
 
             cur.execute(f"DELETE FROM {USER_TABLE} WHERE id = %s", (uid,))

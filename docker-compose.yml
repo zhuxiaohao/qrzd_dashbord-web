@@ -47,18 +47,13 @@ services:
       QRZD_TOKEN_SECRET: "${QRZD_TOKEN_SECRET:?QRZD_TOKEN_SECRET must be set}"
       # 允许跨域来源（BE-09：默认空=同源，生产如需跨域显式配置域名）
       QRZD_CORS_ORIGINS: "${QRZD_CORS_ORIGINS:-}"
-      # 登录源（BE-02：默认关闭本地兜底账号）
-      QRZD_LOCAL_AUTH: "${QRZD_LOCAL_AUTH:-0}"
-      # qrzd_admin 账号密码 Shiro 盐（BE-02：生产必填）
-      QRZD_SHIRO_SALT: "${QRZD_SHIRO_SALT:?QRZD_SHIRO_SALT must be set}"
+      # 首次启动可选初始化超级管理员（留空则不自动创建）
+      QRZD_INIT_ADMIN_USER: "${QRZD_INIT_ADMIN_USER:-}"
+      QRZD_INIT_ADMIN_PASSWORD: "${QRZD_INIT_ADMIN_PASSWORD:-}"
       # 税局报送平台元信息（生产可通过 .env 覆盖）
       QRZD_PLATFORM_COMPANY: "${QRZD_PLATFORM_COMPANY:-杭州微校互联科技有限公司}"
       QRZD_PLATFORM_TAX_ID: "${QRZD_PLATFORM_TAX_ID:-}"
-      QRZD_PLATFORM_NAME: "${QRZD_PLATFORM_NAME:-微校网渠道商服务管理系统}"
-      # BE-03：qrzd_admin 显式角色白名单（逗号分隔用户名；未命中者拒绝登录）
-      QRZD_ADMIN_USERS: "${QRZD_ADMIN_USERS:-}"
-      QRZD_OPS_USERS: "${QRZD_OPS_USERS:-}"
-      QRZD_FINANCE_USERS: "${QRZD_FINANCE_USERS:-}"
+      QRZD_PLATFORM_NAME: "${QRZD_PLATFORM_NAME:-征订运营数据中心}"
     volumes:
       # 税表输出 / 对账明细输出 / 经营周报月报：持久化，重建镜像不丢文件
       # :Z 让 SELinux 开启的 CentOS 自动打容器标签，非 SELinux 系统自动忽略
@@ -105,14 +100,11 @@ services:
       QRZD_DB_SSL_CA: "${QRZD_DB_SSL_CA:-}"
       QRZD_TOKEN_SECRET: "${QRZD_TOKEN_SECRET:?QRZD_TOKEN_SECRET must be set}"
       QRZD_CORS_ORIGINS: "${QRZD_CORS_ORIGINS:-}"
-      QRZD_LOCAL_AUTH: "${QRZD_LOCAL_AUTH:-0}"
-      QRZD_SHIRO_SALT: "${QRZD_SHIRO_SALT:?QRZD_SHIRO_SALT must be set}"
+      QRZD_INIT_ADMIN_USER: "${QRZD_INIT_ADMIN_USER:-}"
+      QRZD_INIT_ADMIN_PASSWORD: "${QRZD_INIT_ADMIN_PASSWORD:-}"
       QRZD_PLATFORM_COMPANY: "${QRZD_PLATFORM_COMPANY:-杭州微校互联科技有限公司}"
       QRZD_PLATFORM_TAX_ID: "${QRZD_PLATFORM_TAX_ID:-}"
-      QRZD_PLATFORM_NAME: "${QRZD_PLATFORM_NAME:-微校网渠道商服务管理系统}"
-      QRZD_ADMIN_USERS: "${QRZD_ADMIN_USERS:-}"
-      QRZD_OPS_USERS: "${QRZD_OPS_USERS:-}"
-      QRZD_FINANCE_USERS: "${QRZD_FINANCE_USERS:-}"
+      QRZD_PLATFORM_NAME: "${QRZD_PLATFORM_NAME:-征订运营数据中心}"
     security_opt:
       - "no-new-privileges:true"
     logging:

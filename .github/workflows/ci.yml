@@ -21,7 +21,6 @@ jobs:
       - name: Run pytest
         env:
           QRZD_ENV: test
-          QRZD_LOCAL_AUTH: '1'
         run: pytest -q backend/tests
 
   frontend-build-budget:

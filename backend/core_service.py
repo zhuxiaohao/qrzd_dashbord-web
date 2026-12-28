@@ -61,7 +61,7 @@ DETAIL_OUTPUT_DIR = os.path.join(BASE_DIR, 'output')
 PLATFORM_COMPANY = os.environ.get('QRZD_PLATFORM_COMPANY', '').strip() or '杭州微校互联科技有限公司'
 _PLATFORM_TAX_ID_ENV = os.environ.get('QRZD_PLATFORM_TAX_ID', '').strip()
 PLATFORM_TAX_ID = _PLATFORM_TAX_ID_ENV or '913301063229117555'
-PLATFORM_NAME = os.environ.get('QRZD_PLATFORM_NAME', '').strip() or '微校网渠道商服务管理系统'
+PLATFORM_NAME = os.environ.get('QRZD_PLATFORM_NAME', '').strip() or '征订运营数据中心'
 if (not _PLATFORM_TAX_ID_ENV) or _PLATFORM_TAX_ID_ENV in ('913301000000000000', 'change-me'):
     if os.environ.get('QRZD_STRICT_TAX_META', '0').strip() == '1':
         raise ValueError('QRZD_STRICT_TAX_META=1 但未配置有效的 QRZD_PLATFORM_TAX_ID')

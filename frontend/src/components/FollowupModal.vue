@@ -46,7 +46,7 @@ function onMaskMouseDown(e) {
 function onMaskClick(e) {
   const shouldClose = downOnMask && e.target === e.currentTarget
   downOnMask = false
-  if (shouldClose) emit('close')
+  if (shouldClose && !saving.value) emit('close')
 }
 
 async function loadHistory() {
@@ -70,7 +70,7 @@ async function loadHistory() {
 watch(() => props.open, (isOpen) => {
   if (isOpen) {
     if (!unlockScroll) unlockScroll = lockBodyScroll()
-    if (!unregisterEsc) unregisterEsc = registerEscHandler(() => emit('close'))
+    if (!unregisterEsc) unregisterEsc = registerEscHandler(() => { if (!saving.value) emit('close') })
     if (!unregisterTrap) unregisterTrap = createFocusTrap(() => dialogRef.value)
     prevFocusEl = typeof document !== 'undefined' ? document.activeElement : null
     error.value = ''
@@ -156,7 +156,7 @@ async function submit() {
               <h3>跟进记录</h3>
               <p class="fu-sub" :title="`${entityName} (${entityKey})`">{{ entityName || entityKey }}</p>
             </div>
-            <button class="icon-btn" type="button" title="关闭" aria-label="关闭" @click="emit('close')">
+            <button class="icon-btn" type="button" title="关闭" aria-label="关闭" :disabled="saving" @click="!saving && emit('close')">
               <Icon name="close" :size="16" />
             </button>
           </header>
@@ -196,7 +196,7 @@ async function submit() {
             </label>
 
             <div class="fu-actions">
-              <button class="btn-outline" type="button" @click="emit('close')">取消</button>
+              <button class="btn-outline" type="button" :disabled="saving" @click="!saving && emit('close')">取消</button>
               <button class="btn-primary" type="button" :disabled="saving" @click="submit">
                 <Icon v-if="saving" name="spin" :size="14" class="spin-icon" />
                 {{ saving ? '保存中...' : '保存跟进' }}
@@ -245,6 +245,8 @@ async function submit() {
   inset: 0;
   z-index: var(--z-modal);
   background: rgba(15, 23, 42, 0.42);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -288,7 +290,7 @@ async function submit() {
   padding: 6px 12px;
   font-size: 12px;
   cursor: pointer;
-  transition: border-color 160ms ease, background 160ms ease, color 160ms ease;
+  transition: border-color 160ms var(--ease-out-expo), background 160ms var(--ease-out-expo), color 160ms var(--ease-out-expo);
 }
 .fu-status-pill:hover { border-color: var(--primary-border); }
 .fu-status-pill.active {
@@ -313,7 +315,7 @@ async function submit() {
 }
 .fu-input { height: var(--control-h-md); padding: 0 10px; }
 .fu-textarea { resize: vertical; min-height: 72px; line-height: 1.5; }
-.fu-input:focus, .fu-textarea:focus { border-color: var(--primary); box-shadow: var(--focus-ring); }
+.fu-input:focus-visible, .fu-textarea:focus-visible { border-color: var(--primary); box-shadow: var(--focus-ring); }
 .fu-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .fu-history { border-top: 1px solid var(--border-subtle); padding-top: 12px; }
 .fu-history-title { font-size: 12px; font-weight: 600; color: var(--text-main); margin-bottom: 8px; }

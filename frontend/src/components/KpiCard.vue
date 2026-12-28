@@ -178,7 +178,7 @@ const deltaInfo = computed(() => {
   top: 12px;
   bottom: 12px;
   width: 3px;
-  border-radius: 0 3px 3px 0;
+  border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
   background: var(--status-err);
 }
 .is-interactive:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }

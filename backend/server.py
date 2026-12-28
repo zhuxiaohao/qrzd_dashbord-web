@@ -1814,15 +1814,34 @@ def _safe_list_dir(directory, base_label):
     return {"ok": True, "dir": base_label, "exists": True, "files": files, "packages": packages}
 
 
+def _ensure_report_category_allowed(request: Request, category: str):
+    """按报表类别细粒度校验菜单权限（tax 需 tax；detail/output/merged 需 detail 或 finance；超管放行）。"""
+    user = getattr(request.state, "user", None) or {}
+    if bool(user.get("is_superadmin")):
+        return
+    pages = set(user.get("pages") or [])
+    cat = (category or "").strip().lower()
+    if cat == "tax":
+        allowed = "tax" in pages
+    elif cat in ("detail", "output", "merged"):
+        allowed = bool(pages & {"detail", "finance"})
+    else:
+        allowed = True
+    if not allowed:
+        raise HTTPException(status_code=403, detail="无权访问该类报表文件")
+
+
 @app.get("/api/files")
-def api_files(category: str = Query("tax")):
+def api_files(request: Request, category: str = Query("tax")):
+    _ensure_report_category_allowed(request, category)
     base = _resolve_category_dir(category)
     label = "detail" if (category or "").strip().lower() in ("detail", "output") else (category or "").strip().lower()
     return _safe_list_dir(base, label)
 
 
 @app.get("/api/download")
-def api_download(category: str = Query("tax"), rel_path: str = Query(...)):
+def api_download(request: Request, category: str = Query("tax"), rel_path: str = Query(...)):
+    _ensure_report_category_allowed(request, category)
     base = _resolve_category_dir(category)
     full = _safe_resolve_file(base, rel_path)
     filename = os.path.basename(full)
@@ -1831,7 +1850,8 @@ def api_download(category: str = Query("tax"), rel_path: str = Query(...)):
 
 
 @app.post("/api/open-dir")
-def api_open_dir(category: str = Query("tax")):
+def api_open_dir(request: Request, category: str = Query("tax")):
+    _ensure_report_category_allowed(request, category)
     if sys.platform != "win32":
         return {"ok": False, "msg": "当前运行在服务端 Linux 环境，请直接点击文件右侧下载"}
     directory = _resolve_category_dir(category)

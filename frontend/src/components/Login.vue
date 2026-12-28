@@ -637,7 +637,7 @@ onUnmounted(() => {
   --brand-rgb: 37, 99, 235;
   --accent: #38BDF8;
   --accent-rgb: 56, 189, 248;
-  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease: var(--ease-out-expo);
 
   position: relative;
   min-height: 100vh;
@@ -995,10 +995,15 @@ onUnmounted(() => {
   min-width: 0;
   border: none;
   outline: none;
+  box-shadow: none;
   background: transparent;
   font-size: 13.5px;
   color: var(--screen-text);
   height: 100%;
+}
+.g-input-wrap input:focus-visible {
+  box-shadow: none;
+  outline: none;
 }
 .g-input-wrap input::placeholder { color: var(--screen-text-faint); font-size: 12.5px; }
 .g-input-wrap input:-webkit-autofill,

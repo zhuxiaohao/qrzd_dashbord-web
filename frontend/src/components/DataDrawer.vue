@@ -157,7 +157,8 @@ function cellText(col, row) {
         </div>
 
         <div class="drawer-body">
-          <div v-if="loading" class="drawer-skeleton" aria-hidden="true">
+          <Transition name="fade" mode="out-in">
+          <div v-if="loading" key="loading" class="drawer-skeleton" aria-hidden="true">
             <div v-for="i in 8" :key="i" class="drawer-skeleton-row">
               <div class="skeleton-shimmer sk-col-wide"></div>
               <div class="skeleton-shimmer sk-col"></div>
@@ -165,9 +166,9 @@ function cellText(col, row) {
               <div class="skeleton-shimmer sk-col-narrow"></div>
             </div>
           </div>
-          <div v-else-if="error" class="error-banner drawer-error">{{ error }}</div>
-          <EmptyState v-else-if="!rows.length" compact title="暂无匹配数据" description="可尝试调整搜索关键字或筛选条件" />
-          <table v-else class="data-table">
+          <div v-else-if="error" key="error" class="error-banner drawer-error">{{ error }}</div>
+          <EmptyState v-else-if="!rows.length" key="empty" compact title="暂无匹配数据" description="可尝试调整搜索关键字或筛选条件" />
+          <table v-else key="table" class="data-table">
             <thead>
               <tr>
                 <th
@@ -200,6 +201,7 @@ function cellText(col, row) {
               </tr>
             </tbody>
           </table>
+          </Transition>
         </div>
 
         <footer class="drawer-foot">
@@ -298,7 +300,7 @@ function cellText(col, row) {
   color: var(--text-main);
   outline: none;
 }
-.drawer-search input:focus { border-color: var(--primary); box-shadow: var(--focus-ring); }
+.drawer-search input:focus-visible { border-color: var(--primary); box-shadow: var(--focus-ring); }
 .drawer-clear {
   border: none;
   background: transparent;

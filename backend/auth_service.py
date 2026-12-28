@@ -435,8 +435,8 @@ def _check_revoked_jti_db(jti: str) -> bool:
         finally:
             conn.close()
     except Exception as ex:
-        print(f"[WARN] auth_service: 查询吊销 JTI 失败（降级内存态）: {ex}", file=sys.stderr, flush=True)
-        return False
+        print(f"[ERROR] auth_service: 查询吊销 JTI 失败（fail-closed 拒绝）: {ex}", file=sys.stderr, flush=True)
+        return True
     if row:
         exp_ts = int(row["expires_at"]) if isinstance(row, dict) else int(row[0])
         if exp_ts >= now:

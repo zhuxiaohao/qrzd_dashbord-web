@@ -17,9 +17,10 @@ const loading = ref(false)
 const error = ref('')
 const items = ref([])
 const total = ref(0)
-const summary = ref({ total: 0, active: 0, disabled: 0, superadmin: 0 })
+const summary = ref({ total: 0, active: 0, disabled: 0, superadmin: 0, active_superadmin: 0 })
 const menuCatalog = ref([])
 const menuPresets = ref([])
+const togglingIds = ref(new Set())
 
 const query = ref('')
 const statusFilter = ref('')
@@ -63,7 +64,7 @@ async function loadUsers() {
     if (mySeq !== reqSeq) return
     items.value = r.items || []
     total.value = r.total || 0
-    summary.value = r.summary || { total: 0, active: 0, disabled: 0, superadmin: 0 }
+    summary.value = r.summary || { total: 0, active: 0, disabled: 0, superadmin: 0, active_superadmin: 0 }
     menuCatalog.value = r.menu_catalog || []
     menuPresets.value = r.menu_presets || []
   } catch (e) {
@@ -105,8 +106,10 @@ function isBuiltinAdmin(row) {
 
 function isLastActiveSuper(row) {
   if (!row.is_superadmin || row.status !== 1) return false
-  const activeSupers = items.value.filter(u => u.is_superadmin && u.status === 1).length
-  return summary.value.superadmin <= 1 || activeSupers <= 1
+  if (typeof summary.value.active_superadmin === 'number') {
+    return summary.value.active_superadmin <= 1
+  }
+  return summary.value.superadmin <= 1
 }
 
 function canEditRow(row) {
@@ -145,6 +148,8 @@ const showInitPwd = ref(false)
 const editingId = ref(null)
 const formDialogRef = ref(null)
 const formFirstInputRef = ref(null)
+const formDisplayNameRef = ref(null)
+const formCloseBtnRef = ref(null)
 
 const form = ref({
   username: '',
@@ -178,9 +183,10 @@ let prevFocusEl = null
 let downOnMask = false
 
 function acquireModalAids(getEl, onClose, focusTarget) {
+  releaseModalAids()
   prevFocusEl = typeof document !== 'undefined' ? document.activeElement : null
   if (!releaseScroll) releaseScroll = lockBodyScroll()
-  if (!releaseEsc) releaseEsc = registerEscHandler(onClose)
+  if (!releaseEsc) releaseEsc = registerEscHandler(() => onClose())
   if (!releaseTrap) releaseTrap = createFocusTrap(getEl)
   nextTick(() => focusTarget.value?.focus?.())
 }
@@ -250,7 +256,8 @@ function openEditModal(row, mode = 'edit') {
     menu_permissions: [...(row.menu_permissions || [])]
   }
   formOpen.value = true
-  acquireModalAids(() => formDialogRef.value, closeFormModal, formFirstInputRef)
+  const initialFocus = mode === 'perms' ? formCloseBtnRef : formDisplayNameRef
+  acquireModalAids(() => formDialogRef.value, closeFormModal, initialFocus)
 }
 
 function closeFormModal(force = false) {
@@ -341,13 +348,22 @@ async function submitForm() {
       })
       showToast(`已开通账号 ${form.value.username.trim()}`, 'success')
     } else {
-      await api.updateUser(editingId.value, {
+      const res = await api.updateUser(editingId.value, {
         display_name: form.value.display_name.trim(),
         is_superadmin: form.value.is_superadmin,
         status: form.value.status,
         menu_permissions: form.value.is_superadmin ? allMenuKeys.value : form.value.menu_permissions,
         remark: form.value.remark.trim()
       })
+      if (res?.item && String(res.item.username || '').toLowerCase() === actorUsername.value && state.user) {
+        state.user = {
+          ...state.user,
+          name: res.item.display_name || res.item.username,
+          display: res.item.display_name || res.item.username,
+          is_superadmin: !!res.item.is_superadmin,
+          pages: [...(res.item.menu_permissions || [])]
+        }
+      }
       showToast(`已更新账号 ${form.value.username}`, 'success')
     }
     closeFormModal(true)
@@ -361,14 +377,30 @@ async function submitForm() {
 
 async function toggleUserStatus(row) {
   const reason = disableToggleReason(row)
-  if (reason) return
+  if (reason || togglingIds.value.has(row.id)) return
   const nextStatus = row.status === 1 ? 0 : 1
+  const nextSet = new Set(togglingIds.value)
+  nextSet.add(row.id)
+  togglingIds.value = nextSet
   try {
-    await api.updateUser(row.id, { status: nextStatus })
+    const res = await api.updateUser(row.id, { status: nextStatus })
+    if (res?.item && String(res.item.username || '').toLowerCase() === actorUsername.value && state.user) {
+      state.user = {
+        ...state.user,
+        name: res.item.display_name || res.item.username,
+        display: res.item.display_name || res.item.username,
+        is_superadmin: !!res.item.is_superadmin,
+        pages: [...(res.item.menu_permissions || [])]
+      }
+    }
     showToast(`已${nextStatus === 1 ? '启用' : '禁用'}账号 ${row.username}`, 'success')
     loadUsers()
   } catch (e) {
     showToast(e.message || '状态变更失败', 'error')
+  } finally {
+    const doneSet = new Set(togglingIds.value)
+    doneSet.delete(row.id)
+    togglingIds.value = doneSet
   }
 }
 
@@ -459,22 +491,27 @@ onUnmounted(() => {
     <div v-if="error" class="error-banner">{{ error }}</div>
 
     <div class="kpi-grid four">
-      <KpiCard label="总账号数" :value="summary.total" unit="个" icon="users" />
-      <KpiCard label="启用中" :value="summary.active" unit="个" icon="check" tone="ok" />
-      <KpiCard label="已禁用" :value="summary.disabled" unit="个" icon="lock" tone="neutral" />
-      <KpiCard label="超级管理员" :value="summary.superadmin" unit="个" icon="shield" tone="primary" />
+      <KpiCard label="总账号数" :value="summary.total" unit="个" icon="users" :stagger-index="0" />
+      <KpiCard label="启用中" :value="summary.active" unit="个" icon="check" tone="ok" :stagger-index="1" />
+      <KpiCard label="已禁用" :value="summary.disabled" unit="个" icon="lock" tone="neutral" :stagger-index="2" />
+      <KpiCard label="超级管理员" :value="summary.superadmin" unit="个" icon="shield" tone="primary" :stagger-index="3" />
     </div>
 
     <div class="card">
       <div class="users-toolbar">
         <div class="users-search-wrap">
-          <input
-            v-model="query"
-            class="ipt users-search"
-            type="text"
-            placeholder="搜索账号、姓名或备注..."
-            @input="onSearchInput"
-          />
+          <div class="users-search-box">
+            <input
+              v-model="query"
+              class="ipt users-search"
+              type="text"
+              aria-label="搜索账号、姓名或备注"
+              placeholder="搜索账号、姓名或备注..."
+              @input="onSearchInput"
+              @keyup.enter="if (searchTimer) clearTimeout(searchTimer); page = 1; loadUsers()"
+            />
+            <button v-if="query" class="users-search-clear" type="button" aria-label="清空搜索" @click="query = ''; page = 1; loadUsers()">×</button>
+          </div>
           <div class="seg-track" role="group" aria-label="账号状态筛选">
             <button
               v-for="opt in [{ key: '', label: '全部' }, { key: '1', label: '启用' }, { key: '0', label: '禁用' }]"
@@ -482,6 +519,7 @@ onUnmounted(() => {
               type="button"
               class="seg-btn"
               :class="{ active: statusFilter === opt.key }"
+              :aria-pressed="statusFilter === opt.key"
               @click="setStatusFilter(opt.key)"
             >{{ opt.label }}</button>
           </div>
@@ -493,7 +531,7 @@ onUnmounted(() => {
 
       <SkeletonBlock v-if="loading && !items.length" preset="table" height="220px" />
       <EmptyState v-else-if="!items.length" compact title="暂无匹配账号" description="可调整筛选条件或点击右上角开通新账号" />
-      <div v-else class="table-scroll">
+      <div v-else class="table-scroll" :class="{ 'is-refetching': loading }">
         <table class="data-table users-table">
           <thead>
             <tr>
@@ -564,10 +602,10 @@ onUnmounted(() => {
                     class="btn-mini"
                     :class="row.status === 1 ? 'btn-danger-ghost' : 'btn-ok-ghost'"
                     type="button"
-                    :disabled="!!disableToggleReason(row)"
+                    :disabled="!!disableToggleReason(row) || togglingIds.has(row.id)"
                     :title="disableToggleReason(row) || (row.status === 1 ? '禁用该账号' : '启用该账号')"
                     @click="toggleUserStatus(row)"
-                  >{{ row.status === 1 ? '禁用' : '启用' }}</button>
+                  >{{ togglingIds.has(row.id) ? '处理中...' : (row.status === 1 ? '禁用' : '启用') }}</button>
                   <button
                     class="btn-mini btn-danger-ghost"
                     type="button"
@@ -595,10 +633,10 @@ onUnmounted(() => {
     <Teleport to="body">
       <Transition name="modal-scale">
         <div v-if="formOpen" class="u-mask" @mousedown="onMaskMouseDown" @click="onFormMaskClick">
-          <div ref="formDialogRef" class="u-dialog card modal-panel" role="dialog" aria-modal="true" :aria-label="formTitle">
+          <form ref="formDialogRef" class="u-dialog card modal-panel" role="dialog" aria-modal="true" :aria-label="formTitle" @submit.prevent="submitForm">
             <div class="u-dialog-head">
               <div class="card-title"><Icon name="users" :size="16" />{{ formTitle }}</div>
-              <button class="btn-mini" type="button" :disabled="formSaving" @click="closeFormModal()">关闭</button>
+              <button ref="formCloseBtnRef" class="btn-mini" type="button" :disabled="formSaving" @click="closeFormModal()">关闭</button>
             </div>
             <div class="u-dialog-body">
               <div v-if="formError" class="error-banner">{{ formError }}</div>
@@ -618,6 +656,7 @@ onUnmounted(() => {
                 <label class="u-field">
                   <span>显示姓名</span>
                   <input
+                    ref="formDisplayNameRef"
                     v-model="form.display_name"
                     class="ipt"
                     type="text"
@@ -682,6 +721,7 @@ onUnmounted(() => {
                         type="checkbox"
                         :checked="isGroupAllSelected(grp)"
                         :indeterminate="isGroupIndeterminate(grp)"
+                        :disabled="!groupKeys(grp).length"
                         @change="toggleGroup(grp)"
                       />
                       <span>{{ grp.label }}</span>
@@ -709,11 +749,11 @@ onUnmounted(() => {
             </div>
             <div class="u-dialog-foot">
               <button class="btn-outline" type="button" :disabled="formSaving" @click="closeFormModal()">取消</button>
-              <button class="btn-primary" type="button" :disabled="formSaving" @click="submitForm">
+              <button class="btn-primary" type="submit" :disabled="formSaving">
                 {{ formSaving ? '保存中...' : '保存' }}
               </button>
             </div>
-          </div>
+          </form>
         </div>
       </Transition>
     </Teleport>
@@ -722,7 +762,7 @@ onUnmounted(() => {
     <Teleport to="body">
       <Transition name="modal-scale">
         <div v-if="resetOpen" class="u-mask" @mousedown="onMaskMouseDown" @click="onResetMaskClick">
-          <div ref="resetDialogRef" class="u-dialog u-dialog-sm card modal-panel" role="dialog" aria-modal="true" aria-label="重置密码">
+          <form ref="resetDialogRef" class="u-dialog u-dialog-sm card modal-panel" role="dialog" aria-modal="true" aria-label="重置密码" @submit.prevent="submitResetPassword">
             <div class="u-dialog-head">
               <div class="card-title"><Icon name="lock" :size="16" />重置密码</div>
               <button class="btn-mini" type="button" :disabled="resetSaving" @click="closeResetModal()">关闭</button>
@@ -749,11 +789,11 @@ onUnmounted(() => {
             </div>
             <div class="u-dialog-foot">
               <button class="btn-outline" type="button" :disabled="resetSaving" @click="closeResetModal()">取消</button>
-              <button class="btn-primary" type="button" :disabled="resetSaving" @click="submitResetPassword">
+              <button class="btn-primary" type="submit" :disabled="resetSaving">
                 {{ resetSaving ? '重置中...' : '确认重置' }}
               </button>
             </div>
-          </div>
+          </form>
         </div>
       </Transition>
     </Teleport>
@@ -806,7 +846,26 @@ onUnmounted(() => {
   flex-wrap: wrap;
   min-width: 0;
 }
-.users-search { width: min(260px, 100%); height: var(--control-h-md); }
+.users-search-box { position: relative; display: inline-flex; align-items: center; max-width: 100%; }
+.users-search { width: min(260px, 100%); height: var(--control-h-md); padding-right: 28px; }
+.users-search-clear {
+  position: absolute;
+  right: 6px;
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  line-height: 1;
+}
+.users-search-clear:hover { background: var(--surface-hover); color: var(--text-main); }
+.table-scroll.is-refetching { opacity: 0.58; pointer-events: none; transition: opacity 0.2s var(--ease-out-expo); }
 .user-cell-name { font-weight: 600; color: var(--text-main); }
 .tag-self {
   margin-left: 6px;
@@ -824,8 +883,8 @@ onUnmounted(() => {
   font-weight: 600;
   padding: 2px 8px;
   border-radius: var(--radius-pill);
-  background: #F3E8FF;
-  color: #6D28D9;
+  background: var(--role-super-bg);
+  color: var(--role-super-text);
 }
 .perm-count { font-size: 11px; color: var(--text-sub); }
 .perm-pills { display: flex; gap: 4px; flex-wrap: wrap; }
@@ -853,7 +912,7 @@ onUnmounted(() => {
 .row-actions { display: inline-flex; gap: 6px; flex-wrap: nowrap; }
 .btn-danger-ghost:hover:not(:disabled) { border-color: var(--status-err); color: var(--status-err); }
 .btn-danger { background: var(--status-err); border-color: var(--status-err); }
-.btn-danger:hover:not(:disabled) { background: #B91C1C; border-color: #B91C1C; }
+.btn-danger:hover:not(:disabled) { background: var(--status-err-hover); border-color: var(--status-err-hover); }
 .btn-ok-ghost:hover:not(:disabled) { border-color: var(--status-ok); color: var(--status-ok); }
 .users-pager {
   display: flex;
@@ -871,6 +930,7 @@ onUnmounted(() => {
   z-index: var(--z-modal);
   background: rgba(15, 23, 42, 0.42);
   backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -929,9 +989,9 @@ onUnmounted(() => {
 .u-super-note {
   padding: 12px 14px;
   border-radius: var(--radius-control);
-  background: #F5F3FF;
-  border: 1px solid #DDD6FE;
-  color: #5B21B6;
+  background: var(--role-super-surface);
+  border: 1px solid var(--role-super-border);
+  color: var(--role-super-text-strong);
   font-size: 12.5px;
 }
 .u-perm-groups { display: flex; flex-direction: column; gap: 12px; }
@@ -961,7 +1021,7 @@ onUnmounted(() => {
   align-items: center;
   gap: 7px;
   padding: 8px 10px;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-inner);
   border: 1px solid var(--border);
   background: var(--card-bg);
   cursor: pointer;
@@ -970,8 +1030,8 @@ onUnmounted(() => {
 }
 .u-perm-card.checked { border-color: var(--primary); background: var(--primary-soft); }
 .u-perm-card.disabled { opacity: 0.55; cursor: not-allowed; }
-.u-perm-card-label { font-size: 12px; color: var(--text-main); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.u-perm-card-key { margin-left: auto; font-size: 10px; color: var(--text-muted); white-space: nowrap; }
+.u-perm-card-label { flex: 1 1 auto; min-width: 0; font-size: 12px; color: var(--text-main); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.u-perm-card-key { flex-shrink: 0; margin-left: auto; font-size: 10px; color: var(--text-muted); white-space: nowrap; }
 .u-reset-desc { margin: 0; font-size: 12.5px; color: var(--text-sub); line-height: 1.6; }
 
 @media (max-width: 1024px) {
@@ -981,6 +1041,7 @@ onUnmounted(() => {
 @media (max-width: 768px) {
   .u-form-grid { grid-template-columns: 1fr; }
   .u-perm-grid { grid-template-columns: 1fr; }
+  .u-perm-card-key { display: none; }
   .u-mask { align-items: flex-end; padding: 0; }
   .u-dialog, .u-dialog-sm { width: 100%; max-height: 92dvh; border-radius: var(--radius-modal) var(--radius-modal) 0 0; padding-bottom: env(safe-area-inset-bottom); }
 }

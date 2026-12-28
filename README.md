@@ -39,9 +39,8 @@ docker compose up -d --build
 | `QRZD_DB_HOST` / `QRZD_DB_PORT` | MySQL 地址与端口 |
 | `QRZD_DB_USER` / `QRZD_DB_PASSWORD` / `QRZD_DB_NAME` | 数据库账号、密码、库名（密码不要提交到仓库） |
 | `QRZD_TOKEN_SECRET` | 登录 token HMAC 签名密钥，生产必须替换为随机长串 |
-| `QRZD_SHIRO_SALT` | 征订系统 Shiro MD5 密码盐，生产必须覆盖 |
 | `QRZD_CORS_ORIGINS` | 允许跨域的来源，多个用逗号分隔 |
-| `QRZD_LOCAL_AUTH` | 是否启用本地固定账号兜底（1 启用 / 0 关闭） |
+| `QRZD_INIT_ADMIN_USER` / `QRZD_INIT_ADMIN_PASSWORD` | 首次启动可选初始化超级管理员账号与密码（仅在用户表为空时生效） |
 | `QRZD_RUN_SCHEDULER` | 是否在本进程内启动定时任务 |
 | `QRZD_BIND` / `QRZD_HOST_PORT` | 宿主机绑定地址与端口 |
 | `QRZD_DOMAIN` | 站点域名（仅脚本与文档使用） |

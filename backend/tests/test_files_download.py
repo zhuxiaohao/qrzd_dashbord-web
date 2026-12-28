@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""P0-04/P0-05 单元测试：merged 下载与路径穿越防护；P0-03：compose 注入 QRZD_SHIRO_SALT。"""
+"""P0-04/P0-05 单元测试：merged 下载与路径穿越防护；compose 注入 QRZD_TOKEN_SECRET。"""
 import os
 import sys
 import tempfile
@@ -71,11 +71,12 @@ class TestFilesDownloadAndSecurity(unittest.TestCase):
         r = self.client.get("/api/stats/overview", headers={"Origin": "https://example.com"})
         self.assertEqual(r.status_code, 401)
 
-    def test_compose_contains_shiro_salt(self):
+    def test_compose_contains_token_secret(self):
         compose_path = os.path.join(ROOT_DIR, "docker-compose.yml")
         with open(compose_path, encoding="utf-8") as f:
             text = f.read()
-        self.assertGreaterEqual(text.count("QRZD_SHIRO_SALT"), 2)
+        self.assertGreaterEqual(text.count("QRZD_TOKEN_SECRET"), 2)
+        self.assertNotIn("QRZD_SHIRO_SALT", text)
 
 
 if __name__ == "__main__":

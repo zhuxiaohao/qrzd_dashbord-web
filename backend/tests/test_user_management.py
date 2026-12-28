@@ -91,7 +91,9 @@ class TestUserManagement(unittest.TestCase):
                 self._last = None
 
             def execute(self, sql, args=None):
-                if "COUNT(*)" in sql:
+                if "FOR UPDATE" in sql:
+                    self._last = [{"id": i + 1} for i in range(self.sa_count)]
+                elif "COUNT(*)" in sql:
                     self._last = {"c": self.sa_count}
                 elif "SELECT id, username" in sql:
                     self._last = dict(self.row)
@@ -100,6 +102,9 @@ class TestUserManagement(unittest.TestCase):
 
             def fetchone(self):
                 return self._last
+
+            def fetchall(self):
+                return self._last if isinstance(self._last, list) else []
 
             def __enter__(self):
                 return self
@@ -151,7 +156,9 @@ class TestUserManagement(unittest.TestCase):
                 self._last = None
 
             def execute(self, sql, args=None):
-                if "COUNT(*)" in sql:
+                if "FOR UPDATE" in sql:
+                    self._last = [{"id": i + 1} for i in range(self.sa_count)]
+                elif "COUNT(*)" in sql:
                     self._last = {"c": self.sa_count}
                 elif sql.startswith("SELECT"):
                     self._last = dict(self.row) if self.row else None
@@ -160,6 +167,9 @@ class TestUserManagement(unittest.TestCase):
 
             def fetchone(self):
                 return self._last
+
+            def fetchall(self):
+                return self._last if isinstance(self._last, list) else []
 
             def __enter__(self):
                 return self

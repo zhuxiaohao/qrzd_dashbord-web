@@ -446,7 +446,7 @@ function rankClass(n) {
 .rank-badge { font-size: 11px; color: var(--text-muted); min-width: 20px; flex-shrink: 0; }
 .rank-badge.top-rank {
   display: inline-flex; align-items: center; justify-content: center;
-  width: 20px; height: 20px; border-radius: 6px; font-weight: 700;
+  width: 20px; height: 20px; border-radius: var(--radius-inner); font-weight: 700;
 }
 .rank-1 { background: #FEF3C7; color: #B45309; }
 .rank-2 { background: #E2E8F0; color: #475569; }

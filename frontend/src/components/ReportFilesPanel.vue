@@ -491,7 +491,7 @@ watch(() => state.running, (running, prev) => {
   white-space: nowrap;
   padding: 4px 2px;
 }
-.pkg-toggle svg { transition: transform 0.15s ease; }
+.pkg-toggle svg { transition: transform 0.15s var(--ease-out-expo); }
 .pkg-toggle svg.rotated { transform: rotate(90deg); }
 .pkg-history {
   border-top: 1px solid var(--border-subtle);
@@ -681,7 +681,7 @@ watch(() => state.running, (running, prev) => {
   text-decoration: none;
   white-space: nowrap;
   flex-shrink: 0;
-  transition: background 0.15s, color 0.15s;
+  transition: background 0.15s var(--ease-out-expo), color 0.15s var(--ease-out-expo);
 }
 .final-dl-btn:hover {
   background: var(--primary);
@@ -715,7 +715,7 @@ watch(() => state.running, (running, prev) => {
   font-size: 12.5px;
   cursor: pointer;
   text-align: left;
-  transition: background 0.14s, color 0.14s;
+  transition: background 0.14s var(--ease-out-expo), color 0.14s var(--ease-out-expo);
 }
 .channel-collapse-head:hover {
   background: var(--border-subtle);
@@ -724,7 +724,7 @@ watch(() => state.running, (running, prev) => {
 .collapse-chevron {
   flex-shrink: 0;
   color: var(--text-muted);
-  transition: transform 0.15s ease;
+  transition: transform 0.15s var(--ease-out-expo);
 }
 .collapse-chevron.rotated {
   transform: rotate(90deg);

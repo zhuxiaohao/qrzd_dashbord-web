@@ -15,6 +15,10 @@ let authEpoch = 0
 export function setToken(token) {
   try { localStorage.setItem(TOKEN_KEY, token || '') } catch (_) {}
 }
+export function replaceToken(token) {
+  authEpoch += 1
+  setToken(token)
+}
 export function clearToken() {
   authEpoch += 1
   try { localStorage.removeItem(TOKEN_KEY) } catch (_) {}
@@ -244,14 +248,14 @@ async function request(path, options = {}) {
       }
       handleUnauthorized(skipUnauthorized)
       let detail = statusFallback(401)
-      try { const body = await resp.json(); detail = formatDetail(body?.detail, detail) } catch (_) {}
+      try { const body = await resp.json(); detail = formatDetail(body?.detail ?? body?.msg, detail) } catch (_) {}
       const err = new Error(detail)
       err.status = 401
       throw err
     }
     if (!resp.ok) {
       let detail = (resp.statusText || '').trim() || statusFallback(resp.status)
-      try { const body = await resp.json(); detail = formatDetail(body?.detail, detail) } catch (_) {}
+      try { const body = await resp.json(); detail = formatDetail(body?.detail ?? body?.msg, detail) } catch (_) {}
       const err = new Error(detail)
       err.status = resp.status
       throw err
@@ -415,14 +419,14 @@ async function _blobDownload(url, fallbackName, timeoutMs = 120000) {
       }
       handleUnauthorized(false)
       let detail = statusFallback(401)
-      try { const body = await resp.json(); detail = formatDetail(body?.detail, detail) } catch (_) {}
+      try { const body = await resp.json(); detail = formatDetail(body?.detail ?? body?.msg, detail) } catch (_) {}
       const err = new Error(detail)
       err.status = 401
       throw err
     }
     if (!resp.ok) {
       let detail = statusFallback(resp.status)
-      try { const body = await resp.json(); detail = formatDetail(body?.detail, detail) } catch (_) {}
+      try { const body = await resp.json(); detail = formatDetail(body?.detail ?? body?.msg, detail) } catch (_) {}
       const err = new Error(detail)
       err.status = resp.status
       throw err
