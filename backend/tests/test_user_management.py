@@ -147,6 +147,11 @@ class TestUserManagement(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "最后一个启用态超级管理员"):
                 user_service.update_user(other_actor, 1, {"status": 0})
 
+        # 禁止修改内置 admin 登录名
+        with patch.object(user_service, "_conn", return_value=FakeConn(admin_row, 2)):
+            with self.assertRaisesRegex(ValueError, "内置超级管理员的登录名"):
+                user_service.update_user(actor, 1, {"username": "newadmin"})
+
     def test_delete_user_protections_and_success(self):
         class FakeCursor:
             def __init__(self, row, sa_count):

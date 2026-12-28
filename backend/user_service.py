@@ -211,9 +211,25 @@ def update_user(actor: dict, user_id: int, payload: dict) -> dict:
             if t_is_sa and not actor_is_sa:
                 raise PermissionError("无权修改超级管理员账号")
 
+            new_username = t_username
+            if "username" in payload and payload["username"] is not None:
+                cand = str(payload["username"]).strip().lower()
+                if not auth_service.USERNAME_RE.match(cand):
+                    raise ValueError("账号须为 3-32 位字母、数字、点、下划线或短横线")
+                if cand != t_username:
+                    if t_username == "admin" and t_is_sa:
+                        raise ValueError("不能修改系统内置超级管理员的登录名")
+                    cur.execute(
+                        f"SELECT id FROM {USER_TABLE} WHERE username = %s AND id <> %s LIMIT 1",
+                        (cand, uid),
+                    )
+                    if cur.fetchone():
+                        raise ValueError(f"账号「{cand}」已存在")
+                    new_username = cand
+
             new_display = target["display_name"]
             if "display_name" in payload and payload["display_name"] is not None:
-                new_display = str(payload["display_name"]).strip()[:64] or t_username
+                new_display = str(payload["display_name"]).strip()[:64] or new_username
 
             new_remark = target["remark"]
             if "remark" in payload and payload["remark"] is not None:
@@ -246,14 +262,19 @@ def update_user(actor: dict, user_id: int, payload: dict) -> dict:
                 if len(_active_superadmin_ids_for_update(cur)) <= 1:
                     raise ValueError("不能禁用或降级系统中最后一个启用态超级管理员")
 
-            cur.execute(
-                f"UPDATE {USER_TABLE} SET display_name = %s, is_superadmin = %s, status = %s, "
-                f"menu_permissions = %s, remark = %s, updated_by = %s WHERE id = %s",
-                (
-                    new_display, 1 if new_is_sa else 0, new_status,
-                    json.dumps(new_pages, ensure_ascii=False), new_remark, actor_name, uid,
-                ),
-            )
+            try:
+                cur.execute(
+                    f"UPDATE {USER_TABLE} SET username = %s, display_name = %s, is_superadmin = %s, status = %s, "
+                    f"menu_permissions = %s, remark = %s, updated_by = %s WHERE id = %s",
+                    (
+                        new_username, new_display, 1 if new_is_sa else 0, new_status,
+                        json.dumps(new_pages, ensure_ascii=False), new_remark, actor_name, uid,
+                    ),
+                )
+            except pymysql.err.IntegrityError as ex:
+                if getattr(ex, "args", None) and ex.args[0] == 1062:
+                    raise ValueError(f"账号「{new_username}」已存在")
+                raise
             cur.execute(
                 f"SELECT id, username, display_name, is_superadmin, status, menu_permissions, "
                 f"remark, last_login_at, created_by, updated_by, created_at, updated_at "
@@ -266,6 +287,8 @@ def update_user(actor: dict, user_id: int, payload: dict) -> dict:
         conn.close()
 
     auth_service.invalidate_user_cache(t_username)
+    if new_username != t_username:
+        auth_service.invalidate_user_cache(new_username)
     return _format_user_item(dict(updated))
 
 

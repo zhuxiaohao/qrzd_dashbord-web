@@ -675,6 +675,7 @@ class UserCreateRequest(BaseModel):
 
 
 class UserUpdateRequest(BaseModel):
+    username: Optional[str] = None
     display_name: Optional[str] = None
     is_superadmin: Optional[bool] = None
     status: Optional[int] = None
@@ -743,8 +744,21 @@ def api_users_update(user_id: int, req: UserUpdateRequest, request: Request):
     """编辑用户信息、启禁用与菜单权限。"""
     actor = getattr(request.state, "user", None) or {}
     try:
+        actor_name = str(actor.get("username") or "").strip().lower()
         item = user_service.update_user(actor, user_id, req.model_dump(exclude_unset=True))
-        return {"ok": True, "item": item}
+        resp = {"ok": True, "item": item}
+        # 若修改了当前登录账号自身的登录名，吊销旧 token 并签发新 token
+        if actor.get("id") and int(actor.get("id")) == int(user_id) and str(item.get("username") or "").strip().lower() != actor_name:
+            auth_header = request.headers.get("authorization", "")
+            old_token = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else ""
+            if old_token:
+                auth_service.revoke_token_jti(old_token)
+            row = auth_service._get_cached_user_row(item["username"], use_cache=False)
+            if row:
+                new_user = auth_service._row_to_user(row)
+                resp["token"] = auth_service.create_token(new_user)
+                resp["user"] = auth_service.sanitize_public_user(new_user)
+        return resp
     except PermissionError as ex:
         raise HTTPException(status_code=403, detail=str(ex))
     except LookupError as ex:

@@ -23,7 +23,6 @@ const menuPresets = ref([])
 const togglingIds = ref(new Set())
 
 const query = ref('')
-const statusFilter = ref('')
 const page = ref(1)
 const pageSize = ref(20)
 let searchTimer = null
@@ -57,7 +56,6 @@ async function loadUsers() {
   try {
     const r = await api.getUsers({
       q: query.value.trim(),
-      status: statusFilter.value,
       page: page.value,
       page_size: pageSize.value
     })
@@ -83,8 +81,10 @@ function onSearchInput() {
   }, 300)
 }
 
-function setStatusFilter(val) {
-  statusFilter.value = val
+function onPageSizeChange(e) {
+  const next = Number(e.target.value) || 20
+  if (next === pageSize.value) return
+  pageSize.value = next
   page.value = 1
   loadUsers()
 }
@@ -324,15 +324,13 @@ const formTitle = computed(() => {
 async function submitForm() {
   if (formSaving.value) return
   formError.value = ''
-  if (formMode.value === 'create') {
-    if (!/^[a-zA-Z0-9._-]{3,32}$/.test(form.value.username.trim())) {
-      formError.value = '账号须为 3-32 位字母、数字、点、下划线或短横线'
-      return
-    }
-    if (form.value.password.length < 8 || form.value.password.length > 64) {
-      formError.value = '初始密码长度须在 8-64 位之间'
-      return
-    }
+  if (formMode.value !== 'perms' && !/^[a-zA-Z0-9._-]{3,32}$/.test(form.value.username.trim())) {
+    formError.value = '账号须为 3-32 位字母、数字、点、下划线或短横线'
+    return
+  }
+  if (formMode.value === 'create' && (form.value.password.length < 8 || form.value.password.length > 64)) {
+    formError.value = '初始密码长度须在 8-64 位之间'
+    return
   }
   formSaving.value = true
   try {
@@ -341,30 +339,34 @@ async function submitForm() {
         username: form.value.username.trim(),
         display_name: form.value.display_name.trim(),
         password: form.value.password,
-        is_superadmin: form.value.is_superadmin,
-        status: form.value.status,
-        menu_permissions: form.value.is_superadmin ? allMenuKeys.value : form.value.menu_permissions,
+        is_superadmin: false,
+        status: 1,
+        menu_permissions: form.value.menu_permissions,
         remark: form.value.remark.trim()
       })
       showToast(`已开通账号 ${form.value.username.trim()}`, 'success')
     } else {
-      const res = await api.updateUser(editingId.value, {
+      const payload = {
         display_name: form.value.display_name.trim(),
-        is_superadmin: form.value.is_superadmin,
-        status: form.value.status,
         menu_permissions: form.value.is_superadmin ? allMenuKeys.value : form.value.menu_permissions,
         remark: form.value.remark.trim()
-      })
-      if (res?.item && String(res.item.username || '').toLowerCase() === actorUsername.value && state.user) {
+      }
+      if (formMode.value === 'edit') payload.username = form.value.username.trim()
+      const res = await api.updateUser(editingId.value, payload)
+      if (res?.token) api.replaceToken(res.token)
+      if (res?.user) {
+        state.user = res.user
+      } else if (res?.item && String(res.item.username || '').toLowerCase() === actorUsername.value && state.user) {
         state.user = {
           ...state.user,
+          username: res.item.username,
           name: res.item.display_name || res.item.username,
           display: res.item.display_name || res.item.username,
           is_superadmin: !!res.item.is_superadmin,
           pages: [...(res.item.menu_permissions || [])]
         }
       }
-      showToast(`已更新账号 ${form.value.username}`, 'success')
+      showToast(`已更新账号 ${res?.item?.username || form.value.username.trim()}`, 'success')
     }
     closeFormModal(true)
     loadUsers()
@@ -512,17 +514,6 @@ onUnmounted(() => {
             />
             <button v-if="query" class="users-search-clear" type="button" aria-label="清空搜索" @click="query = ''; page = 1; loadUsers()">×</button>
           </div>
-          <div class="seg-track" role="group" aria-label="账号状态筛选">
-            <button
-              v-for="opt in [{ key: '', label: '全部' }, { key: '1', label: '启用' }, { key: '0', label: '禁用' }]"
-              :key="opt.label"
-              type="button"
-              class="seg-btn"
-              :class="{ active: statusFilter === opt.key }"
-              :aria-pressed="statusFilter === opt.key"
-              @click="setStatusFilter(opt.key)"
-            >{{ opt.label }}</button>
-          </div>
         </div>
         <button class="btn-primary" type="button" @click="openCreateModal">
           <Icon name="plus" :size="14" />开通账号
@@ -620,11 +611,16 @@ onUnmounted(() => {
         </table>
       </div>
 
-      <div v-if="total > pageSize" class="users-pager">
+      <div v-if="total > 0" class="users-pager">
         <span class="text-muted mono">共 {{ total }} 条 · 第 {{ page }}/{{ totalPages }} 页</span>
         <div class="pager-btns">
-          <button class="btn-mini" type="button" :disabled="page <= 1" @click="goPage(page - 1)">上一页</button>
-          <button class="btn-mini" type="button" :disabled="page >= totalPages" @click="goPage(page + 1)">下一页</button>
+          <select class="btn-mini mono" aria-label="每页条数" :value="pageSize" @change="onPageSizeChange">
+            <option :value="10">10 / 页</option>
+            <option :value="20">20 / 页</option>
+            <option :value="50">50 / 页</option>
+          </select>
+          <button class="btn-mini" type="button" :disabled="page <= 1 || loading" @click="goPage(page - 1)">上一页</button>
+          <button class="btn-mini" type="button" :disabled="page >= totalPages || loading" @click="goPage(page + 1)">下一页</button>
         </div>
       </div>
     </div>
@@ -649,7 +645,6 @@ onUnmounted(() => {
                     v-model="form.username"
                     class="ipt mono"
                     type="text"
-                    :disabled="formMode !== 'create'"
                     placeholder="3-32 位字母/数字/._-"
                   />
                 </label>
@@ -663,7 +658,7 @@ onUnmounted(() => {
                     placeholder="如：张三"
                   />
                 </label>
-                <label v-if="formMode === 'create'" class="u-field u-field-full">
+                <label v-if="formMode === 'create'" class="u-field">
                   <span>初始密码 <em>*</em></span>
                   <div class="u-pwd-row">
                     <input
@@ -676,24 +671,14 @@ onUnmounted(() => {
                       {{ showInitPwd ? '隐藏' : '显示' }}
                     </button>
                     <button class="btn-mini" type="button" @click="form.password = generateStrongPassword(); showInitPwd = true">
-                      随机生成
+                      随机
                     </button>
                   </div>
                 </label>
-                <label class="u-field u-field-full">
+                <label class="u-field" :class="{ 'u-field-full': formMode !== 'create' }">
                   <span>备注 / 部门</span>
                   <input v-model="form.remark" class="ipt" type="text" placeholder="选填，如：财务部" />
                 </label>
-                <div class="u-switches u-field-full">
-                  <label class="u-check-inline">
-                    <input type="checkbox" :checked="form.status === 1" @change="form.status = $event.target.checked ? 1 : 0" />
-                    <span>账号启用</span>
-                  </label>
-                  <label v-if="actorIsSuper" class="u-check-inline">
-                    <input v-model="form.is_superadmin" type="checkbox" />
-                    <span>超级管理员（全部菜单与系统管理权限）</span>
-                  </label>
-                </div>
               </div>
 
               <div class="u-perms-section">
@@ -978,8 +963,8 @@ onUnmounted(() => {
 .u-field em { color: var(--status-err); font-style: normal; }
 .u-field .ipt { height: var(--control-h-md); }
 .u-field-full { grid-column: 1 / -1; }
-.u-pwd-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.u-pwd-row .ipt { flex: 1; min-width: 160px; }
+.u-pwd-row { display: flex; gap: 6px; align-items: center; flex-wrap: nowrap; }
+.u-pwd-row .ipt { flex: 1; min-width: 0; }
 .u-switches { display: flex; gap: 18px; flex-wrap: wrap; }
 .u-check-inline { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-main); cursor: pointer; }
 .u-perms-section { display: flex; flex-direction: column; gap: 12px; }
