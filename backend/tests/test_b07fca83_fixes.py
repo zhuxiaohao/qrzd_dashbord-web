@@ -47,10 +47,10 @@ class TestB07fca83Fixes(unittest.TestCase):
         wb = load_workbook(io.BytesIO(buf))
         self.assertEqual(wb.sheetnames, ["套餐排行", "杂志排行", "出版社排行", "年级分布", "退款商品TOP"])
         mag_rows = list(wb["杂志排行"].iter_rows(values_only=True))
-        self.assertEqual(mag_rows[0], ("排名", "杂志名称", "出版社", "销量(册)", "订单数", "GMV"))
+        self.assertEqual(mag_rows[0], ("排名", "杂志名称", "出版社", "销量(册)", "订单数", "GMV(元)"))
         self.assertEqual(mag_rows[1][1], "刊物A")
         ref_rows = list(wb["退款商品TOP"].iter_rows(values_only=True))
-        self.assertEqual(ref_rows[0], ("排名", "商品名称", "退款订单数", "退款金额"))
+        self.assertEqual(ref_rows[0], ("排名", "商品名称", "退款订单数", "退款金额(元)"))
         self.assertEqual(ref_rows[1][1], "刊物A")
 
     def test_build_silent_merchants_exceeds_200_and_forwards_filters(self):

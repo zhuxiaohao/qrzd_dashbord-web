@@ -1502,7 +1502,7 @@ USER_PERIOD_PRESETS = (30, 90, 365)
 
 
 def _user_period_metrics_live(start, end):
-    """DATA-04：单次 LEFT JOIN qrzd_stats_user_first_order 实时区分新老客，消除刷新延迟错位。"""
+    """DATA-04：单次 LEFT JOIN qrzd_stats_user_first_order 实时区分新订与历史用户，消除刷新延迟错位。"""
     sdt = start.strftime("%Y-%m-%d 00:00:00")
     edt = (end + timedelta(days=1)).strftime("%Y-%m-%d 00:00:00")
     rp = _one(f"""
@@ -1575,9 +1575,9 @@ def write_user_period_snapshots(presets=USER_PERIOD_PRESETS):
               `start_date`   DATE     NOT NULL COMMENT '区间开始日期',
               `end_date`     DATE     NOT NULL COMMENT '区间结束日期',
               `period_users` INT      NOT NULL DEFAULT 0 COMMENT '去重下单用户数',
-              `new_users`    INT      NOT NULL DEFAULT 0 COMMENT '新客数',
-              `old_users`    INT      NOT NULL DEFAULT 0 COMMENT '老客数',
-              `repeat_users` INT      NOT NULL DEFAULT 0 COMMENT '周期内复购用户数',
+              `new_users`    INT      NOT NULL DEFAULT 0 COMMENT '新订用户数',
+              `old_users`    INT      NOT NULL DEFAULT 0 COMMENT '历史用户数',
+              `repeat_users` INT      NOT NULL DEFAULT 0 COMMENT '周期内多单用户数',
               `updated_at`   DATETIME NOT NULL COMMENT '写入时间',
               PRIMARY KEY (`start_date`, `end_date`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='运营统计-常用周期用户指标快照'
@@ -1814,7 +1814,7 @@ def _semester_retention_preagg(count=6):
 
 
 def write_semester_retention_snapshot(count=8):
-    """计算并写入学期跨期留存预聚合表（兼容 MySQL 5.6 + RDS GTID，无临时表，单次扫描）。"""
+    """计算并写入跨学期留存预聚合表（兼容 MySQL 5.6 + RDS GTID，无临时表，单次扫描）。"""
     sems = _semester_bounds(date.today(), count=max(2, int(count)))
     s_dt = sems[0]["start"].strftime("%Y-%m-%d 00:00:00")
     e_dt = sems[-1]["end"].strftime("%Y-%m-%d 00:00:00")
@@ -1869,7 +1869,7 @@ def write_semester_retention_snapshot(count=8):
               `retained_users` INT         NOT NULL DEFAULT 0 COMMENT '两学期交集用户数',
               `updated_at`     DATETIME    NOT NULL COMMENT '刷新时间',
               PRIMARY KEY (`semester`)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='运营统计-学期跨期留存预聚合(单次扫描物化)'
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='运营统计-跨学期留存预聚合(单次扫描物化)'
         """)
         for rec in to_write:
             cur.execute("""
@@ -1893,7 +1893,7 @@ def write_semester_retention_snapshot(count=8):
 
 
 def _semester_retention(count=6):
-    """学期跨期留存（方案 A）：优先读预聚合表（毫秒级），表缺失时单次扫描回退。"""
+    """跨学期留存（方案 A）：优先读预聚合表（毫秒级），表缺失时单次扫描回退。"""
     count = max(2, min(int(count or 6), 10))
 
     def compute():
@@ -2340,11 +2340,12 @@ def get_region_analytics(days=90, start=None, end=None):
             "orders": _num(r["orders"]), "gmv": _num(r["gmv"])
         } for r in rows]
 
-    provinces = _cache(f"province_rank:{start}:{end}", TTL_HISTORY, lambda: _province_ranking(start, end))
+    ttl = TTL_TODAY if end >= date.today() else TTL_HISTORY
+    provinces = _cache(f"province_rank:{start}:{end}", ttl, lambda: _province_ranking(start, end))
     return {
         "period": {"days": span, "start": start.isoformat(), "end": end.isoformat()},
         "provinces": provinces,
-        "top_cities": _cache(f"top_cities:{start}:{end}", TTL_HISTORY, top_cities),
+        "top_cities": _cache(f"top_cities:{start}:{end}", ttl, top_cities),
         "province_count": len(provinces),
         "data_as_of": (date.today() - timedelta(days=1)).isoformat(),
         "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
@@ -2373,7 +2374,8 @@ def get_region_cities(province_id, days=90, start=None, end=None):
             "orders": _num(r["orders"]), "gmv": _num(r["gmv"])
         } for r in rows]
 
-    return _cache(f"province_cities:{province_id}:{start}:{end}", TTL_HISTORY, compute)
+    ttl = TTL_TODAY if end >= date.today() else TTL_HISTORY
+    return _cache(f"province_cities:{province_id}:{start}:{end}", ttl, compute)
 
 
 # ==============================================================================
@@ -2442,11 +2444,12 @@ def get_channel_analytics(days=90, start=None, end=None):
             "refund_rate": round(ro / orders * 100, 2) if orders else 0,
         }
 
+    ttl = TTL_TODAY if end >= date.today() else TTL_HISTORY
     return {
         "period": {"days": span, "start": start.isoformat(), "end": end.isoformat()},
-        "channels": _cache(f"channel_compare:{start}:{end}", TTL_HISTORY, channels),
-        "refund_trend": _cache(f"refund_trend:{start}:{end}", TTL_HISTORY, refund_trend),
-        "refund_summary": _cache(f"refund_summary:{start}:{end}", TTL_HISTORY, refund_summary),
+        "channels": _cache(f"channel_compare:{start}:{end}", ttl, channels),
+        "refund_trend": _cache(f"refund_trend:{start}:{end}", ttl, refund_trend),
+        "refund_summary": _cache(f"refund_summary:{start}:{end}", ttl, refund_summary),
         "data_as_of": (date.today() - timedelta(days=1)).isoformat(),
         "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
     }
@@ -2466,7 +2469,7 @@ def get_screen_data():
             "heatmap": _cache("monthly_heatmap", TTL_HISTORY, _monthly_heatmap),
             "top_merchants": get_top_merchants(6),
             "top_packs": _cache(f"packs:{start90}:{today}:6", TTL_SCREEN, lambda: _pack_ranking(start90, today, 6)),
-            "provinces": _cache(f"province_rank:{start90}:{today}", TTL_SCREEN, lambda: _province_ranking(start90, today))[:8],
+            "provinces": _cache(f"screen_province_rank:{start90}:{today}", TTL_SCREEN, lambda: _province_ranking(start90, today))[:8],
             "hourly": get_hourly_distribution(),
             "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         }
@@ -2607,7 +2610,7 @@ def get_subscription_analytics(days=365, start=None, end=None):
             "label": tmap.get(r["bucket"], f"分桶{r['bucket']}"),
             "users": _num(r["users"]),
             "share": _rate(_num(r["users"]), tm_total),
-        } for r in tm_rows], key=lambda x: x["bucket"])
+        } for r in tm_rows], key=lambda x: (x["bucket"] is None, x["bucket"] if x["bucket"] is not None else 0))
 
         return {
             "period": {"days": (end - start).days + 1, "start": start.isoformat(), "end": end.isoformat()},
@@ -2630,7 +2633,8 @@ def get_subscription_analytics(days=365, start=None, end=None):
             "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         }
 
-    return _cache(f"sub_ana:{start}:{end}", TTL_HISTORY, compute)
+    ttl = TTL_TODAY if end >= date.today() else TTL_HISTORY
+    return _cache(f"sub_ana:{start}:{end}", ttl, compute)
 
 
 def get_unrenewed_accounts(month, limit=200):
@@ -2775,7 +2779,8 @@ def get_pay_analytics(days=90, start=None, end=None):
             "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         }
 
-    return _cache(f"pay_ana:{start}:{end}", TTL_HISTORY, compute)
+    ttl = TTL_TODAY if end >= date.today() else TTL_HISTORY
+    return _cache(f"pay_ana:{start}:{end}", ttl, compute)
 
 
 def get_unpaid_orders(days=90, start=None, end=None, limit=30):
@@ -2815,7 +2820,8 @@ def get_unpaid_orders(days=90, start=None, end=None, limit=30):
             })
         return {"limit": limit, "count": len(out), "rows": out}
 
-    return _cache(f"unpaid:{start}:{end}:{limit}", TTL_HISTORY, compute)
+    ttl = TTL_TODAY if end >= date.today() else TTL_HISTORY
+    return _cache(f"unpaid:{start}:{end}:{limit}", ttl, compute)
 
 
 # ==============================================================================
@@ -2889,7 +2895,8 @@ def get_school_analytics(days=90, start=None, end=None, limit=20):
             "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         }
 
-    return _cache(f"school_ana:{start}:{end}:{limit}", TTL_HISTORY, compute)
+    ttl = TTL_TODAY if end >= date.today() else TTL_HISTORY
+    return _cache(f"school_ana:{start}:{end}:{limit}", ttl, compute)
 
 
 class SchoolNotFoundError(LookupError):

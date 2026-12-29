@@ -750,7 +750,7 @@ def api_change_password(req: ChangePasswordRequest, request: Request):
 @app.get("/api/users")
 def api_users_list(
     q: Optional[str] = Query("", max_length=100),
-    status: Optional[str] = Query(None),
+    status: Optional[str] = Query(None, max_length=16, pattern="^(|0|1)$"),
     page: int = Query(1, ge=1, le=10000),
     page_size: int = Query(20, ge=1, le=200),
 ):
@@ -1034,7 +1034,7 @@ def api_analytics_region(days: int = Query(90, ge=1, le=1095), start: Optional[s
 
 
 @app.get("/api/analytics/region/cities")
-def api_analytics_region_cities(province_id: int = Query(...), days: int = Query(90, ge=1, le=1095), start: Optional[str] = Query(None, max_length=32), end: Optional[str] = Query(None, max_length=32)):
+def api_analytics_region_cities(province_id: int = Query(..., ge=1), days: int = Query(90, ge=1, le=1095), start: Optional[str] = Query(None, max_length=32), end: Optional[str] = Query(None, max_length=32)):
     _validated_range(start, end)
     try:
         return {"ok": True, "data": stats_service.get_region_cities(province_id, days, start=start, end=end)}
@@ -1807,14 +1807,15 @@ def api_task_finance(req: TaskRequest):
         ok = False
         before = _snapshot_output_files(DETAIL_OUTPUT_DIR)
         try:
-            core_service.export_finance_fixed_merchants(
+            if core_service.export_finance_fixed_merchants(
                 start_date=req.start_date,
                 end_date=req.end_date,
                 split_by_month=bool(req.split_by_month),
                 selected_merchant_name=selected_name,
                 log=_task_log,
                 progress_callback=_task_progress,
-            )
+            ) is False:
+                raise RuntimeError("部分或全部财务对账单导出失败，请查看日志")
             _task_log("财务双渠道账单已导出完毕！", "SUCCESS")
             ok = True
         except Exception:
@@ -1954,13 +1955,13 @@ def api_files(request: Request, category: str = Query("tax")):
 
 
 @app.get("/api/download")
-def api_download(request: Request, category: str = Query("tax"), rel_path: str = Query(...)):
+def api_download(request: Request, category: str = Query("tax"), rel_path: str = Query(..., max_length=512)):
     _ensure_report_category_allowed(request, category)
     base = _resolve_category_dir(category)
     full = _safe_resolve_file(base, rel_path)
     filename = os.path.basename(full)
     headers = {"Content-Disposition": _content_disposition(filename)}
-    return FileResponse(full, filename=filename, headers=headers)
+    return FileResponse(full, headers=headers)
 
 
 @app.post("/api/open-dir")

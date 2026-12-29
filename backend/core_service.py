@@ -249,7 +249,7 @@ def split_sql_statements(raw: str) -> list:
                 in_quote = None
             i += 1
             continue
-        if ch == "-" and nxt == "-" and (i + 2 >= n or raw[i + 2] in (" ", "\t", "\r", "\n")):
+        if ch == "#" or (ch == "-" and nxt == "-" and (i + 2 >= n or raw[i + 2] in (" ", "\t", "\r", "\n"))):
             nl = raw.find("\n", i)
             if nl == -1:
                 break

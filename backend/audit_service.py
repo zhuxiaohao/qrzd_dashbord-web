@@ -128,6 +128,8 @@ def page(page_num=1, page_size=20, q="", method="", status_min=None, start=None,
     elif m:
         raise ValueError("不支持的请求方法筛选")
     if status_min is not None and str(status_min).strip() != "":
+        if isinstance(status_min, bool):
+            raise ValueError("status_min 必须为整数")
         try:
             sm = int(status_min)
         except (TypeError, ValueError):

@@ -68,23 +68,23 @@ def _build_business(days, start=None, end=None):
     _style_sheet(ws, ["指标", "数值", "说明", "环比"], rows)
 
     ws2 = wb.create_sheet("订单趋势")
-    _style_sheet(ws2, ["日期", "订单数", "下单用户", "GMV"],
+    _style_sheet(ws2, ["日期", "订单数", "下单用户数", "GMV(元)"],
                  [[r["label"], r["orders"], r["users"], r["gmv"]] for r in d["trend_daily"]])
 
     ws3 = wb.create_sheet("月度热力")
-    _style_sheet(ws3, ["年份", "月份", "订单数", "GMV"],
+    _style_sheet(ws3, ["年份", "月份", "订单数", "GMV(元)"],
                  [[r["y"], r["m"], r["orders"], r["gmv"]] for r in d["monthly_heatmap"]])
 
     ws4 = wb.create_sheet("季度对比")
-    _style_sheet(ws4, ["年份", "季度", "订单数", "GMV"],
+    _style_sheet(ws4, ["年份", "季度", "订单数", "GMV(元)"],
                  [[r["y"], f"Q{r['q']}", r["orders"], r["gmv"]] for r in d["quarterly"]])
 
     ws5 = wb.create_sheet("学期销量")
-    _style_sheet(ws5, ["学期", "订单数", "GMV"],
+    _style_sheet(ws5, ["学期", "订单数", "GMV(元)"],
                  [[r["semester"], r["orders"], r["gmv"]] for r in d["semester"]])
 
     ws6 = wb.create_sheet("周内分布")
-    _style_sheet(ws6, ["星期", "订单数", "GMV"],
+    _style_sheet(ws6, ["星期", "订单数", "GMV(元)"],
                  [[r["label"], r["orders"], r["gmv"]] for r in d["weekday"]])
 
     return _save(wb), f"经营分析_{_today_str()}.xlsx"
@@ -97,35 +97,35 @@ def _build_product(days, start=None, end=None):
     ws.title = "套餐排行"
     _style_sheet(
         ws,
-        ["排名", "套餐ID", "套餐名称", "订单数", "GMV"],
+        ["排名", "套餐ID", "套餐名称", "订单数", "GMV(元)"],
         [[i + 1, r.get("item_pack_id", ""), r.get("title", ""), r.get("orders", 0), r.get("gmv", 0)]
          for i, r in enumerate(d["packs"])],
     )
     ws2 = wb.create_sheet("杂志排行")
     _style_sheet(
         ws2,
-        ["排名", "杂志名称", "出版社", "销量(册)", "订单数", "GMV"],
+        ["排名", "杂志名称", "出版社", "销量(册)", "订单数", "GMV(元)"],
         [[i + 1, r.get("name", ""), r.get("press", ""), r.get("quantity", 0), r.get("orders", 0), r.get("gmv", 0)]
          for i, r in enumerate(d["magazines"])],
     )
     ws3 = wb.create_sheet("出版社排行")
     _style_sheet(
         ws3,
-        ["排名", "出版社", "销量(册)", "订单数", "GMV"],
+        ["排名", "出版社", "销量(册)", "订单数", "GMV(元)"],
         [[i + 1, r.get("press", ""), r.get("quantity", 0), r.get("orders", 0), r.get("gmv", 0)]
          for i, r in enumerate(d["publishers"])],
     )
     ws4 = wb.create_sheet("年级分布")
     _style_sheet(
         ws4,
-        ["年级", "订单数", "下单用户数", "GMV"],
+        ["年级", "订单数", "下单用户数", "GMV(元)"],
         [[r.get("grade_name", ""), r.get("orders", 0), r.get("users", 0), r.get("gmv", 0)]
          for r in d["grades"]],
     )
     ws5 = wb.create_sheet("退款商品TOP")
     _style_sheet(
         ws5,
-        ["排名", "商品名称", "退款订单数", "退款金额"],
+        ["排名", "商品名称", "退款订单数", "退款金额(元)"],
         [[i + 1, r.get("name", ""), r.get("refund_orders", 0), r.get("refund_amount", 0)]
          for i, r in enumerate(d["refund_top"])],
     )
@@ -185,14 +185,14 @@ def _build_region(days, start=None, end=None):
     ws.title = "省份排行"
     _style_sheet(
         ws,
-        ["排名", "省份ID", "省份", "订单数", "GMV", "GMV占比(%)"],
+        ["排名", "省份ID", "省份", "订单数", "GMV(元)", "GMV占比(%)"],
         [[i + 1, r["province_id"], r["province_name"], r["orders"], r["gmv"], r["share"]]
          for i, r in enumerate(d["provinces"])],
     )
     ws2 = wb.create_sheet("城市排行")
     _style_sheet(
         ws2,
-        ["排名", "城市ID", "城市", "所属省份", "订单数", "GMV"],
+        ["排名", "城市ID", "城市", "所属省份", "订单数", "GMV(元)"],
         [[i + 1, r["city_id"], r["city_name"], r["province_name"], r["orders"], r["gmv"]]
          for i, r in enumerate(d["top_cities"])],
     )
@@ -206,7 +206,7 @@ def _build_channel(days, start=None, end=None):
     ws.title = "渠道对比"
     _style_sheet(
         ws,
-        ["渠道", "订单数", "GMV", "订单占比(%)", "GMV占比(%)", "单均金额(元)"],
+        ["渠道", "订单数", "GMV(元)", "订单占比(%)", "GMV占比(%)", "单均金额(元)"],
         [[r["name"], r["orders"], r["gmv"], r["share_orders"], r["share_gmv"], r["aov"]] for r in d["channels"]],
     )
     rs = d["refund_summary"]
@@ -220,7 +220,7 @@ def _build_channel(days, start=None, end=None):
     ws3 = wb.create_sheet("退款趋势")
     _style_sheet(
         ws3,
-        ["日期", "订单数", "退款订单数", "退款金额", "退款率(%)"],
+        ["日期", "订单数", "退款订单数", "退款金额(元)", "退款率(%)"],
         [[r["date"], r["orders"], r["refund_orders"], r["refund_amount"], r["refund_rate"]]
          for r in d["refund_trend"]],
     )
@@ -364,7 +364,7 @@ def _build_school(days, start=None, end=None):
     ws2 = wb.create_sheet("学校排行TOP50")
     _style_sheet(
         ws2,
-        ["排名", "学校ID", "学校", "省", "市", "订单数", "GMV(元)", "GMV占比(%)", "退款订单", "退款率(%)"],
+        ["排名", "学校ID", "学校", "省", "市", "订单数", "GMV(元)", "GMV占比(%)", "退款订单数", "退款率(%)"],
         [[r["rank"], r["school_id"], r["school_name"], r["province_name"], r["city_name"],
           r["orders"], r["gmv"], r["share_gmv"], r["refund_orders"], r["refund_rate"]]
          for r in d["schools"]],
