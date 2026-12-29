@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, onUnmounted } from 'vue'
 import * as api from '../api'
 import Icon from '../components/Icon.vue'
 import KpiCard from '../components/KpiCard.vue'
@@ -113,6 +113,7 @@ function hideHeatTip() {
   if (heatTipRaf) { cancelAnimationFrame(heatTipRaf); heatTipRaf = 0 }
   heatTip.value = null
 }
+onUnmounted(hideHeatTip)
 
 const quarterlyOption = computed(() => {
   const q = data.value?.quarterly || []
@@ -152,13 +153,14 @@ const hourlyOption = computed(() => {
       </template>
     </AnalyticsRange>
 
-    <template v-if="loading && !data">
-      <SkeletonBlock preset="kpi" :count="6" />
-      <SkeletonBlock preset="chart" height="300px" />
-      <SkeletonBlock preset="chart" height="280px" />
-      <SkeletonBlock preset="charts2" height="250px" />
-    </template>
-    <div v-else-if="data" class="analytics-body" :class="{ 'is-refetching': loading }">
+    <Transition name="panel-reveal" mode="out-in">
+      <div v-if="loading && !data" key="biz-skel" class="page-stack">
+        <SkeletonBlock preset="kpi" :count="6" />
+        <SkeletonBlock preset="chart" height="300px" />
+        <SkeletonBlock preset="chart" height="280px" />
+        <SkeletonBlock preset="charts2" height="250px" />
+      </div>
+      <div v-else-if="data" key="biz-body" class="analytics-body" :class="{ 'is-refetching': loading }">
       <div class="kpi-grid six">
         <KpiCard
           v-for="(k, idx) in kpis" :key="k.label"
@@ -195,7 +197,7 @@ const hourlyOption = computed(() => {
             <span class="hm-label"></span>
             <span v-for="m in 12" :key="m" class="hm-col" role="columnheader">{{ m }}月</span>
           </div>
-          <div v-for="y in heat.years" :key="y" class="hm-row" role="row">
+          <div v-for="(y, yi) in heat.years" :key="y" class="hm-row" role="row" :style="{ '--row-i': yi }">
             <span class="hm-label" role="rowheader">{{ y }}</span>
             <span
               v-for="m in 12" :key="m" class="hm-cell"
@@ -233,7 +235,8 @@ const hourlyOption = computed(() => {
         </div>
       </div>
     </div>
-    <EmptyState v-else tone="error" title="经营分析数据加载失败" :description="error || '请检查网络后重试'" retry @retry="refresh" />
+      <EmptyState v-else key="biz-empty" tone="error" title="经营分析数据加载失败" :description="error || '请检查网络后重试'" retry @retry="refresh" />
+    </Transition>
 
     <Transition name="fade">
       <div v-if="heatTip" class="hm-tooltip" :style="{ left: heatTip.x + 'px', top: heatTip.y + 'px' }">{{ heatTip.text }}</div>

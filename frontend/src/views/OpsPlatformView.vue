@@ -182,7 +182,7 @@ async function genReport(kind) {
   notice.value = ''
   try {
     const r = await api.generateReport(kind)
-    notice.value = `已生成 ${r.data.file}（${(r.data.size / 1024).toFixed(0)} KB，区间 ${r.data.start} ~ ${r.data.end}）`
+    notice.value = `已生成 ${r.data.file}（${fmtBytes(r.data.size)}，区间 ${r.data.start} ~ ${r.data.end}）`
     showToast(notice.value, 'success')
     await loadReports()
   } catch (e) {
@@ -197,11 +197,32 @@ async function dlReport(file) {
   catch (e) { showToast(e.message || '下载失败', 'error') }
 }
 
+function parseLocalTs(ts) {
+  if (!ts) return NaN
+  const ms = Date.parse(String(ts).trim().replace(' ', 'T'))
+  return Number.isFinite(ms) ? ms : NaN
+}
+const workerHeartbeatInfo = computed(() => {
+  const s = sched.value
+  if (!s) return { alive: false, stale: false, caption: '' }
+  if (s.started) return { alive: true, stale: false, caption: s.started_at || '调度器运行中' }
+  if (s.mode === 'web(no-scheduler)') {
+    const stamps = [s.last_today, s.last_repair, s.last_daily]
+      .map(o => Math.max(parseLocalTs(o?.persisted_at), parseLocalTs(o?.time)))
+      .filter(v => Number.isFinite(v))
+    if (!stamps.length) return { alive: false, stale: true, caption: '未检测到 Worker 心跳记录' }
+    const ageMin = Math.round((Date.now() - Math.max(...stamps)) / 60000)
+    if (ageMin > 90) return { alive: false, stale: true, caption: `Worker 心跳超时（距今 ${ageMin} 分钟）` }
+    return { alive: true, stale: false, caption: `独立 Worker 托管（${ageMin <= 0 ? '刚刚' : `${ageMin} 分钟前`}活跃）` }
+  }
+  return { alive: false, stale: false, caption: '调度器未启动' }
+})
 const healthKpis = computed(() => {
   const checks = dq.value?.checks || []
   const passedCount = dq.value?.passed ?? checks.filter(c => c.ok).length
   const passRate = checks.length ? (passedCount / checks.length * 100) : null
-  const workerAlive = Boolean(sched.value?.started || sched.value?.mode === 'web(no-scheduler)')
+  const hb = workerHeartbeatInfo.value
+  const workerAlive = hb.alive
   const schedPending = sched.value === null
   const abnormal = audit.value.filter(l => Number(l.status_code) >= 400).length
   return [
@@ -225,7 +246,7 @@ const healthKpis = computed(() => {
       caption: isAdmin.value
         ? (schedPending
           ? (schedLoading.value ? '正在读取调度状态' : '调度状态暂不可用')
-          : (sched.value?.mode === 'web(no-scheduler)' ? '独立 Worker 托管' : (sched.value?.started_at || '调度器运行中')))
+          : hb.caption)
         : '仅管理员可见'
     },
     {
@@ -289,7 +310,9 @@ function statusTone(code) {
 }
 function fmtBytes(n) {
   if (!n && n !== 0) return '—'
-  return n >= 1024 * 1024 ? (n / 1024 / 1024).toFixed(1) + ' MB' : (n / 1024).toFixed(0) + ' KB'
+  if (n >= 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + ' MB'
+  if (n >= 1024) return (n / 1024).toFixed(0) + ' KB'
+  return n === 0 ? '0 B' : '< 1 KB'
 }
 function fmtVal(v) {
   if (v === null || v === undefined) return '—'

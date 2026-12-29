@@ -9,6 +9,7 @@ import FollowupModal from '../components/FollowupModal.vue'
 import { fmtNum, fmtMoney } from '../utils/format'
 import { useStore, showToast, hasPage } from '../store'
 import { useRouteState } from '../composables/useRouteState'
+import { FOLLOWUP_LABELS } from '../utils/constants'
 
 const { state } = useStore()
 const { routeQuery, patchQuery, navigateTo } = useRouteState()
@@ -17,7 +18,6 @@ const canFollowup = computed(() => hasPage('silent_merchants'))
 const followupMap = ref({})
 const followupError = ref('')
 const followupModal = ref({ open: false, key: '', name: '', record: null })
-const FOLLOWUP_LABELS = { pending: '待跟进', following: '跟进中', recovered: '已恢复', churned: '确认流失' }
 const seasonTipOpen = ref(false)
 
 let followupReqSeq = 0
@@ -226,7 +226,7 @@ onMounted(() => {
             <Icon name="chevron" :size="12" :class="{ 'chevron-open': seasonTipOpen }" />
           </button>
         </div>
-        <button class="btn-outline export-btn" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中...' : (hasFilter ? '导出筛选 Excel' : '导出全部 Excel') }}</button>
+        <button class="btn-outline export-btn" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中...' : (hasFilter ? '导出筛选明细 Excel' : '导出明细 Excel') }}</button>
       </div>
       <p v-if="seasonTipOpen" class="desc season-desc">
         商户长期无订单可能被渠道暂停交易。按最后有订单日期分级：提醒 30-59 天、重点关注 60-89 天、高风险 ≥90 天。
@@ -244,18 +244,19 @@ onMounted(() => {
           <option v-for="o in levelOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
         </select>
         <select v-model.number="minDays" class="ipt" @change="onFilter">
-          <option :value="30">≥30天无订单</option>
-          <option :value="60">≥60天无订单</option>
-          <option :value="90">≥90天无订单</option>
-          <option :value="180">≥180天（跨学期）无订单</option>
+          <option :value="30">≥ 30 天无订单</option>
+          <option :value="60">≥ 60 天无订单</option>
+          <option :value="90">≥ 90 天无订单</option>
+          <option :value="180">≥ 180 天（跨学期）无订单</option>
         </select>
         <button class="btn-primary" @click="onFilter">筛选</button>
       </div>
     </div>
 
-    <SkeletonBlock v-if="!data && loading" preset="kpi" :count="4" />
+    <Transition name="panel-reveal" mode="out-in">
+      <SkeletonBlock v-if="!data && loading" key="sm-skel" preset="kpi" :count="4" />
 
-    <template v-else-if="data">
+      <div v-else-if="data" key="sm-body" class="page-stack">
       <div class="kpi-grid triage-grid">
         <KpiCard
           v-for="(c, i) in triageCards"
@@ -297,9 +298,9 @@ onMounted(() => {
                 <th>最后下单</th>
                 <th class="num">沉默天数</th>
                 <th>风险等级</th>
-                <th class="num">近90天订单</th>
-                <th class="num">近90天GMV</th>
-                <th class="num">累计GMV</th>
+                <th class="num">近 90 天订单</th>
+                <th class="num">近 90 天 GMV</th>
+                <th class="num">累计 GMV</th>
                 <th v-if="canFollowup">跟进状态</th>
                 <th v-if="canDetail">操作</th>
               </tr>
@@ -346,9 +347,10 @@ onMounted(() => {
             <button class="btn-mini" :disabled="page >= totalPages" @click="onPage(page + 1)">下一页</button>
           </div>
         </div>
+        </div>
       </div>
-    </template>
-    <EmptyState v-else tone="error" title="沉默商户数据加载失败" :description="error || '请检查网络后重试'" retry @retry="load" />
+      <EmptyState v-else key="sm-empty" tone="error" title="沉默商户数据加载失败" :description="error || '请检查网络后重试'" retry @retry="load" />
+    </Transition>
 
     <FollowupModal
       :open="followupModal.open"
@@ -409,7 +411,7 @@ onMounted(() => {
 .ipt-clear-btn:hover { background: var(--surface-hover); color: var(--text-main); }
 .badge-level { display: inline-block; padding: 2px 8px; border-radius: var(--radius-pill); font-size: 11px; white-space: nowrap; }
 .lv-warn { background: var(--status-warn-bg); color: var(--status-warn); }
-.lv-high { background: var(--status-warn-bg); color: var(--status-warn); font-weight: 600; }
+.lv-high { background: var(--status-orange-bg); color: var(--status-orange); font-weight: 600; }
 .lv-danger { background: var(--status-err-bg); color: var(--status-err); font-weight: 600; }
 .triage-tag {
   font-size: 11px;
@@ -419,9 +421,9 @@ onMounted(() => {
   color: var(--status-err);
   font-weight: 500;
 }
-.row-danger td { background: rgba(220, 38, 38, 0.035); }
+.row-danger td { background: var(--row-danger-bg); }
 .row-danger td:first-child { border-left: 3px solid var(--status-err); }
-.row-danger:hover td { background: rgba(220, 38, 38, 0.06); }
+.row-danger:hover td { background: var(--row-danger-hover-bg); }
 .sub { font-size: 11px; color: var(--text-muted); }
 .merchant-col { max-width: 220px; }
 .merchant-name, .merchant-no { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -437,8 +439,10 @@ onMounted(() => {
 @media (max-width: 768px) {
   .merchant-col { max-width: 148px; }
   .export-btn { margin-left: 0; width: 100%; justify-content: center; }
-  .filters .ipt { flex: 1 1 45%; min-width: 0; }
+  .filters { gap: 8px; }
+  .filters .ipt { flex: 1 1 calc(50% - 4px); min-width: 0; height: var(--control-h-md); }
   .ipt-clear-wrap { flex: 1 1 100%; min-width: 0; }
+  .filters .btn-primary { width: 100%; justify-content: center; }
   .pager { justify-content: center; }
 }
 @media (max-width: 480px) {

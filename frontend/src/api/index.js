@@ -433,6 +433,14 @@ async function _blobDownload(url, fallbackName, timeoutMs = 120000) {
       err.status = resp.status
       throw err
     }
+    const respCt = String(resp.headers.get('content-type') || '').toLowerCase()
+    if (respCt.includes('application/json')) {
+      let detail = '下载失败，服务端返回了异常响应'
+      try { const body = await resp.json(); detail = formatDetail(body?.detail ?? body?.msg, detail) } catch (_) {}
+      const err = new Error(detail)
+      err.status = resp.status
+      throw err
+    }
     try {
       blob = await resp.blob()
     } catch (err) {
@@ -470,10 +478,15 @@ export function downloadFile(category, relPath) {
   )
 }
 
-// 区间参数拼装：days 必有；自定义时带 start/end
+// 区间参数拼装：days 必有；自定义时 start/end 须成对提供
 function rangeQS(days, start, end) {
   let qs = `days=${days}`
-  if (start && end) qs += `&start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`
+  const hasStart = Boolean(start && String(start).trim())
+  const hasEnd = Boolean(end && String(end).trim())
+  if (hasStart !== hasEnd) {
+    throw new Error('自定义日期须同时选择开始日期和结束日期')
+  }
+  if (hasStart && hasEnd) qs += `&start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`
   return qs
 }
 

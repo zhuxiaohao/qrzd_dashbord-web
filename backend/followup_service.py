@@ -114,7 +114,7 @@ def upsert_followup(
             try:
                 with conn.cursor() as cur:
                     cur.execute(
-                        "SELECT status FROM qrzd_ops_followup WHERE entity_type = %s AND entity_key = %s LIMIT 1",
+                        "SELECT status FROM qrzd_ops_followup WHERE entity_type = %s AND entity_key = %s LIMIT 1 FOR UPDATE",
                         (et, ek),
                     )
                     old_row = cur.fetchone()

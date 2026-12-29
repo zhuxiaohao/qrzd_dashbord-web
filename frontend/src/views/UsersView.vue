@@ -521,9 +521,10 @@ onUnmounted(() => {
         </button>
       </div>
 
-      <SkeletonBlock v-if="loading && !items.length" preset="table" height="220px" />
-      <EmptyState v-else-if="!items.length" compact title="暂无匹配账号" description="可调整筛选条件或点击右上角开通新账号" />
-      <div v-else class="table-scroll" :class="{ 'is-refetching': loading }">
+      <Transition name="panel-reveal" mode="out-in">
+        <SkeletonBlock v-if="loading && !items.length" key="users-skel" preset="table" height="220px" />
+        <EmptyState v-else-if="!items.length" key="users-empty" compact title="暂无匹配账号" description="可调整筛选条件或点击右上角开通新账号" />
+        <div v-else key="users-table" class="table-scroll" :class="{ 'is-refetching': loading }">
         <table class="data-table users-table">
           <thead>
             <tr>
@@ -611,6 +612,7 @@ onUnmounted(() => {
           </tbody>
         </table>
       </div>
+      </Transition>
 
       <div v-if="total > 0" class="users-pager">
         <span class="text-muted mono">共 {{ total }} 条 · 第 {{ page }}/{{ totalPages }} 页</span>

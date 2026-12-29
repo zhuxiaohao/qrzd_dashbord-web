@@ -16,19 +16,12 @@ import {
   cartesianGrid, lineSeries
 } from '../utils/chartTheme'
 import { useAnalytics } from '../composables/useAnalytics'
+import { FOLLOWUP_LABELS, FOLLOWUP_FILTERS } from '../utils/constants'
 
 const { state } = useStore()
 const canFollowup = computed(() => hasPage('subscription'))
 const followupMap = ref({})
 const followupModal = ref({ open: false, key: '', name: '', record: null })
-const FOLLOWUP_LABELS = { pending: '待跟进', following: '跟进中', recovered: '已恢复', churned: '确认流失' }
-const FOLLOWUP_FILTERS = [
-  { key: 'all', label: '全部' },
-  { key: 'pending', label: '待跟进' },
-  { key: 'following', label: '跟进中' },
-  { key: 'recovered', label: '已恢复' },
-  { key: 'churned', label: '确认流失' }
-]
 const followupFilter = ref('all')
 const followupError = ref('')
 
@@ -113,7 +106,7 @@ const unrenewedDrawerCols = [
   { key: 'grade_name', label: '年级' },
   { key: 'expire_end', label: '期满日', mono: true },
   { key: 'mobile', label: '手机号（脱敏）', mono: true },
-  { key: 'uid', label: '用户 UID', align: 'right', mono: true }
+  { key: 'uid', label: '用户编号', align: 'right', mono: true }
 ]
 async function loadUnrenewedDrawer() {
   if (!selectedMonth.value) return
@@ -271,7 +264,7 @@ const monthlyOption = computed(() => {
         name: '未续订', type: 'bar', stack: 'u', barMaxWidth: 24,
         data: ms.map(m => ({
           value: Math.max(0, m.expired_users - m.renewed_users),
-          itemStyle: { color: m.mature ? CHART_COLORS.slateLight : '#E2E8F0', borderRadius: [3, 3, 0, 0] }
+          itemStyle: { color: m.mature ? CHART_COLORS.slateLight : CHART_COLORS.axisLine, borderRadius: [3, 3, 0, 0] }
         }))
       },
       lineSeries('续订率', ms.map(m => m.renewal_rate), {
@@ -359,13 +352,13 @@ const filteredUnrenewed = computed(() => {
 
     <AnalyticsRange :initial-days="365" initial-key="365d" :loading="loading" :data-as-of="data?.data_as_of || ''" @change="onRangeChange" @refresh="refresh">
       <template #actions>
-        <button class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中...' : '导出续订分析 Excel' }}</button>
+        <button class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中...' : '导出明细 Excel' }}</button>
       </template>
     </AnalyticsRange>
 
-    <SkeletonBlock v-if="!data && loading" preset="kpi" :count="6" />
-    <template v-else-if="data">
-      <div class="analytics-body" :class="{ 'is-refetching': loading }">
+    <Transition name="panel-reveal" mode="out-in">
+      <SkeletonBlock v-if="!data && loading" key="sub-skel" preset="kpi" :count="6" />
+      <div v-else-if="data" key="sub-body" class="analytics-body" :class="{ 'is-refetching': loading }">
       <div class="kpi-grid six">
         <KpiCard
           v-for="(k, i) in kpis"
@@ -388,7 +381,7 @@ const filteredUnrenewed = computed(() => {
           </span>
         </div>
         <div class="kpi-caption sub-note">
-          口径：按家长下单账号（uid）去重；期满 = 刊物服务期在当月结束；续订 = 当月最后下单之后、且不晚于期满日 + 90 天内再下单（含多孩/补订，跨学期可能错峰）。浅色柱表示观察期未满的月份，续订率仍会继续上升。
+          口径：按家长下单账号去重；期满 = 刊物服务期在当月结束；续订 = 当月最后下单之后、且不晚于期满日 + 90 天内再下单（含多孩/补订，跨学期可能错峰）。浅色柱表示观察期未满的月份，续订率仍会继续上升。
         </div>
         <EChart :option="monthlyOption" :empty="!(data.monthly || []).length" height="320px" mobile-height="240px" name="期满续订-月度续订率" />
       </div>
@@ -424,7 +417,7 @@ const filteredUnrenewed = computed(() => {
           <div class="table-scroll table-scroll-y table-sticky-first sub-table">
             <table class="data-table">
               <thead>
-                <tr><th>学校</th><th>省 / 市</th><th class="num">期满用户</th><th class="num">续订用户</th><th class="num">续订率</th></tr>
+                <tr><th>学校</th><th>省 / 市</th><th class="num">期满用户</th><th class="num">续订用户</th><th class="num" title="基准 30%">续订率（基准 30%）</th></tr>
               </thead>
               <tbody>
                 <tr v-for="s in data.by_school" :key="s.school_id">
@@ -432,7 +425,7 @@ const filteredUnrenewed = computed(() => {
                   <td>{{ s.province_name }} {{ s.city_name }}</td>
                   <td class="num">{{ fmtNum(s.expired_users) }}</td>
                   <td class="num">{{ fmtNum(s.renewed_users) }}</td>
-                  <td class="num"><b :class="s.renewal_rate >= 30 ? 'growth up' : 'growth down'">{{ Number(s.renewal_rate || 0).toFixed(2) }}%</b></td>
+                  <td class="num"><span class="rate-pill" :class="s.renewal_rate >= 30 ? 'rate-above' : 'rate-below'">{{ Number(s.renewal_rate || 0).toFixed(2) }}%</span></td>
                 </tr>
                 <tr v-if="!data.by_school || !data.by_school.length"><td colspan="5" class="table-empty">暂无数据</td></tr>
               </tbody>
@@ -451,7 +444,7 @@ const filteredUnrenewed = computed(() => {
               </option>
             </select>
             <button class="btn-more" type="button" :disabled="!selectedMonth" @click="openUnrenewedDrawer">查看更多 <Icon name="chevron" :size="13" /></button>
-            <button class="btn-outline" :disabled="!selectedMonth || exportingUnrenewed" @click="exportUnrenewed">{{ exportingUnrenewed ? '导出中...' : '导出名单 Excel' }}</button>
+            <button class="btn-outline" :disabled="!selectedMonth || exportingUnrenewed" @click="exportUnrenewed">{{ exportingUnrenewed ? '导出中...' : '导出明细 Excel' }}</button>
           </div>
         </div>
         <div class="kpi-caption sub-note">展示按期满日排序的前 200 条（导出前 2000 条），手机号已脱敏。</div>
@@ -493,7 +486,7 @@ const filteredUnrenewed = computed(() => {
         <div v-else class="table-scroll table-scroll-y table-sticky-first sub-table">
           <table class="data-table">
             <thead>
-              <tr><th>学校</th><th>省 / 市</th><th>年级</th><th>期满日</th><th>手机号（脱敏）</th><th class="num">用户 UID</th><th v-if="canFollowup">跟进状态</th></tr>
+              <tr><th>学校</th><th>省 / 市</th><th>年级</th><th>期满日</th><th>手机号（脱敏）</th><th class="num">用户编号</th><th v-if="canFollowup">跟进状态</th></tr>
             </thead>
             <tbody>
               <tr v-for="r in filteredUnrenewed" :key="unrenewedKey(r)">
@@ -513,8 +506,8 @@ const filteredUnrenewed = computed(() => {
         </div>
       </div>
       </div>
-    </template>
-    <EmptyState v-else tone="error" title="期满续订数据加载失败" :description="error || '请检查网络后重试'" retry @retry="refresh" />
+      <EmptyState v-else key="sub-empty" tone="error" title="期满续订数据加载失败" :description="error || '请检查网络后重试'" retry @retry="refresh" />
+    </Transition>
 
     <DataDrawer
       :open="schoolDrawer.open"
@@ -546,14 +539,14 @@ const filteredUnrenewed = computed(() => {
       :page-size="unrenewedDrawer.pageSize"
       :loading="unrenewedDrawer.loading"
       :error="unrenewedDrawer.error"
-      search-placeholder="搜索学校、年级或 UID"
+      search-placeholder="搜索学校、年级或用户编号"
       @close="unrenewedDrawer.open = false"
       @update:page="p => { unrenewedDrawer.page = p; loadUnrenewedDrawer() }"
       @update:page-size="s => { unrenewedDrawer.pageSize = s; unrenewedDrawer.page = 1; loadUnrenewedDrawer() }"
       @search="kw => { unrenewedDrawer.q = kw; unrenewedDrawer.page = 1; loadUnrenewedDrawer() }"
     >
       <template #tools>
-        <button class="btn-mini" :disabled="!selectedMonth || exportingUnrenewed" @click="exportUnrenewed">{{ exportingUnrenewed ? '导出中...' : '导出 Excel' }}</button>
+        <button class="btn-mini" :disabled="!selectedMonth || exportingUnrenewed" @click="exportUnrenewed">{{ exportingUnrenewed ? '导出中...' : '导出明细 Excel' }}</button>
       </template>
     </DataDrawer>
 
@@ -592,18 +585,29 @@ const filteredUnrenewed = computed(() => {
   margin-left: auto;
 }
 .followup-filters { margin: 0 0 12px; }
+.rate-pill {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  font-size: 11px;
+  font-weight: 600;
+  font-family: var(--font-mono);
+}
+.rate-above { background: var(--status-ok-bg); color: var(--status-ok); }
+.rate-below { background: var(--status-orange-bg); color: var(--status-orange); }
 @media (max-width: 768px) {
   .sub-month-select {
     width: 100%;
     flex: 1 1 100%;
-    min-height: 34px;
+    min-height: 36px;
   }
   .sub-head-actions {
     margin-left: 0;
     width: 100%;
     flex-wrap: wrap;
+    gap: 8px;
   }
-  .sub-head-actions .btn-more { margin-left: 0; }
-  .sub-head-actions .btn-outline { flex: 1 1 auto; justify-content: center; }
+  .sub-head-actions .btn-more { margin-left: 0; flex: 1 1 auto; justify-content: center; min-height: 36px; }
+  .sub-head-actions .btn-outline { flex: 1 1 auto; justify-content: center; min-height: 36px; }
 }
 </style>

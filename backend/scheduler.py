@@ -124,15 +124,20 @@ def _record(name, group="refresh"):
                 return
             lock_conn = None
             got_db_lock = False
+            db_lock_name = (
+                "qrzd_stats_refresh"
+                if name in ("last_daily", "last_today", "last_repair")
+                else ("qrzd_report_gen" if group == "report" else None)
+            )
             try:
-                if name in ("last_daily", "last_today", "last_repair"):
+                if db_lock_name:
                     for attempt in range(2):
                         try:
                             lock_conn = core_service.get_db_connection(core_service.DB_CONFIG, pooled=False)
                             with lock_conn.cursor() as cur:
-                                cur.execute("SELECT GET_LOCK('qrzd_stats_refresh', 0) AS lk")
+                                cur.execute("SELECT GET_LOCK(%s, 0) AS lk", (db_lock_name,))
                                 row = cur.fetchone()
-                                got_db_lock = bool(row and row.get("lk") == 1)
+                                got_db_lock = bool(row and (row.get("lk") == 1 if isinstance(row, dict) else row[0] == 1))
                             break
                         except Exception as lerr:
                             if lock_conn is not None:
@@ -154,7 +159,7 @@ def _record(name, group="refresh"):
                                 _persist_state(name, _status[name])
                                 return
                     if not got_db_lock:
-                        print(f"[INFO] scheduler: 跳过 {name}（其他实例持有 qrzd_stats_refresh 锁）", flush=True)
+                        print(f"[INFO] scheduler: 跳过 {name}（其他实例持有 {db_lock_name} 锁）", flush=True)
                         return
                 n = fn()
                 partial_errors = n.pop("partial_errors", None) if isinstance(n, dict) else None
@@ -187,9 +192,9 @@ def _record(name, group="refresh"):
             finally:
                 if lock_conn is not None:
                     try:
-                        if got_db_lock:
+                        if got_db_lock and db_lock_name:
                             with lock_conn.cursor() as cur:
-                                cur.execute("SELECT RELEASE_LOCK('qrzd_stats_refresh')")
+                                cur.execute("SELECT RELEASE_LOCK(%s)", (db_lock_name,))
                     except Exception:
                         pass
                     try:
@@ -197,9 +202,9 @@ def _record(name, group="refresh"):
                     except Exception:
                         pass
                 proc_lock.release()
-                if (name not in ("last_daily", "last_today", "last_repair") or got_db_lock) and name in _status and _status[name] is not None:
+                if (not db_lock_name or got_db_lock) and name in _status and _status[name] is not None:
                     _persist_state(name, _status[name])
-                if name not in ("last_daily", "last_today", "last_repair") or got_db_lock:
+                if not db_lock_name or got_db_lock:
                     stats_service.clear_cache()
         return inner
     return wrapper

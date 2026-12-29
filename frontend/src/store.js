@@ -53,6 +53,7 @@ const state = reactive({
 
 let pollTimer = null
 let pollInFlight = false
+let logEpoch = 0
 let visibilityBound = false
 let sessionEpoch = 0
 let toastSeq = 0
@@ -279,11 +280,12 @@ async function pollOnce() {
   if (typeof document !== 'undefined' && document.hidden) { scheduleNextPoll(); return }
   if (pollInFlight) { scheduleNextPoll(POLL_FAST_MS); return }
   const epoch = sessionEpoch
+  const myLogEpoch = logEpoch
   pollInFlight = true
   try {
     const snap = await api.getTaskStatus(state.lastLogId)
     if (!state.user || epoch !== sessionEpoch) return
-    if (snap.logs && snap.logs.length) {
+    if (myLogEpoch === logEpoch && snap.logs && snap.logs.length) {
       state.logs.push(...snap.logs)
       state.lastLogId = snap.logs[snap.logs.length - 1].id
       if (state.logs.length > 500) state.logs.splice(0, state.logs.length - 500)
@@ -322,6 +324,7 @@ async function clearLogs() {
   try {
     await api.clearLogs()
     if (!state.user || epoch !== sessionEpoch) return
+    logEpoch++
     state.logs = []
     state.lastLogId = 0
   } catch (e) {

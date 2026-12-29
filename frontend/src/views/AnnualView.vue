@@ -104,7 +104,7 @@ const annualOption = computed(() => {
         return `${escapeHtml(r.year)} 年（${r.complete ? '全年' : '截至今日'}）<br/>` +
           `订单数：${fmtNum(r.orders)} 笔<br/>` +
           `GMV：¥${Number(r.gmv || 0).toLocaleString('zh-CN', { maximumFractionDigits: 2 })}<br/>` +
-          `订单同比：${fmtGrowth(yoy.orders)}　GMV同比：${fmtGrowth(yoy.gmv)}`
+          `订单同比：${fmtGrowth(yoy.orders)}　GMV 同比：${fmtGrowth(yoy.gmv)}`
       },
     },
     legend: topLegend(['订单数', 'GMV']),
@@ -170,15 +170,15 @@ const growthOption = computed(() => {
       formatter: (ps) => {
         if (!ps || !ps.length) return ''
         const m = ms[ps[0].dataIndex] || {}
-        return `${m.m}月<br/>GMV同比：${fmtGrowth(m.gmv_yoy)}<br/>订单同比：${fmtGrowth(m.orders_yoy)}`
+        return `${m.m}月<br/>GMV 同比：${fmtGrowth(m.gmv_yoy)}<br/>订单同比：${fmtGrowth(m.orders_yoy)}`
       },
     },
-    legend: topLegend(['GMV同比', '订单同比']),
+    legend: topLegend(['GMV 同比', '订单同比']),
     grid: cartesianGrid(46, 20),
     xAxis: categoryAxis(ms.map(m => m.m + '月')),
     yAxis: valueAxis({ formatter: v => (v > 0 ? '+' : '') + v + '%' }),
     series: [
-      barSeries('GMV同比', ms.map(m => ({
+      barSeries('GMV 同比', ms.map(m => ({
         value: m.gmv_yoy,
         itemStyle: { color: (m.gmv_yoy || 0) >= 0 ? CHART_COLORS.success : CHART_COLORS.danger, borderRadius: [6, 6, 0, 0] }
       })), {
@@ -243,18 +243,18 @@ const monthlyRows = computed(() => {
         <button class="btn-outline" :disabled="loading" @click="load">
           <Icon name="refresh" :size="13" :class="{ 'spin-icon': loading }" />{{ loading ? '刷新中...' : '刷新' }}
         </button>
-        <button class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中...' : '导出 Excel' }}</button>
+        <button class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中...' : '导出明细 Excel' }}</button>
       </div>
     </div>
 
-    <template v-if="loading && !data">
-      <SkeletonBlock preset="kpi" :count="4" />
-      <SkeletonBlock preset="chart" height="300px" />
-      <SkeletonBlock preset="charts2" height="280px" />
-    </template>
-    <EmptyState v-else-if="!loading && !data" tone="error" title="年度对比数据加载失败" :description="error || '请检查网络后重试'" retry @retry="load" />
-
-    <div v-if="data" class="analytics-body" :class="{ 'is-refetching': loading }">
+    <Transition name="panel-reveal" mode="out-in">
+      <div v-if="loading && !data" key="ann-skel" class="page-stack">
+        <SkeletonBlock preset="kpi" :count="4" />
+        <SkeletonBlock preset="chart" height="300px" />
+        <SkeletonBlock preset="charts2" height="280px" />
+      </div>
+      <EmptyState v-else-if="!loading && !data" key="ann-empty" tone="error" title="年度对比数据加载失败" :description="error || '请检查网络后重试'" retry @retry="load" />
+      <div v-else-if="data" key="ann-body" class="analytics-body" :class="{ 'is-refetching': loading }">
       <div class="kpi-grid">
         <KpiCard
           v-for="(k, idx) in kpis" :key="k.label"
@@ -301,7 +301,7 @@ const monthlyRows = computed(() => {
                 <th class="num">单均金额</th>
                 <th class="num">退款率</th>
                 <th class="num">订单同比</th>
-                <th class="num num-pad">GMV同比</th>
+                <th class="num num-pad">GMV 同比</th>
                 <th>同比口径</th>
                 <th>备注</th>
               </tr>
@@ -341,13 +341,13 @@ const monthlyRows = computed(() => {
             <thead>
               <tr>
                 <th>月份</th>
-                <th class="num">{{ data.ytd.year }}年订单</th>
-                <th class="num">{{ data.ytd.year }}年GMV</th>
-                <th class="num">{{ data.ytd.year - 1 }}年订单</th>
-                <th class="num">{{ data.ytd.year - 1 }}年GMV</th>
+                <th class="num">{{ data.ytd.year }} 年订单</th>
+                <th class="num">{{ data.ytd.year }} 年 GMV</th>
+                <th class="num">{{ data.ytd.year - 1 }} 年订单</th>
+                <th class="num">{{ data.ytd.year - 1 }} 年 GMV</th>
                 <th class="num">订单同比</th>
-                <th class="num">GMV同比</th>
-                <th class="num">GMV环比</th>
+                <th class="num">GMV 同比</th>
+                <th class="num">GMV 环比</th>
               </tr>
             </thead>
             <tbody>
@@ -372,7 +372,8 @@ const monthlyRows = computed(() => {
           </table>
         </div>
       </div>
-    </div>
+      </div>
+    </Transition>
   </div>
 </template>
 
@@ -381,7 +382,7 @@ const monthlyRows = computed(() => {
 .annual-tag { margin-left: 6px; }
 .annual-period { white-space: nowrap; }
 .annual-empty { text-align: center; color: var(--text-muted); padding: 24px 12px; }
-.data-table tbody tr.row-current td { background: rgba(239, 246, 255, 0.65); }
+.data-table tbody tr.row-current td { background: var(--row-current-bg); }
 @media (max-width: 768px) {
   .annual-text-col { white-space: normal !important; min-width: 140px; max-width: 220px; }
 }

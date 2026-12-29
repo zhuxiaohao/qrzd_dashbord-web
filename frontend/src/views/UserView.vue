@@ -106,7 +106,7 @@ const freqOption = computed(() => {
           + `人均消费：¥${fmtMoney(b.avg_gmv_per_user)}`
       }
     },
-    legend: topLegend(['用户占比', '订单占比', 'GMV占比'], { top: 0, left: 0 }),
+    legend: topLegend(['用户占比', '订单占比', 'GMV 占比'], { top: 0, left: 0 }),
     grid: cartesianGrid(48, 20),
     xAxis: categoryAxis(buckets.map(b => b.bucket), {
       interval: 0,
@@ -122,12 +122,12 @@ const freqOption = computed(() => {
         label: { show: true, position: 'top', formatter: p => (p.value == null ? '' : `${p.value}%`), fontSize: 10, color: CHART_COLORS.slate }
       }),
       barSeries('订单占比', buckets.map(b => b.share_orders), {
-        color: '#0EA5E9',
+        color: SERIES_PALETTE[1],
         barMaxWidth: 28,
         labelLayout: { hideOverlap: true },
         label: { show: true, position: 'top', formatter: p => (p.value == null ? '' : `${p.value}%`), fontSize: 10, color: CHART_COLORS.slate }
       }),
-      barSeries('GMV占比', buckets.map(b => b.share_gmv), {
+      barSeries('GMV 占比', buckets.map(b => b.share_gmv), {
         color: CHART_COLORS.slateLight,
         barMaxWidth: 28,
         labelLayout: { hideOverlap: true },
@@ -155,7 +155,7 @@ const rfmOption = computed(() => {
         return `${escapeHtml(s.segment)}<br/>人数 ${fmtNum(s.users)}（${fmtPct(s.share_users)}）<br/>GMV ¥${fmtMoney(s.gmv)}（${fmtPct(s.share_gmv)}）<br/>人均 ¥${fmtMoney(s.avg_amount)}`
       }
     },
-    legend: topLegend(['人数占比', 'GMV占比'], { top: 0, left: 0 }),
+    legend: topLegend(['人数占比', 'GMV 占比'], { top: 0, left: 0 }),
     grid: cartesianGrid(48, 20),
     xAxis: categoryAxis(segs.map(s => s.segment), {
       interval: 0,
@@ -172,7 +172,7 @@ const rfmOption = computed(() => {
         labelLayout: { hideOverlap: true },
         label: { show: true, position: 'top', formatter: p => (p.value == null ? '' : `${p.value}%`), fontSize: 10, color: CHART_COLORS.slate }
       }),
-      barSeries('GMV占比', segs.map(s => s.share_gmv), {
+      barSeries('GMV 占比', segs.map(s => s.share_gmv), {
         color: CHART_COLORS.slateLight, barMaxWidth: 36,
         labelLayout: { hideOverlap: true },
         label: { show: true, position: 'top', formatter: p => (p.value == null ? '' : `${p.value}%`), fontSize: 10, color: CHART_COLORS.slate }
@@ -207,7 +207,7 @@ const kpis = computed(() => {
     { label: '新订用户', value: s.new_users, unit: '人', growth: c.new_users },
     { label: '历史用户', value: s.old_users, unit: '人', growth: c.old_users },
     { label: '周期内多单率', value: Number(s.repurchase_rate || 0), unit: '%', decimals: 2, growth: c.repurchase_rate, hint: '同一周期下单 ≥ 2 次占比（含补订/加购）' },
-    { label: '人均订单', value: Number(s.orders_per_user || 0), unit: '单', decimals: 2, growth: null },
+    { label: '人均订单', value: Number(s.orders_per_user || 0), unit: '笔', decimals: 2, growth: null },
     { label: '单均金额', value: Number(s.avg_order_value || 0), prefix: '¥', decimals: 2, growth: c.avg_order_value }
   ]
 })
@@ -302,12 +302,13 @@ const semesterRetentionOption = computed(() => {
       </template>
     </AnalyticsRange>
 
-    <template v-if="loading && !data">
-      <SkeletonBlock preset="kpi" :count="6" />
-      <SkeletonBlock preset="charts8_4" height="280px" />
-      <SkeletonBlock preset="chart" height="300px" />
-    </template>
-    <div v-else-if="data" class="analytics-body" :class="{ 'is-refetching': loading }">
+    <Transition name="panel-reveal" mode="out-in">
+      <div v-if="loading && !data" key="usr-skel" class="page-stack">
+        <SkeletonBlock preset="kpi" :count="6" />
+        <SkeletonBlock preset="charts8_4" height="280px" />
+        <SkeletonBlock preset="chart" height="300px" />
+      </div>
+      <div v-else-if="data" key="usr-body" class="analytics-body" :class="{ 'is-refetching': loading }">
       <div class="kpi-grid six">
         <KpiCard
           v-for="(k, idx) in kpis" :key="k.label"
@@ -358,7 +359,7 @@ const semesterRetentionOption = computed(() => {
           </div>
         </div>
         <div class="retention-note">
-          口径：按已支付有效订单（status=0）按账号 uid 去重统计下单次数；GMV 为实收金额（receipt）。每日凌晨预计算快照，毫秒级直读。
+          口径：按已支付有效订单按用户编号去重统计下单次数；GMV 为实收金额。每日凌晨预计算快照，毫秒级直读。
         </div>
         <SkeletonBlock v-if="freqLoading && !freq" preset="lines" :count="4" />
         <EmptyState v-else-if="freqError" tone="error" icon="alert" title="下单次数分布加载失败"
@@ -405,7 +406,7 @@ const semesterRetentionOption = computed(() => {
           <div class="table-scroll table-sticky-first rfm-table-wrap">
             <table class="data-table">
               <thead>
-                <tr><th>客群</th><th class="num">人数</th><th class="num">人数占比</th><th class="num">GMV</th><th class="num">GMV占比</th><th class="num num-pad">人均消费</th><th>运营建议</th></tr>
+                <tr><th>客群</th><th class="num">人数</th><th class="num">人数占比</th><th class="num">GMV</th><th class="num">GMV 占比</th><th class="num num-pad">人均消费</th><th>运营建议</th></tr>
               </thead>
               <tbody>
                 <tr v-for="s in rfm.segments" :key="s.segment">
@@ -424,7 +425,8 @@ const semesterRetentionOption = computed(() => {
         <EmptyState v-else compact title="暂无 RFM 分层数据" />
       </div>
     </div>
-    <EmptyState v-else tone="error" title="用户分析数据加载失败" :description="error || '请检查网络后重试'" retry @retry="refresh" />
+      <EmptyState v-else key="usr-empty" tone="error" title="用户分析数据加载失败" :description="error || '请检查网络后重试'" retry @retry="refresh" />
+    </Transition>
   </div>
 </template>
 

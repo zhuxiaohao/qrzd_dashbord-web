@@ -2,6 +2,7 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRouteState } from '../composables/useRouteState'
 import { parseLocalDate } from '../utils/format'
+import { showToast } from '../store'
 import Icon from './Icon.vue'
 
 const { routeView, routeQuery, patchQuery } = useRouteState()
@@ -139,6 +140,7 @@ function applyCustom() {
     e = tmp
     customStart.value = s
     customEnd.value = e
+    showToast('已自动交换开始与结束日期', 'info')
   }
   const d = diffDays(parseLocalDate(s), parseLocalDate(e))
   if (d > 1095) {
@@ -243,9 +245,9 @@ watch(routeQuery, (q) => {
     <div class="range-custom-collapse-inner">
       <div class="card range-custom-bar">
         <span class="rl">自定义范围</span>
-        <input type="date" v-model="customStart" min="2020-01-01" max="2035-12-31" />
+        <input type="date" v-model="customStart" aria-label="开始日期" min="2020-01-01" max="2035-12-31" />
         <span class="range-sep">至</span>
-        <input type="date" v-model="customEnd" min="2020-01-01" max="2035-12-31" />
+        <input type="date" v-model="customEnd" aria-label="结束日期" min="2020-01-01" max="2035-12-31" />
         <button class="btn-mini primary" type="button" @click="applyCustom">应用</button>
         <button class="btn-mini" type="button" @click="cancelCustom">取消</button>
         <div v-if="customError" class="range-custom-error" role="alert">{{ customError }}</div>

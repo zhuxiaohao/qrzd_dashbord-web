@@ -21,6 +21,9 @@
   --text-sub: #334155;
   --text-muted: #475569;
   --text-faint: #64748B;
+  --text-on-primary: #FFFFFF;
+  --tooltip-bg: rgba(15, 23, 42, 0.92);
+  --tooltip-text: #F8FAFC;
 
   /* 语义状态色（仅用于数据状态、涨跌与告警，不作装饰） */
   --status-ok: #047857;
@@ -29,6 +32,9 @@
   --status-warn: #B45309;
   --status-warn-bg: #FFFBEB;
   --status-warn-border: #FDE68A;
+  --status-orange: #C2410C;
+  --status-orange-bg: #FFF7ED;
+  --status-orange-border: #FED7AA;
   --status-err: #DC2626;
   --status-err-text: #B91C1C;
   --status-err-hover: #B91C1C;
@@ -38,6 +44,17 @@
   --status-info-bg: var(--primary-soft);
   --status-info-border: var(--primary-border);
   --overlay-bg: rgba(15, 23, 42, 0.40);
+  --row-current-bg: rgba(239, 246, 255, 0.65);
+  --row-danger-bg: rgba(220, 38, 38, 0.035);
+  --row-danger-hover-bg: rgba(220, 38, 38, 0.06);
+
+  /* 排行奖牌语义色 */
+  --rank-gold-bg: #FEF3C7;
+  --rank-gold-text: #B45309;
+  --rank-silver-bg: #E2E8F0;
+  --rank-silver-text: #475569;
+  --rank-bronze-bg: #FFEDD5;
+  --rank-bronze-text: #C2410C;
 
   /* 角色语义色（超管徽章与提示框） */
   --role-super-bg: #F3E8FF;
@@ -60,11 +77,26 @@
   --focus-ring: 0 0 0 3px rgba(37, 99, 235, 0.14);
   --scrollbar-thumb: #CBD5E1;
   --dark-bg: #0B1220;
-  --dark-surface: #111A2E;
+  --dark-surface: #0F172A;
+  --dark-card: #111A2E;
   --dark-border: #1E293B;
   --dark-border-strong: #334155;
+  --dark-border-hover: #64748B;
   --dark-text: #F8FAFC;
+  --dark-text-sub: #E2E8F0;
+  --dark-text-body: #CBD5E1;
   --dark-text-muted: #94A3B8;
+  --dark-accent: #60A5FA;
+  --dark-btn-bg: rgba(30, 41, 59, 0.7);
+  --dark-pop-bg: rgba(15, 23, 42, 0.92);
+  --dark-pop-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  --terminal-ok: #10B981;
+  --terminal-ok-text: #A7F3D0;
+  --terminal-err: #F87171;
+  --terminal-err-text: #FECACA;
+  --terminal-warn: #F59E0B;
+  --terminal-warn-text: #FDE68A;
+  --terminal-info: #38BDF8;
   --gap-sm: 8px;
   --gap-md: 16px;
   --gap-lg: 24px;
@@ -1156,21 +1188,23 @@ select.ipt {
 .ipt-small:hover { border-color: var(--primary-border); }
 
 .btn-mini {
+  height: var(--control-h-sm);
   border: 1px solid var(--border);
   background: var(--card-bg);
   border-radius: var(--radius-control);
-  padding: 5px 12px;
+  padding: 0 12px;
   font-size: 12px;
   cursor: pointer;
   color: var(--text-sub);
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  white-space: nowrap;
   transition: border-color 0.15s, color 0.15s, transform 120ms var(--ease-out-expo);
 }
 .btn-mini:hover { border-color: var(--primary); color: var(--primary); }
 .btn-mini:active:not(:disabled) { transform: scale(0.985); }
-.btn-mini.primary { background: var(--primary); color: #FFFFFF; border-color: var(--primary); }
+.btn-mini.primary { background: var(--primary); color: var(--text-on-primary); border-color: var(--primary); }
 .btn-mini.primary:hover { background: var(--primary-hover); }
 
 /* ============ 表单明细网格 ============ */
@@ -1993,6 +2027,14 @@ select.ipt {
   from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: translateY(0); }
 }
+@keyframes rowFadeIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes hmCellPop {
+  from { opacity: 0; transform: scale(0.92); }
+  to { opacity: 1; transform: scale(1); }
+}
 @keyframes skeletonSweep {
   from { background-position: 200% 0; }
   to { background-position: -200% 0; }
@@ -2087,6 +2129,45 @@ select.ipt {
 .toast-slide-enter-from, .toast-slide-leave-to { opacity: 0; transform: translateX(16px) translateY(6px); }
 .toast-slide-move { transition: transform 220ms var(--ease-out-expo); }
 
+.data-table tbody tr {
+  animation: rowFadeIn 220ms var(--ease-out-expo) both;
+}
+.data-table tbody tr:nth-child(1) { animation-delay: 0ms; }
+.data-table tbody tr:nth-child(2) { animation-delay: 18ms; }
+.data-table tbody tr:nth-child(3) { animation-delay: 36ms; }
+.data-table tbody tr:nth-child(4) { animation-delay: 54ms; }
+.data-table tbody tr:nth-child(5) { animation-delay: 72ms; }
+.data-table tbody tr:nth-child(6) { animation-delay: 90ms; }
+.data-table tbody tr:nth-child(7) { animation-delay: 108ms; }
+.data-table tbody tr:nth-child(8) { animation-delay: 126ms; }
+.data-table tbody tr:nth-child(9) { animation-delay: 144ms; }
+.data-table tbody tr:nth-child(10) { animation-delay: 162ms; }
+.data-table tbody tr:nth-child(11) { animation-delay: 180ms; }
+.data-table tbody tr:nth-child(12) { animation-delay: 198ms; }
+.data-table tbody tr:nth-child(13) { animation-delay: 216ms; }
+.data-table tbody tr:nth-child(14) { animation-delay: 234ms; }
+.data-table tbody tr:nth-child(15) { animation-delay: 252ms; }
+.data-table tbody tr:nth-child(16) { animation-delay: 270ms; }
+.data-table tbody tr:nth-child(17) { animation-delay: 288ms; }
+.data-table tbody tr:nth-child(18) { animation-delay: 306ms; }
+.data-table tbody tr:nth-child(19) { animation-delay: 324ms; }
+.data-table tbody tr:nth-child(20) { animation-delay: 342ms; }
+.content-inner > .card:not(.chart-card),
+.page-stack > .card:not(.chart-card),
+.report-main-card,
+.report-side > .card,
+.sub-panel.stat,
+.file-item {
+  animation: fadeSlideUp 260ms var(--ease-out-expo) both;
+}
+.sub-panel.stat:nth-child(1), .file-item:nth-child(1), .page-stack > .card:nth-child(1) { animation-delay: 0ms; }
+.sub-panel.stat:nth-child(2), .file-item:nth-child(2), .page-stack > .card:nth-child(2) { animation-delay: 25ms; }
+.sub-panel.stat:nth-child(3), .file-item:nth-child(3), .page-stack > .card:nth-child(3) { animation-delay: 50ms; }
+.sub-panel.stat:nth-child(4), .file-item:nth-child(4), .page-stack > .card:nth-child(4) { animation-delay: 75ms; }
+.sub-panel.stat:nth-child(5), .file-item:nth-child(5), .page-stack > .card:nth-child(5) { animation-delay: 100ms; }
+.sub-panel.stat:nth-child(6), .file-item:nth-child(6), .page-stack > .card:nth-child(6) { animation-delay: 125ms; }
+.sub-panel.stat:nth-child(7), .file-item:nth-child(7), .page-stack > .card:nth-child(7) { animation-delay: 150ms; }
+.sub-panel.stat:nth-child(8), .file-item:nth-child(8), .page-stack > .card:nth-child(8) { animation-delay: 175ms; }
 .data-table tbody tr td {
   transition: background 140ms var(--ease-out-expo);
 }

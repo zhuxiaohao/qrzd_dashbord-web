@@ -276,9 +276,9 @@ function rankClass(n) {
       </template>
     </AnalyticsRange>
 
-    <SkeletonBlock v-if="!data && loading" preset="kpi" :count="6" />
-    <template v-else-if="data">
-      <div class="analytics-body" :class="{ 'is-refetching': loading }">
+    <Transition name="panel-reveal" mode="out-in">
+      <SkeletonBlock v-if="!data && loading" key="sch-skel" preset="kpi" :count="6" />
+      <div v-else-if="data" key="sch-body" class="analytics-body" :class="{ 'is-refetching': loading }">
       <div class="kpi-grid six">
         <KpiCard
           v-for="(k, i) in kpis"
@@ -350,17 +350,18 @@ function rankClass(n) {
       </div>
 
       <div ref="detailPanel">
-        <SkeletonBlock v-if="detailLoading" preset="kpi" :count="6" />
-        <EmptyState
-          v-else-if="detailError && activeSchoolId"
-          tone="error"
-          title="单校档案加载失败"
-          :description="detailError"
-          retry
-          @retry="openDetail({ school_id: activeSchoolId }, false)"
-        />
-        <Transition v-else name="panel-reveal">
-          <div v-if="detail" class="card page-stack">
+        <Transition name="panel-reveal" mode="out-in">
+          <SkeletonBlock v-if="detailLoading && !detail" key="sch-det-skel" preset="kpi" :count="6" />
+          <EmptyState
+            v-else-if="detailError && activeSchoolId"
+            key="sch-det-err"
+            tone="error"
+            title="单校档案加载失败"
+            :description="detailError"
+            retry
+            @retry="openDetail({ school_id: activeSchoolId }, false)"
+          />
+          <div v-else-if="detail" :key="`sch-det-${detail.school?.school_id ?? activeSchoolId}`" class="card page-stack" :class="{ 'is-refetching': detailLoading }">
             <div class="card-title detail-head">
               <Icon name="building" :size="17" />
               <div class="detail-head-text">
@@ -413,8 +414,8 @@ function rankClass(n) {
         </Transition>
       </div>
       </div>
-    </template>
-    <EmptyState v-else tone="error" title="学校数据加载失败" :description="error || '请检查网络后重试'" retry @retry="load" />
+      <EmptyState v-else key="sch-empty" tone="error" title="学校数据加载失败" :description="error || '请检查网络后重试'" retry @retry="load" />
+    </Transition>
 
     <DataDrawer
       :open="drawer.open"
@@ -448,9 +449,9 @@ function rankClass(n) {
   display: inline-flex; align-items: center; justify-content: center;
   width: 20px; height: 20px; border-radius: var(--radius-inner); font-weight: 700;
 }
-.rank-1 { background: #FEF3C7; color: #B45309; }
-.rank-2 { background: #E2E8F0; color: #475569; }
-.rank-3 { background: #FFEDD5; color: #C2410C; }
+.rank-1 { background: var(--rank-gold-bg); color: var(--rank-gold-text); }
+.rank-2 { background: var(--rank-silver-bg); color: var(--rank-silver-text); }
+.rank-3 { background: var(--rank-bronze-bg); color: var(--rank-bronze-text); }
 .school-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .school-row.row-active td:first-child { border-left: 3px solid var(--primary); padding-left: 9px; }
 .table-empty { text-align: center; color: var(--text-muted); padding: 24px 12px !important; }

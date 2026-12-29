@@ -144,6 +144,10 @@
   transition: transform 180ms var(--ease-out-expo), box-shadow 180ms var(--ease-out-expo);
   cursor: default;
 }
+.hm-row:not(.hm-head) .hm-cell {
+  animation: hmCellPop 280ms var(--ease-out-expo) both;
+  animation-delay: calc(var(--row-i, 0) * 30ms);
+}
 
 /* 统一企业级数据表格（窄容器由外层 .table-scroll 横向滚动，保证表头与表体列宽一致） */
 .table-scroll {
@@ -270,7 +274,7 @@ select.btn-mini {
 .screen-exit {
   border: 1px solid var(--dark-border-strong);
   background: transparent;
-  color: #CBD5E1;
+  color: var(--dark-text-body);
   border-radius: var(--radius-control);
   padding: 6px 14px;
   min-height: 34px;
@@ -278,7 +282,7 @@ select.btn-mini {
   cursor: pointer;
   transition: border-color 0.15s, color 0.15s;
 }
-.screen-exit:hover { border-color: #64748B; color: #FFFFFF; }
+.screen-exit:hover { border-color: var(--dark-border-hover); color: var(--text-on-primary); }
 .screen-kpi-row {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -286,25 +290,25 @@ select.btn-mini {
   flex-shrink: 0;
 }
 .screen-kpi {
-  background: #111A2E;
-  border: 1px solid #1E293B;
+  background: var(--dark-card);
+  border: 1px solid var(--dark-border);
   border-radius: var(--radius-card);
   padding: clamp(12px, 1.1vw, 16px) clamp(12px, 1.3vw, 20px);
   min-width: 0;
 }
-.s-k-label { font-size: 12px; color: #94A3B8; margin-bottom: 6px; }
+.s-k-label { font-size: 12px; color: var(--dark-text-muted); margin-bottom: 6px; }
 .s-k-value {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   font-size: clamp(18px, 1.8vw, 28px);
   font-weight: 600;
-  color: #F8FAFC;
+  color: var(--dark-text);
   letter-spacing: -0.02em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.s-k-unit { font-family: var(--font-ui); font-size: 12px; font-weight: 400; color: #94A3B8; margin-left: 4px; }
+.s-k-unit { font-family: var(--font-ui); font-size: 12px; font-weight: 400; color: var(--dark-text-muted); margin-left: 4px; }
 .screen-grid {
   flex: 1;
   min-height: 0;
@@ -314,8 +318,8 @@ select.btn-mini {
   gap: clamp(10px, 1.1vw, 16px);
 }
 .screen-card {
-  background: #111A2E;
-  border: 1px solid #1E293B;
+  background: var(--dark-card);
+  border: 1px solid var(--dark-border);
   border-radius: var(--radius-card);
   padding: 14px 18px;
   display: flex;
@@ -324,7 +328,7 @@ select.btn-mini {
   min-height: 0;
 }
 .screen-card-chart { flex: 1; min-height: 0; width: 100%; }
-.s-card-title { font-size: 13px; font-weight: 500; color: #E2E8F0; margin-bottom: 8px; flex-shrink: 0; }
+.s-card-title { font-size: 13px; font-weight: 500; color: var(--dark-text-sub); margin-bottom: 8px; flex-shrink: 0; }
 .s-span4 { grid-column: span 4; }
 .s-span2 { grid-column: span 2; }
 
@@ -497,8 +501,8 @@ select.btn-mini {
   position: fixed;
   z-index: var(--z-tooltip);
   pointer-events: none;
-  background: rgba(15, 23, 42, 0.92);
-  color: #F8FAFC;
+  background: var(--tooltip-bg);
+  color: var(--tooltip-text);
   backdrop-filter: blur(8px);
   border-radius: var(--radius-control);
   padding: 8px 12px;

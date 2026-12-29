@@ -29,6 +29,7 @@ let lastNarrow = null
 let lastShort = null
 let lastW = 0
 let lastH = 0
+let lastSeriesSig = ''
 let unmounted = false
 
 function cloneAxis(axis) {
@@ -118,6 +119,11 @@ function render() {
   const w = el.value.clientWidth || 0
   const h = el.value.clientHeight || 0
   if (w === 0 || h === 0) return
+  if (!props.option || !Object.keys(props.option).length) {
+    if (chart) chart.clear()
+    lastSeriesSig = ''
+    return
+  }
   if (!chart) {
     chart = echarts.init(el.value)
     chart.on('click', (params) => emit('chartClick', params))
@@ -173,9 +179,17 @@ function render() {
   } else if (isShort) {
     applyShortPieTweaks(opt)
   }
-  chart.setOption(opt, props.notMerge
-    ? true
-    : { notMerge: false, replaceMerge: ['series', 'xAxis', 'yAxis', 'title', 'visualMap', 'legend'] })
+  const nextSeriesList = Array.isArray(opt.series) ? opt.series : (opt.series ? [opt.series] : [])
+  const nextSeriesSig = nextSeriesList.map(s => `${s?.type || ''}:${s?.stack || ''}:${s?.yAxisIndex ?? ''}`).join('|')
+  const useReplaceMerge = !props.notMerge && Boolean(lastSeriesSig) && nextSeriesSig !== lastSeriesSig
+  if (props.notMerge) {
+    chart.setOption(opt, true)
+  } else if (useReplaceMerge) {
+    chart.setOption(opt, { notMerge: false, replaceMerge: ['series', 'xAxis', 'yAxis', 'grid', 'dataZoom', 'graphic', 'title', 'visualMap', 'legend'] })
+  } else {
+    chart.setOption(opt, false)
+  }
+  lastSeriesSig = nextSeriesSig
   lastW = w
   lastH = h
 }
@@ -226,10 +240,15 @@ onMounted(() => {
     if (!resizeRafId) {
       resizeRafId = requestAnimationFrame(() => {
         resizeRafId = 0
-        if (unmounted || !el.value || !chart) return
+        if (unmounted || !el.value) return
         const cw = el.value.clientWidth || 0
         const ch = el.value.clientHeight || 0
-        if (cw <= 0 || ch <= 0 || (cw === lastW && ch === lastH)) return
+        if (cw <= 0 || ch <= 0) return
+        if (!chart) {
+          if (!props.loading && !props.empty) render()
+          return
+        }
+        if (cw === lastW && ch === lastH) return
         lastW = cw
         lastH = ch
         chart.resize()
@@ -251,7 +270,7 @@ onUnmounted(() => {
   clearTimeout(resizeSettleTimer)
   if (resizeRafId) { cancelAnimationFrame(resizeRafId); resizeRafId = 0 }
   if (resizeObserver) resizeObserver.disconnect()
-  if (chart) { chart.dispose(); chart = null }
+  if (chart) { chart.dispose(); chart = null; lastSeriesSig = '' }
 })
 </script>
 

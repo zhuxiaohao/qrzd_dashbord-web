@@ -253,8 +253,9 @@ const hourlyOption = computed(() => ({
       <span class="live-time">{{ overview.updated_at }}</span>
     </div>
 
-    <SkeletonBlock v-if="loading && !overview" preset="kpi" :count="4" />
-    <div v-else-if="overview" class="kpi-grid">
+    <Transition name="panel-reveal" mode="out-in">
+      <SkeletonBlock v-if="loading && !overview" key="dash-kpi-skel" preset="kpi" :count="4" />
+      <div v-else-if="overview" key="dash-kpi-body" class="kpi-grid">
       <KpiCard
         label="今日下单用户" icon="users" badge="今日" badge-tone="info"
         :value="overview.today.active_users" unit="人" :stagger-index="0"
@@ -284,12 +285,14 @@ const hourlyOption = computed(() => ({
         <div class="kpi-split"><span>用户 {{ fmtNum(overview.total.users) }}</span><span>退款 ¥{{ fmtMoney(overview.refund.amount) }}</span></div>
       </KpiCard>
     </div>
+    </Transition>
 
-    <template v-if="loading && !overview">
-      <SkeletonBlock preset="charts8_4" height="300px" />
-      <SkeletonBlock preset="charts2" height="320px" />
-    </template>
-    <template v-else>
+    <Transition name="panel-reveal" mode="out-in">
+      <div v-if="loading && !overview" key="dash-chart-skel" class="page-stack">
+        <SkeletonBlock preset="charts8_4" height="300px" />
+        <SkeletonBlock preset="charts2" height="320px" />
+      </div>
+      <div v-else key="dash-chart-body" class="page-stack">
       <div v-if="trendError" class="error-banner">{{ trendError }}</div>
       <div class="bento-grid">
         <div class="card chart-card span-8">
@@ -338,7 +341,8 @@ const hourlyOption = computed(() => ({
           <div v-else class="chart-empty">暂无小时数据</div>
         </div>
       </div>
-    </template>
+      </div>
+    </Transition>
 
     <DataDrawer
       :open="merchantDrawer.open"

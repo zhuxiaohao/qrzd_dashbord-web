@@ -95,7 +95,7 @@ const refundTrendOption = computed(() => {
     ],
     series: [
       barSeries('退款金额', t.map(x => x.refund_amount), {
-        color: verticalGradient('rgba(239,68,68,0.88)', 'rgba(220,38,38,0.42)'),
+        color: verticalGradient(CHART_COLORS.refundGradTop, CHART_COLORS.refundGradBottom),
         barMaxWidth: 14
       }),
       lineSeries('退款率', t.map(x => x.refund_rate), {
@@ -145,9 +145,9 @@ const channelBarOption = computed(() => {
       </template>
     </AnalyticsRange>
 
-    <SkeletonBlock v-if="!data && loading" preset="kpi" :count="6" />
-    <template v-else-if="data">
-      <div class="analytics-body" :class="{ 'is-refetching': loading }">
+    <Transition name="panel-reveal" mode="out-in">
+      <SkeletonBlock v-if="!data && loading" key="ch-skel" preset="kpi" :count="6" />
+      <div v-else-if="data" key="ch-body" class="analytics-body" :class="{ 'is-refetching': loading }">
       <div class="kpi-grid six">
         <KpiCard
           v-for="(k, i) in kpis"
@@ -217,7 +217,7 @@ const channelBarOption = computed(() => {
             <table class="data-table">
               <thead>
                 <tr>
-                  <th>渠道</th><th class="num">订单数</th><th class="num">订单占比</th><th class="num">GMV</th><th class="num">GMV占比</th><th class="num">单均金额</th>
+                  <th>渠道</th><th class="num">订单数</th><th class="num">订单占比</th><th class="num">GMV</th><th class="num">GMV 占比</th><th class="num">单均金额</th>
                 </tr>
               </thead>
               <tbody>
@@ -245,8 +245,8 @@ const channelBarOption = computed(() => {
         </div>
       </div>
       </div>
-    </template>
-    <EmptyState v-else tone="error" title="渠道数据加载失败" :description="error || '请检查网络后重试'" retry @retry="refresh" />
+      <EmptyState v-else key="ch-empty" tone="error" title="渠道数据加载失败" :description="error || '请检查网络后重试'" retry @retry="refresh" />
+    </Transition>
   </div>
 </template>
 

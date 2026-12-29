@@ -23,6 +23,10 @@ REPORT_DIR = os.path.join(BASE_DIR, "reports")
 _REPORT_GEN_LOCK = threading.Lock()
 
 
+class ReportBusyError(RuntimeError):
+    """经营报表正在生成（锁竞争）。"""
+
+
 def _sheet(ws, headers, rows):
     ws.append([core_service.sanitize_spreadsheet_cell(h) for h in headers])
     for cell in ws[1]:
@@ -50,7 +54,7 @@ def _period(kind):
 
 def generate(kind="weekly"):
     if not _REPORT_GEN_LOCK.acquire(timeout=1):
-        raise RuntimeError("当前正在生成报表，请稍后重试")
+        raise ReportBusyError("当前正在生成报表，请稍后重试")
     try:
         return _generate_locked(kind)
     finally:

@@ -9,6 +9,7 @@ import { fmtNum, fmtMoney, fmtGrowth, fmtPct, escapeHtml } from '../utils/format
 import { CHART_COLORS, MONO_FONT, BASE_TOOLTIP, categoryAxis, valueAxis, topLegend, cartesianGrid, lineSeries, barSeries } from '../utils/chartTheme'
 import { useStore, showToast, hasPage } from '../store'
 import { useRouteState } from '../composables/useRouteState'
+import { useCountUp } from '../composables/useCountUp'
 import { lockBodyScroll, registerEscHandler, createFocusTrap } from '../composables/useScrollLock'
 
 const { state } = useStore()
@@ -27,6 +28,15 @@ const alertFilter = ref('all')
 let targetReqSeq = 0
 let alertsReqSeq = 0
 let forecastReqSeq = 0
+let unmounted = false
+let barRaf1 = 0
+let barRaf2 = 0
+
+function appendError(msg) {
+  if (!msg) return
+  if (!error.value) error.value = msg
+  else if (!error.value.includes(msg)) error.value = `${error.value}；${msg}`
+}
 
 async function loadAll() {
   loading.value = true
@@ -44,11 +54,21 @@ async function loadTarget() {
     target.value = r.data
   } catch (e) {
     if (mySeq !== targetReqSeq) return
-    error.value = e.message || '目标进度加载失败'
+    appendError(e.message || '目标进度加载失败')
   } finally {
-    if (mySeq === targetReqSeq) {
+    if (mySeq === targetReqSeq && !unmounted) {
       await nextTick()
-      requestAnimationFrame(() => requestAnimationFrame(() => { barReady.value = true }))
+      if (unmounted) return
+      if (barRaf1) cancelAnimationFrame(barRaf1)
+      if (barRaf2) cancelAnimationFrame(barRaf2)
+      barRaf1 = requestAnimationFrame(() => {
+        barRaf1 = 0
+        if (unmounted) return
+        barRaf2 = requestAnimationFrame(() => {
+          barRaf2 = 0
+          if (!unmounted) barReady.value = true
+        })
+      })
     }
   }
 }
@@ -61,7 +81,7 @@ async function loadAlerts() {
     alerts.value = r.data.alerts || []
   } catch (e) {
     if (mySeq !== alertsReqSeq) return
-    error.value = error.value || (e.message || '预警加载失败')
+    appendError(e.message || '预警加载失败')
   }
 }
 
@@ -73,7 +93,7 @@ async function loadForecast() {
     forecast.value = r.data
   } catch (e) {
     if (mySeq !== forecastReqSeq) return
-    error.value = error.value || (e.message || '预测加载失败')
+    appendError(e.message || '预测加载失败')
   }
 }
 
@@ -127,12 +147,16 @@ function closeEditModal(force = false) {
 }
 onMounted(() => { loadAll() })
 onUnmounted(() => {
+  unmounted = true
+  if (barRaf1) { cancelAnimationFrame(barRaf1); barRaf1 = 0 }
+  if (barRaf2) { cancelAnimationFrame(barRaf2); barRaf2 = 0 }
   if (releaseTrap) { releaseTrap(); releaseTrap = null }
   if (releaseEsc) { releaseEsc(); releaseEsc = null }
   if (releaseScroll) { releaseScroll(); releaseScroll = null }
 })
 
 async function saveTarget() {
+  if (saving.value) return
   const month = editMonth.value || (target.value?.month || '')
   if (!month) { modalError.value = '请选择目标月份'; return }
   const ordersRaw = editOrders.value === '' ? null : Number(editOrders.value)
@@ -140,6 +164,10 @@ async function saveTarget() {
   if ((ordersRaw !== null && (!Number.isFinite(ordersRaw) || ordersRaw <= 0)) ||
       (gmvRaw !== null && (!Number.isFinite(gmvRaw) || gmvRaw <= 0))) {
     modalError.value = '目标数值必须为大于 0 的数字'
+    return
+  }
+  if (ordersRaw !== null && !Number.isInteger(ordersRaw)) {
+    modalError.value = '订单数目标必须为正整数'
     return
   }
   if (ordersRaw === null && gmvRaw === null) {
@@ -172,6 +200,18 @@ const targetItems = computed(() => {
   if (!t) return []
   return [t.orders, t.gmv].filter(Boolean)
 })
+const ordersActualNum = useCountUp(() => Number(target.value?.orders?.actual ?? NaN), { decimals: 0 })
+const gmvActualNum = useCountUp(() => Number(target.value?.gmv?.actual ?? NaN), { decimals: 2 })
+const ordersPctNum = useCountUp(() => Number(target.value?.orders?.completion ?? NaN), { decimals: 1 })
+const gmvPctNum = useCountUp(() => Number(target.value?.gmv?.completion ?? NaN), { decimals: 1 })
+function actualDisplay(it) {
+  return it.key === 'gmv' ? '¥' + fmtMoney(gmvActualNum.value) : fmtNum(Math.round(ordersActualNum.value)) + ' 笔'
+}
+function completionDisplay(it) {
+  if (it.completion === null || it.completion === undefined) return '—'
+  const v = it.key === 'gmv' ? gmvPctNum.value : ordersPctNum.value
+  return Number(v).toFixed(1) + '%'
+}
 
 function pct(v) {
   return v === null || v === undefined ? '—' : Number(v).toFixed(1) + '%'
@@ -319,95 +359,97 @@ function jumpToAlert(alert) {
     <div v-if="error" class="error-banner">{{ error }}</div>
     <div v-if="notice" class="ok-banner">{{ notice }}</div>
 
-    <SkeletonBlock v-if="loading && !target" preset="charts8_4" height="180px" />
+    <Transition name="panel-reveal" mode="out-in">
+      <SkeletonBlock v-if="loading && !target" key="ta-skel" preset="charts8_4" height="180px" />
 
-    <template v-else-if="target">
-      <div ref="targetCardRef" class="card" tabindex="-1">
-        <div class="chart-head">
-          <div class="card-title">
-            <Icon name="target" :size="16" />月度目标进度 · {{ target.month }}
+      <div v-else-if="target" key="ta-body" class="page-stack">
+        <div ref="targetCardRef" class="card stagger-in" style="--i: 0" tabindex="-1">
+          <div class="chart-head">
+            <div class="card-title">
+              <Icon name="target" :size="16" />月度目标进度 · {{ target.month }}
+            </div>
+            <div class="target-head-right">
+              <span class="meta-right mono">时间进度 {{ pct(target.time_progress) }}（{{ target.elapsed_days }}/{{ target.days_in_month }} 天）</span>
+              <button v-if="isOps" class="btn-outline" @click="openEditModal">调整目标</button>
+            </div>
           </div>
-          <div class="target-head-right">
-            <span class="meta-right mono">时间进度 {{ pct(target.time_progress) }}（{{ target.elapsed_days }}/{{ target.days_in_month }} 天）</span>
-            <button v-if="isOps" class="btn-outline" @click="openEditModal">调整目标</button>
+          <div class="two-col">
+            <div v-for="(it, idx) in targetItems" :key="it.key" class="sub-panel target-panel stagger-in" :style="{ '--i': idx + 1 }">
+              <div class="kpi-top">
+                <span class="kpi-label">{{ it.label }}</span>
+                <span v-if="!it.has_target" class="kpi-badge badge-neutral">未设置</span>
+                <span v-else class="kpi-badge" :class="isAhead(it, target.time_progress) ? 'badge-ok' : 'badge-warn'">
+                  {{ isAhead(it, target.time_progress) ? '预计超额' : '存在缺口' }}
+                </span>
+              </div>
+              <div class="kpi-value">
+                {{ actualDisplay(it) }}
+              </div>
+              <div v-if="it.has_target" class="kpi-caption">
+                目标 <span class="mono">{{ it.key === 'gmv' ? '¥' + fmtMoney(it.target) : fmtNum(it.target) + ' 笔' }}</span>
+                · 完成 <b class="growth" :class="isAhead(it, target.time_progress) ? 'up' : 'down'">{{ completionDisplay(it) }}</b>
+              </div>
+              <div v-else class="kpi-caption">未设置目标</div>
+              <div class="kpi-caption mono projected">{{ projectedCaption(it) }}</div>
+              <div v-if="it.has_target" class="target-track">
+                <div
+                  class="target-fill"
+                  :style="{ width: barReady ? Math.min(100, it.completion || 0) + '%' : '0%', background: isAhead(it, target.time_progress) ? 'var(--primary)' : 'var(--status-warn)' }"
+                ></div>
+                <div class="target-mark" :style="{ left: `clamp(0px, calc(${Math.min(100, Math.max(0, target.time_progress || 0))}% - 1px), calc(100% - 2px))` }" :title="`时间进度 ${fmtPct(target.time_progress)}`"></div>
+              </div>
+              <div v-if="it.has_target" class="target-scale"><span>0%</span><span>时间进度 {{ pct(target.time_progress) }}</span><span>100%</span></div>
+            </div>
+          </div>
+          <div v-if="target.gmv?.updated_by || target.orders?.updated_by" class="target-meta mono">
+            当前目标由 {{ target.gmv?.updated_by || target.orders?.updated_by }} 于 {{ target.gmv?.updated_at || target.orders?.updated_at || '' }} 设置
           </div>
         </div>
-        <div class="two-col">
-          <div v-for="it in targetItems" :key="it.key" class="sub-panel target-panel">
-            <div class="kpi-top">
-              <span class="kpi-label">{{ it.label }}</span>
-              <span v-if="!it.has_target" class="kpi-badge badge-neutral">未设置</span>
-              <span v-else class="kpi-badge" :class="isAhead(it, target.time_progress) ? 'badge-ok' : 'badge-warn'">
-                {{ isAhead(it, target.time_progress) ? '预计超额' : '存在缺口' }}
-              </span>
+
+        <div ref="alertsCardRef" class="card stagger-in" style="--i: 2" tabindex="-1">
+          <div class="chart-head">
+            <div class="card-title"><Icon name="alert" :size="16" />智能预警中心</div>
+            <span class="meta-right">GMV 波动 · 转化率 · 退款 · 沉默商户 · 续订率 · 目标进度（10 分钟刷新）</span>
+          </div>
+          <div class="seg-track alert-filters" role="group" aria-label="预警严重度筛选">
+            <button
+              v-for="f in alertFilters"
+              :key="f.key"
+              type="button"
+              class="seg-btn"
+              :class="{ active: alertFilter === f.key }"
+              :aria-pressed="alertFilter === f.key"
+              @click="alertFilter = f.key"
+            >{{ f.label }} <span class="filter-count">{{ f.count }}</span></button>
+          </div>
+          <EmptyState v-if="!visibleAlerts.length" compact title="当前筛选下无预警" description="各项指标正常" />
+          <div v-else class="alert-list">
+            <div v-for="(a, i) in visibleAlerts" :key="`${a.category}:${a.level}:${a.title}:${a.detail || ''}`" class="alert-item stagger-in" :class="'lv-' + a.level" :style="{ '--i': Math.min(i, 10) }">
+              <span class="alert-level">{{ levelText[a.level] || a.level }}</span>
+              <div class="alert-body">
+                <b>{{ a.title }}</b>
+                <span class="meta">{{ a.detail }}</span>
+              </div>
+              <div class="alert-meta-col">
+                <span class="alert-cat">{{ a.category }}</span>
+                <button v-if="alertTargetRoute(a)" class="alert-jump" type="button" @click="jumpToAlert(a)">
+                  {{ alertTargetRoute(a)?.action === 'focus_target' ? '查看目标 →' : '查看详情 →' }}
+                </button>
+              </div>
             </div>
-            <div class="kpi-value">
-              {{ it.key === 'gmv' ? '¥' + fmtMoney(it.actual) : fmtNum(it.actual) + ' 笔' }}
-            </div>
-            <div v-if="it.has_target" class="kpi-caption">
-              目标 <span class="mono">{{ it.key === 'gmv' ? '¥' + fmtMoney(it.target) : fmtNum(it.target) + ' 笔' }}</span>
-              · 完成 <b class="growth" :class="isAhead(it, target.time_progress) ? 'up' : 'down'">{{ pct(it.completion) }}</b>
-            </div>
-            <div v-else class="kpi-caption">未设置目标</div>
-            <div class="kpi-caption mono projected">{{ projectedCaption(it) }}</div>
-            <div v-if="it.has_target" class="target-track">
-              <div
-                class="target-fill"
-                :style="{ width: barReady ? Math.min(100, it.completion || 0) + '%' : '0%', background: isAhead(it, target.time_progress) ? 'var(--primary)' : 'var(--status-warn)' }"
-              ></div>
-              <div class="target-mark" :style="{ left: `clamp(0px, calc(${Math.min(100, Math.max(0, target.time_progress || 0))}% - 1px), calc(100% - 2px))` }" :title="`时间进度 ${fmtPct(target.time_progress)}`"></div>
-            </div>
-            <div v-if="it.has_target" class="target-scale"><span>0%</span><span>时间进度 {{ pct(target.time_progress) }}</span><span>100%</span></div>
           </div>
         </div>
-        <div v-if="target.gmv?.updated_by || target.orders?.updated_by" class="target-meta mono">
-          当前目标由 {{ target.gmv?.updated_by || target.orders?.updated_by }} 于 {{ target.gmv?.updated_at || target.orders?.updated_at || '' }} 设置
+
+        <div v-if="forecast" class="card chart-card">
+          <div class="chart-head">
+            <div class="card-title"><Icon name="chart" :size="16" />销量预测（未来 {{ (forecast.forecast || []).length }} 个月）</div>
+            <span class="meta-right mono">{{ forecast.method }} · 订单同比 {{ fmtGrowth(forecast.yoy_orders_pct) }} · GMV 同比 {{ fmtGrowth(forecast.yoy_gmv_pct) }}</span>
+          </div>
+          <EChart :option="forecastOption" :empty="!forecastHasData" empty-title="暂无销量预测数据" empty-description="历史数据不足，暂无法生成预测" height="300px" mobile-height="240px" name="目标预警-销量预测" />
         </div>
       </div>
-
-      <div ref="alertsCardRef" class="card" tabindex="-1">
-        <div class="chart-head">
-          <div class="card-title"><Icon name="alert" :size="16" />智能预警中心</div>
-          <span class="meta-right">GMV 波动 · 转化率 · 退款 · 沉默商户 · 续订率 · 目标进度（10 分钟刷新）</span>
-        </div>
-        <div class="seg-track alert-filters" role="group" aria-label="预警严重度筛选">
-          <button
-            v-for="f in alertFilters"
-            :key="f.key"
-            type="button"
-            class="seg-btn"
-            :class="{ active: alertFilter === f.key }"
-            :aria-pressed="alertFilter === f.key"
-            @click="alertFilter = f.key"
-          >{{ f.label }} <span class="filter-count">{{ f.count }}</span></button>
-        </div>
-        <EmptyState v-if="!visibleAlerts.length" compact title="当前筛选下无预警" description="各项指标正常" />
-        <div v-else class="alert-list">
-          <div v-for="(a, i) in visibleAlerts" :key="`${a.category}:${a.level}:${a.title}:${i}`" class="alert-item" :class="'lv-' + a.level">
-            <span class="alert-level">{{ levelText[a.level] || a.level }}</span>
-            <div class="alert-body">
-              <b>{{ a.title }}</b>
-              <span class="meta">{{ a.detail }}</span>
-            </div>
-            <div class="alert-meta-col">
-              <span class="alert-cat">{{ a.category }}</span>
-              <button v-if="alertTargetRoute(a)" class="alert-jump" type="button" @click="jumpToAlert(a)">
-                {{ alertTargetRoute(a)?.action === 'focus_target' ? '查看目标 →' : '查看详情 →' }}
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div v-if="forecast" class="card chart-card">
-        <div class="chart-head">
-          <div class="card-title"><Icon name="chart" :size="16" />销量预测（未来 {{ (forecast.forecast || []).length }} 个月）</div>
-          <span class="meta-right mono">{{ forecast.method }} · 订单同比 {{ fmtGrowth(forecast.yoy_orders_pct) }} · GMV 同比 {{ fmtGrowth(forecast.yoy_gmv_pct) }}</span>
-        </div>
-        <EChart :option="forecastOption" :empty="!forecastHasData" empty-title="暂无销量预测数据" empty-description="历史数据不足，暂无法生成预测" height="300px" mobile-height="240px" name="目标预警-销量预测" />
-      </div>
-    </template>
-    <EmptyState v-else tone="error" title="目标与预警数据加载失败" :description="error || '请检查网络后重试'" retry @retry="loadAll" />
+      <EmptyState v-else key="ta-empty" tone="error" title="目标与预警数据加载失败" :description="error || '请检查网络后重试'" retry @retry="loadAll" />
+    </Transition>
 
     <Teleport to="body">
       <Transition name="modal-scale">
@@ -418,7 +460,7 @@ function jumpToAlert(alert) {
               <button class="btn-mini" type="button" aria-label="关闭" :disabled="saving" @click="closeEditModal()">关闭</button>
             </div>
             <div v-if="modalError" class="error-banner">{{ modalError }}</div>
-            <div class="tm-form">
+            <form class="tm-form" @submit.prevent="saveTarget">
               <label class="tm-field">
                 <span>目标月份</span>
                 <input ref="editMonthInputRef" v-model="editMonth" class="ipt mono" type="month" />
@@ -431,17 +473,17 @@ function jumpToAlert(alert) {
                 <span>GMV 目标（元）</span>
                 <input v-model="editGmv" class="ipt mono" type="number" min="1" step="1" placeholder="留空表示不修改" />
               </label>
-            </div>
-            <div class="tm-foot">
-              <span class="kpi-caption">至少填写一项正数目标，保存后留审计记录</span>
-              <div class="tm-actions">
-                <button class="btn-outline" type="button" :disabled="saving" @click="closeEditModal()">取消</button>
-                <button class="btn-primary" :disabled="saving" @click="saveTarget">
-                  <Icon v-if="saving" name="spin" :size="14" class="spin-icon" />
-                  {{ saving ? '保存中...' : '保存目标' }}
-                </button>
+              <div class="tm-foot">
+                <span class="kpi-caption">至少填写一项正数目标，保存后留审计记录</span>
+                <div class="tm-actions">
+                  <button class="btn-outline" type="button" :disabled="saving" @click="closeEditModal()">取消</button>
+                  <button class="btn-primary" type="submit" :disabled="saving">
+                    <Icon v-if="saving" name="spin" :size="14" class="spin-icon" />
+                    {{ saving ? '保存中...' : '保存目标' }}
+                  </button>
+                </div>
               </div>
-            </div>
+            </form>
           </div>
         </div>
       </Transition>

@@ -18,10 +18,12 @@ import re
 import math
 import calendar
 import ipaddress
+import logging
 import mimetypes
 import threading
 import argparse
 import traceback
+import uuid
 import zipfile
 from datetime import datetime, date
 from typing import Optional
@@ -721,9 +723,9 @@ def api_change_password(req: ChangePasswordRequest, request: Request):
     except LookupError as ex:
         raise HTTPException(status_code=404, detail=str(ex))
     request.state.skip_sliding_refresh = True
+    new_token = auth_service.create_token(updated_user)
     if old_token:
         auth_service.revoke_token_jti(old_token)
-    new_token = auth_service.create_token(updated_user)
     return {
         "ok": True,
         "token": new_token,
@@ -735,7 +737,7 @@ def api_change_password(req: ChangePasswordRequest, request: Request):
 def api_users_list(
     q: Optional[str] = Query("", max_length=100),
     status: Optional[str] = Query(None),
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=10000),
     page_size: int = Query(20, ge=1, le=200),
 ):
     """用户列表与菜单权限目录。"""
@@ -926,8 +928,17 @@ def api_stats_hourly():
 # ==============================================================================
 # 运营分析接口（经营/商品/用户/区域/渠道/大屏）—— 运营 + 管理员
 # ==============================================================================
+def _validated_range(start: Optional[str], end: Optional[str]):
+    """统一校验统计与分页接口的 start/end 入参，非法返回 HTTP 400。"""
+    try:
+        stats_service.validate_date_range_params(start, end)
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
+
+
 @app.get("/api/analytics/business")
-def api_analytics_business(days: int = Query(180, ge=1, le=1095), start: Optional[str] = Query(None), end: Optional[str] = Query(None)):
+def api_analytics_business(days: int = Query(180, ge=1, le=1095), start: Optional[str] = Query(None, max_length=32), end: Optional[str] = Query(None, max_length=32)):
+    _validated_range(start, end)
     try:
         return {"ok": True, "data": stats_service.get_business_analytics(days, start=start, end=end)}
     except ValueError as ex:
@@ -945,7 +956,8 @@ def api_analytics_annual():
 
 
 @app.get("/api/analytics/product")
-def api_analytics_product(days: int = Query(90, ge=1, le=1095), limit: int = Query(10, ge=1, le=50), start: Optional[str] = Query(None), end: Optional[str] = Query(None)):
+def api_analytics_product(days: int = Query(90, ge=1, le=1095), limit: int = Query(10, ge=1, le=50), start: Optional[str] = Query(None, max_length=32), end: Optional[str] = Query(None, max_length=32)):
+    _validated_range(start, end)
     try:
         return {"ok": True, "data": stats_service.get_product_analytics(days, limit, start=start, end=end)}
     except ValueError as ex:
@@ -955,7 +967,8 @@ def api_analytics_product(days: int = Query(90, ge=1, le=1095), limit: int = Que
 
 
 @app.get("/api/analytics/own-magazines")
-def api_analytics_own_magazines(days: int = Query(90, ge=1, le=1095), start: Optional[str] = Query(None), end: Optional[str] = Query(None)):
+def api_analytics_own_magazines(days: int = Query(90, ge=1, le=1095), start: Optional[str] = Query(None, max_length=32), end: Optional[str] = Query(None, max_length=32)):
+    _validated_range(start, end)
     try:
         return {"ok": True, "data": stats_service.get_own_magazines_analytics(days, start=start, end=end)}
     except ValueError as ex:
@@ -965,7 +978,8 @@ def api_analytics_own_magazines(days: int = Query(90, ge=1, le=1095), start: Opt
 
 
 @app.get("/api/analytics/user")
-def api_analytics_user(days: int = Query(90, ge=1, le=1095), weeks: int = Query(8, ge=1, le=12), start: Optional[str] = Query(None), end: Optional[str] = Query(None)):
+def api_analytics_user(days: int = Query(90, ge=1, le=1095), weeks: int = Query(8, ge=1, le=12), start: Optional[str] = Query(None, max_length=32), end: Optional[str] = Query(None, max_length=32)):
+    _validated_range(start, end)
     try:
         return {"ok": True, "data": stats_service.get_user_analytics(days, weeks, start=start, end=end)}
     except ValueError as ex:
@@ -977,11 +991,12 @@ def api_analytics_user(days: int = Query(90, ge=1, le=1095), weeks: int = Query(
 @app.get("/api/analytics/user/frequency")
 def api_analytics_user_frequency(
     days: int = Query(365, ge=1, le=1095),
-    start: Optional[str] = Query(None),
-    end: Optional[str] = Query(None),
+    start: Optional[str] = Query(None, max_length=32),
+    end: Optional[str] = Query(None, max_length=32),
     scope: str = Query("period"),
 ):
     """用户下单次数分布（优先读快照实现秒开；支持 period/all）"""
+    _validated_range(start, end)
     norm_scope = (scope or "").strip().lower()
     if norm_scope not in ("period", "all"):
         raise HTTPException(status_code=400, detail="scope 仅支持 period / all")
@@ -994,7 +1009,8 @@ def api_analytics_user_frequency(
 
 
 @app.get("/api/analytics/region")
-def api_analytics_region(days: int = Query(90, ge=1, le=1095), start: Optional[str] = Query(None), end: Optional[str] = Query(None)):
+def api_analytics_region(days: int = Query(90, ge=1, le=1095), start: Optional[str] = Query(None, max_length=32), end: Optional[str] = Query(None, max_length=32)):
+    _validated_range(start, end)
     try:
         return {"ok": True, "data": stats_service.get_region_analytics(days, start=start, end=end)}
     except ValueError as ex:
@@ -1004,7 +1020,8 @@ def api_analytics_region(days: int = Query(90, ge=1, le=1095), start: Optional[s
 
 
 @app.get("/api/analytics/region/cities")
-def api_analytics_region_cities(province_id: int = Query(...), days: int = Query(90, ge=1, le=1095), start: Optional[str] = Query(None), end: Optional[str] = Query(None)):
+def api_analytics_region_cities(province_id: int = Query(...), days: int = Query(90, ge=1, le=1095), start: Optional[str] = Query(None, max_length=32), end: Optional[str] = Query(None, max_length=32)):
+    _validated_range(start, end)
     try:
         return {"ok": True, "data": stats_service.get_region_cities(province_id, days, start=start, end=end)}
     except ValueError as ex:
@@ -1014,7 +1031,8 @@ def api_analytics_region_cities(province_id: int = Query(...), days: int = Query
 
 
 @app.get("/api/analytics/channel")
-def api_analytics_channel(days: int = Query(90, ge=1, le=1095), start: Optional[str] = Query(None), end: Optional[str] = Query(None)):
+def api_analytics_channel(days: int = Query(90, ge=1, le=1095), start: Optional[str] = Query(None, max_length=32), end: Optional[str] = Query(None, max_length=32)):
+    _validated_range(start, end)
     try:
         return {"ok": True, "data": stats_service.get_channel_analytics(days, start=start, end=end)}
     except ValueError as ex:
@@ -1035,8 +1053,9 @@ def api_analytics_screen():
 # 运营分析接口（P0 扩展：订阅续订 / 支付转化 / 学校）—— 运营 + 管理员
 # ==============================================================================
 @app.get("/api/analytics/subscription")
-def api_analytics_subscription(days: int = Query(365, ge=1, le=1095), start: Optional[str] = Query(None), end: Optional[str] = Query(None)):
+def api_analytics_subscription(days: int = Query(365, ge=1, le=1095), start: Optional[str] = Query(None, max_length=32), end: Optional[str] = Query(None, max_length=32)):
     """订阅到期续订（账号口径）"""
+    _validated_range(start, end)
     try:
         return {"ok": True, "data": stats_service.get_subscription_analytics(days, start=start, end=end)}
     except ValueError as ex:
@@ -1046,7 +1065,7 @@ def api_analytics_subscription(days: int = Query(365, ge=1, le=1095), start: Opt
 
 
 @app.get("/api/analytics/unrenewed")
-def api_analytics_unrenewed(month: str = Query(...), limit: int = Query(200, ge=1, le=2000)):
+def api_analytics_unrenewed(month: str = Query(..., max_length=16), limit: int = Query(200, ge=1, le=2000)):
     """某到期批次未续订账号名单（手机号脱敏）"""
     try:
         return {"ok": True, "data": stats_service.get_unrenewed_accounts(month, limit=limit)}
@@ -1057,8 +1076,9 @@ def api_analytics_unrenewed(month: str = Query(...), limit: int = Query(200, ge=
 
 
 @app.get("/api/analytics/pay")
-def api_analytics_pay(days: int = Query(90, ge=1, le=1095), start: Optional[str] = Query(None), end: Optional[str] = Query(None)):
+def api_analytics_pay(days: int = Query(90, ge=1, le=1095), start: Optional[str] = Query(None, max_length=32), end: Optional[str] = Query(None, max_length=32)):
     """支付转化漏斗（下单口径）"""
+    _validated_range(start, end)
     try:
         return {"ok": True, "data": stats_service.get_pay_analytics(days, start=start, end=end)}
     except ValueError as ex:
@@ -1068,8 +1088,9 @@ def api_analytics_pay(days: int = Query(90, ge=1, le=1095), start: Optional[str]
 
 
 @app.get("/api/analytics/unpaid")
-def api_analytics_unpaid(days: int = Query(90, ge=1, le=1095), limit: int = Query(30, ge=1, le=200), start: Optional[str] = Query(None), end: Optional[str] = Query(None)):
+def api_analytics_unpaid(days: int = Query(90, ge=1, le=1095), limit: int = Query(30, ge=1, le=200), start: Optional[str] = Query(None, max_length=32), end: Optional[str] = Query(None, max_length=32)):
     """未支付订单名单（手机号脱敏）"""
+    _validated_range(start, end)
     try:
         return {"ok": True, "data": stats_service.get_unpaid_orders(days, start=start, end=end, limit=limit)}
     except ValueError as ex:
@@ -1079,8 +1100,9 @@ def api_analytics_unpaid(days: int = Query(90, ge=1, le=1095), limit: int = Quer
 
 
 @app.get("/api/analytics/school")
-def api_analytics_school(days: int = Query(90, ge=1, le=1095), limit: int = Query(20, ge=1, le=50), start: Optional[str] = Query(None), end: Optional[str] = Query(None)):
+def api_analytics_school(days: int = Query(90, ge=1, le=1095), limit: int = Query(20, ge=1, le=50), start: Optional[str] = Query(None, max_length=32), end: Optional[str] = Query(None, max_length=32)):
     """学校排行（学校日宽表）"""
+    _validated_range(start, end)
     try:
         return {"ok": True, "data": stats_service.get_school_analytics(days, start=start, end=end, limit=limit)}
     except ValueError as ex:
@@ -1090,10 +1112,10 @@ def api_analytics_school(days: int = Query(90, ge=1, le=1095), limit: int = Quer
 
 
 @app.get("/api/analytics/school/detail")
-def api_analytics_school_detail(school_id: int = Query(..., ge=1), days: int = Query(90, ge=1, le=1095), start: Optional[str] = Query(None), end: Optional[str] = Query(None)):
+def api_analytics_school_detail(school_id: int = Query(..., ge=1), days: int = Query(90, ge=1, le=1095), start: Optional[str] = Query(None, max_length=32), end: Optional[str] = Query(None, max_length=32)):
     """单校档案：汇总 + 日趋势 + 年级结构"""
+    _validated_range(start, end)
     try:
-        stats_service.validate_date_range_params(start, end)
         return {"ok": True, "data": stats_service.get_school_detail(school_id, days, start=start, end=end)}
     except ValueError as ex:
         raise HTTPException(status_code=400, detail=str(ex))
@@ -1108,7 +1130,7 @@ def api_analytics_school_detail(school_id: int = Query(..., ge=1), days: int = Q
 # ==============================================================================
 @app.get("/api/stats/merchants")
 def api_stats_merchants_page(
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=10000),
     page_size: int = Query(20, ge=1, le=200),
     q: Optional[str] = Query("", max_length=100),
     channel: Optional[str] = Query(""),
@@ -1121,7 +1143,7 @@ def api_stats_merchants_page(
 
 @app.get("/api/stats/silent-merchants")
 def api_stats_silent_merchants(
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=10000),
     page_size: int = Query(20, ge=1, le=200),
     q: Optional[str] = Query("", max_length=100),
     channel: Optional[str] = Query(""),
@@ -1139,12 +1161,13 @@ def api_stats_silent_merchants(
 @app.get("/api/analytics/schools")
 def api_analytics_schools_page(
     days: int = Query(90, ge=1, le=1095),
-    start: Optional[str] = Query(None),
-    end: Optional[str] = Query(None),
-    page: int = Query(1, ge=1),
+    start: Optional[str] = Query(None, max_length=32),
+    end: Optional[str] = Query(None, max_length=32),
+    page: int = Query(1, ge=1, le=10000),
     page_size: int = Query(20, ge=1, le=200),
     q: Optional[str] = Query("", max_length=100),
 ):
+    _validated_range(start, end)
     try:
         return {"ok": True, "data": stats_service.get_schools_page(days=days, start=start, end=end, page=page, page_size=page_size, q=q)}
     except ValueError as ex:
@@ -1155,12 +1178,13 @@ def api_analytics_schools_page(
 def api_analytics_product_rank_page(
     dim: str = Query("pack"),
     days: int = Query(90, ge=1, le=1095),
-    start: Optional[str] = Query(None),
-    end: Optional[str] = Query(None),
-    page: int = Query(1, ge=1),
+    start: Optional[str] = Query(None, max_length=32),
+    end: Optional[str] = Query(None, max_length=32),
+    page: int = Query(1, ge=1, le=10000),
     page_size: int = Query(20, ge=1, le=200),
     q: Optional[str] = Query("", max_length=100),
 ):
+    _validated_range(start, end)
     try:
         return {"ok": True, "data": stats_service.get_product_rank_page(dim=dim, days=days, start=start, end=end, page=page, page_size=page_size, q=q)}
     except ValueError as ex:
@@ -1172,12 +1196,13 @@ def api_analytics_region_rank_page(
     level: str = Query("province"),
     province_id: Optional[int] = Query(None),
     days: int = Query(90, ge=1, le=1095),
-    start: Optional[str] = Query(None),
-    end: Optional[str] = Query(None),
-    page: int = Query(1, ge=1),
+    start: Optional[str] = Query(None, max_length=32),
+    end: Optional[str] = Query(None, max_length=32),
+    page: int = Query(1, ge=1, le=10000),
     page_size: int = Query(20, ge=1, le=200),
     q: Optional[str] = Query("", max_length=100),
 ):
+    _validated_range(start, end)
     norm_level = (level or "").strip().lower()
     if norm_level not in ("province", "city"):
         raise HTTPException(status_code=400, detail="level 仅支持 province / city")
@@ -1190,12 +1215,13 @@ def api_analytics_region_rank_page(
 @app.get("/api/analytics/subscription/schools")
 def api_analytics_subscription_schools_page(
     days: int = Query(365, ge=1, le=1095),
-    start: Optional[str] = Query(None),
-    end: Optional[str] = Query(None),
-    page: int = Query(1, ge=1),
+    start: Optional[str] = Query(None, max_length=32),
+    end: Optional[str] = Query(None, max_length=32),
+    page: int = Query(1, ge=1, le=10000),
     page_size: int = Query(20, ge=1, le=200),
     q: Optional[str] = Query("", max_length=100),
 ):
+    _validated_range(start, end)
     try:
         return {"ok": True, "data": stats_service.get_subscription_schools_page(days=days, start=start, end=end, page=page, page_size=page_size, q=q)}
     except ValueError as ex:
@@ -1205,12 +1231,13 @@ def api_analytics_subscription_schools_page(
 @app.get("/api/analytics/unpaid/page")
 def api_analytics_unpaid_page(
     days: int = Query(90, ge=1, le=1095),
-    start: Optional[str] = Query(None),
-    end: Optional[str] = Query(None),
-    page: int = Query(1, ge=1),
+    start: Optional[str] = Query(None, max_length=32),
+    end: Optional[str] = Query(None, max_length=32),
+    page: int = Query(1, ge=1, le=10000),
     page_size: int = Query(20, ge=1, le=200),
     q: Optional[str] = Query("", max_length=100),
 ):
+    _validated_range(start, end)
     try:
         return {"ok": True, "data": stats_service.get_unpaid_orders_page(days=days, start=start, end=end, page=page, page_size=page_size, q=q)}
     except ValueError as ex:
@@ -1219,8 +1246,8 @@ def api_analytics_unpaid_page(
 
 @app.get("/api/analytics/unrenewed/page")
 def api_analytics_unrenewed_page(
-    month: str = Query(...),
-    page: int = Query(1, ge=1),
+    month: str = Query(..., max_length=16),
+    page: int = Query(1, ge=1, le=10000),
     page_size: int = Query(20, ge=1, le=200),
     q: Optional[str] = Query("", max_length=100),
 ):
@@ -1237,9 +1264,9 @@ def api_analytics_unrenewed_page(
 def api_export(
     topic: str,
     days: int = Query(90, ge=1, le=1095),
-    start: Optional[str] = Query(None),
-    end: Optional[str] = Query(None),
-    month: Optional[str] = Query(None),
+    start: Optional[str] = Query(None, max_length=32),
+    end: Optional[str] = Query(None, max_length=32),
+    month: Optional[str] = Query(None, max_length=16),
     q: Optional[str] = Query("", max_length=100),
     channel: Optional[str] = Query(""),
     level: Optional[str] = Query(""),
@@ -1286,12 +1313,14 @@ def api_dq_latest():
 
 
 @app.post("/api/dq/run")
-def api_dq_run(day: Optional[str] = Query(None)):
+def api_dq_run(day: Optional[str] = Query(None, max_length=32)):
     """手动触发一次数据质量校验（默认昨日）"""
     try:
         return {"ok": True, "data": dq_mod.run_checks(day)}
     except ValueError as ex:
         raise HTTPException(status_code=400, detail=str(ex))
+    except dq_mod.DqBusyError as ex:
+        raise HTTPException(status_code=429, detail=str(ex))
     except Exception as ex:
         traceback.print_exc(); raise HTTPException(status_code=500, detail="数据质量校验失败，请稍后重试")
 
@@ -1314,6 +1343,8 @@ def api_reports_generate(req: ReportRequest):
         raise HTTPException(status_code=400, detail="kind 仅支持 weekly / monthly")
     try:
         return {"ok": True, "data": report_service.generate(kind)}
+    except report_service.ReportBusyError as ex:
+        raise HTTPException(status_code=429, detail=str(ex))
     except Exception as ex:
         traceback.print_exc(); raise HTTPException(status_code=500, detail="报表生成失败，请稍后重试")
 
@@ -1338,15 +1369,16 @@ def api_audit_recent(limit: int = Query(100, ge=1, le=500)):
 
 @app.get("/api/audit/page")
 def api_audit_page(
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=10000),
     page_size: int = Query(20, ge=1, le=200),
     q: Optional[str] = Query("", max_length=100),
     method: Optional[str] = Query(""),
     status_min: Optional[int] = Query(None, ge=100, le=599),
-    start: Optional[str] = Query(None),
-    end: Optional[str] = Query(None),
+    start: Optional[str] = Query(None, max_length=32),
+    end: Optional[str] = Query(None, max_length=32),
 ):
     """审计日志分页查询（仅管理员）"""
+    _validated_range(start, end)
     norm_method = (method or "").strip().upper()
     if norm_method not in ("", "WRITE", "GET", "POST", "PUT", "PATCH", "DELETE"):
         raise HTTPException(status_code=400, detail="method 仅支持 WRITE / GET / POST / PUT / PATCH / DELETE")
@@ -1364,7 +1396,7 @@ def api_audit_page(
 # P1 / P2：目标管理 / 预警中心 / 销量预测 / RFM 分层
 # ==============================================================================
 @app.get("/api/targets")
-def api_targets_get(month: Optional[str] = Query(None)):
+def api_targets_get(month: Optional[str] = Query(None, max_length=16)):
     """月度目标完成进度（本月实际 vs 目标，含时间进度与线性预测）"""
     try:
         return {"ok": True, "data": stats_service.get_target_progress(month)}
@@ -1396,8 +1428,10 @@ class TargetRequest(BaseModel):
             raise ValueError("目标值必须为数字")
         if not math.isfinite(fv):
             raise ValueError("目标值必须为有限数字")
-        if fv < 0:
-            raise ValueError("目标值不能为负数")
+        if fv <= 0:
+            raise ValueError("目标值必须大于 0")
+        if info.field_name == "orders" and not fv.is_integer():
+            raise ValueError("订单数目标值必须为整数")
         limit = TARGET_VALUE_LIMITS.get(info.field_name, 10 ** 12)
         if fv > limit:
             raise ValueError(f"目标值超出上限（{info.field_name} <= {limit}）")
@@ -1434,7 +1468,7 @@ class FollowupRequest(BaseModel):
 @app.get("/api/ops/followups")
 def api_ops_followups_get(
     entity_type: str = Query(...),
-    keys: str = Query(""),
+    keys: str = Query("", max_length=16000),
 ):
     """批量查询异常对象当前跟进状态（最多 200 个 key，单条 IN 查询）。"""
     key_list = [k.strip() for k in str(keys or "").split(",") if k.strip()]
@@ -1513,7 +1547,7 @@ def api_analytics_rfm(days: int = Query(365, ge=30, le=1095)):
 # 任务状态接口
 # ==============================================================================
 @app.get("/api/task/status")
-def api_task_status(after_id: int = Query(0)):
+def api_task_status(after_id: int = Query(0, ge=0)):
     return TASK.snapshot(after_id=after_id)
 
 
@@ -1549,6 +1583,9 @@ def _validate_task_dates(start_date, end_date):
     return s.isoformat(), e.isoformat()
 
 
+logger = logging.getLogger("qrzd.task")
+
+
 def _start_task(status_text, target_fn, indeterminate=True):
     """统一任务启动器：原子加锁保证同一时刻只有一个任务运行（P1-04）。"""
     if not TASK.try_start(status_text, indeterminate=indeterminate):
@@ -1557,9 +1594,10 @@ def _start_task(status_text, target_fn, indeterminate=True):
     def runner():
         try:
             target_fn()
-        except Exception as ex:
-            _task_log(f"任务执行异常: {ex}", "ERROR")
-            _task_log(traceback.format_exc(), "ERROR")
+        except Exception:
+            err_id = uuid.uuid4().hex[:8]
+            logger.exception("task failed [err_id=%s]", err_id)
+            _task_log(f"任务执行异常（错误编号: {err_id}），请联系管理员排查服务端日志", "ERROR")
             TASK.finish("执行失败，请查看运行日志", False)
 
     try:
@@ -1905,8 +1943,9 @@ def api_open_dir(request: Request, category: str = Query("tax")):
     try:
         os.startfile(directory)  # Windows 打开资源管理器
         return {"ok": True, "msg": "已打开目录"}
-    except Exception as ex:
-        return {"ok": False, "msg": f"打开失败: {ex}"}
+    except Exception:
+        logger.exception("open dir failed")
+        return {"ok": False, "msg": "打开目录失败"}
 
 
 # ==============================================================================

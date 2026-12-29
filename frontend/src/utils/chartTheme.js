@@ -19,6 +19,17 @@ export const CHART_COLORS = {
   successLight: '#10B981',
   danger: '#DC2626',
   dangerSoft: 'rgba(220, 38, 38, 0.25)',
+  unpaidBar: 'rgba(239, 68, 68, 0.34)',
+  refundGradTop: 'rgba(239, 68, 68, 0.88)',
+  refundGradBottom: 'rgba(220, 38, 38, 0.42)',
+  warnLine: '#F59E0B',
+  warnText: '#B45309',
+  // 区域地图配色阶梯
+  mapArea: '#F1F5F9',
+  mapPalette: ['#DBEAFE', '#93C5FD', '#3B82F6', '#1D4ED8'],
+  // 悬浮提示框配色
+  tooltipBg: 'rgba(15, 23, 42, 0.92)',
+  tooltipText: '#F8FAFC',
   // 深色大屏专用
   darkText: '#94A3B8',
   darkLine: '#1E293B',

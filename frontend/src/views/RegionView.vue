@@ -239,8 +239,8 @@ const mapOption = computed(() => {
       itemWidth: 10,
       itemHeight: isDesktopViewport.value ? 80 : 72,
       text: ['高', '低'],
-      textStyle: { color: '#64748B', fontSize: 10 },
-      inRange: { color: ['#DBEAFE', '#93C5FD', '#3B82F6', '#1D4ED8'] }
+      textStyle: { color: CHART_COLORS.slate, fontSize: 10 },
+      inRange: { color: CHART_COLORS.mapPalette }
     },
     series: [{
       type: 'map',
@@ -251,7 +251,7 @@ const mapOption = computed(() => {
       bottom: 10,
       selectedMode: 'single',
       label: { show: false },
-      itemStyle: { borderColor: '#fff', borderWidth: 0.6, areaColor: '#F1F5F9' },
+      itemStyle: { borderColor: '#fff', borderWidth: 0.6, areaColor: CHART_COLORS.mapArea },
       emphasis: { label: { show: true, fontSize: 10 }, itemStyle: { areaColor: CHART_COLORS.primaryMuted } },
       select: {
         itemStyle: { areaColor: CHART_COLORS.primary, borderColor: CHART_COLORS.primaryDark, borderWidth: 1.4 },

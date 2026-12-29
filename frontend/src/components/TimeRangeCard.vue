@@ -198,10 +198,36 @@ function pickDay(d) {
   draft.value = dayStr(d)
 }
 
+const DATE_MIN = '2020-01-01'
+const DATE_MAX = '2035-12-31'
+
+function isValidDraftDate(val) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(val || '')) return false
+  if (val < DATE_MIN || val > DATE_MAX) return false
+  const [y, m, d] = val.split('-').map(Number)
+  const dt = new Date(y, m - 1, d)
+  return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d
+}
+
 function confirm() {
-  if (!draft.value) return
+  if (!isValidDraftDate(draft.value)) return
   setCustomDate(picker.value, draft.value)
   closePicker()
+}
+
+function onGridKeydown(e) {
+  const stepMap = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }
+  const delta = stepMap[e.key]
+  if (!delta) return
+  e.preventDefault()
+  const base = isValidDraftDate(draft.value) ? draft.value : dayStr(1)
+  const [y, m, d] = base.split('-').map(Number)
+  const next = new Date(y, m - 1, d + delta)
+  const nextStr = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-${String(next.getDate()).padStart(2, '0')}`
+  if (nextStr < DATE_MIN || nextStr > DATE_MAX) return
+  draft.value = nextStr
+  viewYear.value = next.getFullYear()
+  viewMonth.value = next.getMonth()
 }
 
 function isSelected(d) {
@@ -274,7 +300,7 @@ function isSelected(d) {
           <b>{{ viewYear }} 年 {{ viewMonth + 1 }} 月</b>
           <button type="button" aria-label="下个月" @click="shiftMonth(1)">›</button>
         </div>
-        <div class="date-grid" role="grid" :aria-label="`${viewYear}年${viewMonth + 1}月日历`">
+        <div class="date-grid" role="grid" :aria-label="`${viewYear}年${viewMonth + 1}月日历`" @keydown="onGridKeydown">
           <div v-for="(w,i) in weekdays" :key="'w'+i" class="dow">{{ w }}</div>
           <template v-for="(d,i) in days" :key="i">
             <span v-if="d === null" class="day empty" aria-hidden="true"></span>
@@ -282,9 +308,9 @@ function isSelected(d) {
           </template>
         </div>
         <div class="date-pop-foot">
-          <input v-model="draft" type="date" min="2020-01-01" max="2035-12-31" />
+          <input v-model="draft" type="date" aria-label="输入日期" :min="DATE_MIN" :max="DATE_MAX" />
           <button type="button" class="btn-mini" @click="closePicker">取消</button>
-          <button type="button" class="btn-mini primary" @click="confirm">确定</button>
+          <button type="button" class="btn-mini primary" :disabled="!isValidDraftDate(draft)" @click="confirm">确定</button>
         </div>
       </div>
     </Transition>

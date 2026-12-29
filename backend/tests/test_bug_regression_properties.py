@@ -276,9 +276,11 @@ class TestBugRegressionProperties(unittest.TestCase):
             [{"o": 10}],
             [{"o": 10, "p": 10}],
         ]
+        lock_conn = MagicMock()
+        lock_conn.cursor.return_value.__enter__.return_value.fetchone.return_value = {"lk": 1}
         conn = MagicMock()
         conn.cursor.return_value = cur
-        with patch.object(dq, "_conn", return_value=conn) as mock_conn:
+        with patch.object(dq, "_lock_conn", return_value=lock_conn), patch.object(dq, "_conn", return_value=conn) as mock_conn:
             res = dq.run_checks("2026-12-28")
         self.assertEqual(mock_conn.call_count, 1)
         self.assertEqual(res["passed"], 7)

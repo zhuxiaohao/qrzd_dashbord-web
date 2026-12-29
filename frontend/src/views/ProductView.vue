@@ -37,12 +37,12 @@ const packsOption = computed(() => hbarRankOption(
 
 const magazinesOption = computed(() => hbarRankOption(
   (data.value?.magazines || []).map(x => ({ name: x.name, value: x.quantity })),
-  { seriesName: '销量(册)', valueFmt: fmtNum }
+  { seriesName: '销量（册）', valueFmt: fmtNum }
 ))
 
 const publishersOption = computed(() => hbarRankOption(
   (data.value?.publishers || []).map(x => ({ name: x.press, value: x.quantity })),
-  { seriesName: '销量(册)', color: CHART_COLORS.slateDark, valueFmt: fmtNum }
+  { seriesName: '销量（册）', color: CHART_COLORS.slateDark, valueFmt: fmtNum }
 ))
 
 const refundOption = computed(() => hbarRankOption(
@@ -61,8 +61,8 @@ const gradeOption = computed(() => {
 
 const DIM_META = {
   pack: { title: '套餐销量排行（全量）', cols: [{ key: 'rank', label: '#', align: 'right', mono: true }, { key: 'name', label: '套餐名称' }, { key: 'orders', label: '订单数', align: 'right', mono: true, format: fmtNum }, { key: 'gmv', label: 'GMV', align: 'right', mono: true, format: v => '¥' + fmtMoney(v) }] },
-  magazine: { title: '杂志销量排行（全量）', cols: [{ key: 'rank', label: '#', align: 'right', mono: true }, { key: 'name', label: '杂志名称' }, { key: 'press', label: '出版社' }, { key: 'quantity', label: '销量(册)', align: 'right', mono: true, format: fmtNum }, { key: 'orders', label: '明细行数', align: 'right', mono: true, format: fmtNum }, { key: 'gmv', label: '销售额', align: 'right', mono: true, format: v => '¥' + fmtMoney(v) }] },
-  publisher: { title: '出版社排行（全量）', cols: [{ key: 'rank', label: '#', align: 'right', mono: true }, { key: 'name', label: '出版社' }, { key: 'quantity', label: '销量(册)', align: 'right', mono: true, format: fmtNum }, { key: 'orders', label: '明细行数', align: 'right', mono: true, format: fmtNum }, { key: 'gmv', label: '销售额', align: 'right', mono: true, format: v => '¥' + fmtMoney(v) }] },
+  magazine: { title: '杂志销量排行（全量）', cols: [{ key: 'rank', label: '#', align: 'right', mono: true }, { key: 'name', label: '杂志名称' }, { key: 'press', label: '出版社' }, { key: 'quantity', label: '销量（册）', align: 'right', mono: true, format: fmtNum }, { key: 'orders', label: '明细行数', align: 'right', mono: true, format: fmtNum }, { key: 'gmv', label: '销售额', align: 'right', mono: true, format: v => '¥' + fmtMoney(v) }] },
+  publisher: { title: '出版社排行（全量）', cols: [{ key: 'rank', label: '#', align: 'right', mono: true }, { key: 'name', label: '出版社' }, { key: 'quantity', label: '销量（册）', align: 'right', mono: true, format: fmtNum }, { key: 'orders', label: '明细行数', align: 'right', mono: true, format: fmtNum }, { key: 'gmv', label: '销售额', align: 'right', mono: true, format: v => '¥' + fmtMoney(v) }] },
   refund: { title: '退款商品排行（全量）', cols: [{ key: 'rank', label: '#', align: 'right', mono: true }, { key: 'name', label: '商品名称' }, { key: 'refund_orders', label: '退款订单', align: 'right', mono: true, format: fmtNum }, { key: 'refund_amount', label: '退款金额', align: 'right', mono: true, format: v => '¥' + fmtMoney(v) }] }
 }
 const drawer = ref({ open: false, dim: 'pack', loading: false, error: '', rows: [], total: 0, page: 1, pageSize: 20, q: '' })
@@ -105,17 +105,18 @@ function openRankDrawer(dim) {
       </template>
     </AnalyticsRange>
 
-    <template v-if="loading && !data">
-      <SkeletonBlock preset="kpi" :count="4" />
-      <SkeletonBlock preset="charts2" height="300px" />
-      <SkeletonBlock preset="chart" height="280px" />
-    </template>
-    <div v-else-if="data" class="analytics-body" :class="{ 'is-refetching': loading }">
+    <Transition name="panel-reveal" mode="out-in">
+      <div v-if="loading && !data" key="prod-skel" class="page-stack">
+        <SkeletonBlock preset="kpi" :count="4" />
+        <SkeletonBlock preset="charts2" height="300px" />
+        <SkeletonBlock preset="chart" height="280px" />
+      </div>
+      <div v-else-if="data" key="prod-body" class="analytics-body" :class="{ 'is-refetching': loading }">
       <div v-if="summary" class="kpi-grid">
-        <KpiCard label="TOP 10 套餐订单" icon="box" badge="TOP 10" :value="summary.packOrders" unit="笔" caption="套餐排行 TOP10 订单汇总" :stagger-index="0" />
-        <KpiCard label="TOP 10 杂志册数" icon="book" badge="TOP 10" :value="summary.magazineQty" unit="册" caption="杂志排行 TOP10 销量汇总" :stagger-index="1" />
-        <KpiCard :label="summary.hasTotalPublishers ? '活跃出版社' : '上榜出版社'" icon="layers" :badge="summary.hasTotalPublishers ? '全量' : 'TOP10'" :value="summary.publisherCount" unit="家" :caption="summary.hasTotalPublishers ? '区间内有销量的出版社（TOP10 榜单展示）' : '排行 TOP10 出版社数量（上限 10 家）'" :stagger-index="2" />
-        <KpiCard label="TOP 10 退款额" icon="receipt" badge="警示" badge-tone="warn" :value="summary.refundAmount" prefix="¥" caption="退款商品 TOP10 金额汇总" :stagger-index="3" />
+        <KpiCard label="TOP 10 套餐订单" icon="box" badge="TOP 10" :value="summary.packOrders" unit="笔" caption="套餐排行 TOP 10 订单汇总" :stagger-index="0" />
+        <KpiCard label="TOP 10 杂志册数" icon="book" badge="TOP 10" :value="summary.magazineQty" unit="册" caption="杂志排行 TOP 10 销量汇总" :stagger-index="1" />
+        <KpiCard :label="summary.hasTotalPublishers ? '活跃出版社' : '上榜出版社'" icon="layers" :badge="summary.hasTotalPublishers ? '全量' : 'TOP 10'" :value="summary.publisherCount" unit="家" :caption="summary.hasTotalPublishers ? '区间内有销量的出版社（TOP 10 榜单展示）' : '排行 TOP 10 出版社数量（上限 10 家）'" :stagger-index="2" />
+        <KpiCard label="TOP 10 退款额" icon="receipt" badge="警示" :badge-tone="summary.refundAmount > 0 ? 'err' : 'neutral'" :value="summary.refundAmount" prefix="¥" caption="退款商品 TOP 10 金额汇总" :stagger-index="3" />
       </div>
       <div class="chart-grid-2">
         <div class="card chart-card">
@@ -153,7 +154,8 @@ function openRankDrawer(dim) {
         <EChart :option="gradeOption" :empty="!(data.grades || []).length" height="280px" mobile-height="220px" name="商品分析-年级" />
       </div>
     </div>
-    <EmptyState v-else tone="error" title="商品分析数据加载失败" :description="error || '请检查网络后重试'" retry @retry="refresh" />
+      <EmptyState v-else key="prod-empty" tone="error" title="商品分析数据加载失败" :description="error || '请检查网络后重试'" retry @retry="refresh" />
+    </Transition>
 
     <DataDrawer
       :open="drawer.open"

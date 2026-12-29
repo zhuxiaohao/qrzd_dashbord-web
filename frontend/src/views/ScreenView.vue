@@ -266,7 +266,10 @@ function onEscExit() {
 }
 
 function onVisibilityChange() {
-  if (!document.hidden && Date.now() - lastRefreshAt >= REFRESH_MS) {
+  if (document.hidden) return
+  const left = Math.max(0, Math.ceil((REFRESH_MS - (Date.now() - lastRefreshAt)) / 1000))
+  countdown.value = left
+  if (left <= 0) {
     load()
   }
 }
@@ -327,7 +330,7 @@ onUnmounted(() => {
 
       <template v-if="data">
         <div class="screen-kpi-row">
-          <div class="screen-kpi corner-card" v-for="k in kpis" :key="k.label" :class="'tone-' + k.tone">
+          <div class="screen-kpi corner-card stagger-in" v-for="(k, idx) in kpis" :key="k.label" :class="'tone-' + k.tone" :style="{ '--i': idx }">
             <div class="s-k-label">{{ k.label }}</div>
             <div class="s-k-value" :title="k.value + k.unit">
               {{ k.value }}<span class="s-k-unit">{{ k.unit }}</span>
@@ -336,31 +339,31 @@ onUnmounted(() => {
         </div>
 
         <div class="screen-grid">
-          <div class="screen-card corner-card s-span4">
+          <div class="screen-card corner-card s-span4 stagger-in" style="--i: 5">
             <div class="s-card-title">近 30 天订单与 GMV 趋势</div>
             <div class="screen-card-chart">
               <EChart :option="trendOption" height="100%" name="大屏-趋势" :exportable="false" dark :empty="!(data?.trend?.length)" />
             </div>
           </div>
-          <div class="screen-card corner-card s-span2">
+          <div class="screen-card corner-card s-span2 stagger-in" style="--i: 6">
             <div class="s-card-title">渠道订单占比</div>
             <div class="screen-card-chart">
               <EChart :option="channelOption" height="100%" name="大屏-渠道" :exportable="false" dark :empty="!(data?.channels?.length)" />
             </div>
           </div>
-          <div class="screen-card corner-card s-span2">
+          <div class="screen-card corner-card s-span2 stagger-in" style="--i: 7">
             <div class="s-card-title">今日 24 小时订单分布</div>
             <div class="screen-card-chart">
               <EChart :option="hourlyOption" height="100%" name="大屏-时段" :exportable="false" dark :empty="!(data?.hourly?.length)" />
             </div>
           </div>
-          <div class="screen-card corner-card s-span2">
+          <div class="screen-card corner-card s-span2 stagger-in" style="--i: 8">
             <div class="s-card-title">商户交易 TOP 6（GMV）</div>
             <div class="screen-card-chart">
               <EChart :option="merchantsOption" height="100%" name="大屏-商户" :exportable="false" dark :empty="!(data?.top_merchants?.length)" />
             </div>
           </div>
-          <div class="screen-card corner-card s-span2">
+          <div class="screen-card corner-card s-span2 stagger-in" style="--i: 9">
             <div class="s-card-title">套餐销量 TOP 6（订单数）</div>
             <div class="screen-card-chart">
               <EChart :option="packsOption" height="100%" name="大屏-套餐" :exportable="false" dark :empty="!(data?.top_packs?.length)" />

@@ -133,8 +133,12 @@ onUnmounted(() => {
       type="button"
       class="ss-trigger"
       :class="{ open, 'has-clear': Boolean(modelValue) }"
+      role="combobox"
+      aria-autocomplete="list"
       aria-haspopup="listbox"
+      aria-controls="ss-listbox-popup"
       :aria-expanded="open"
+      :aria-activedescendant="open && filtered[activeIdx] ? `ss-opt-${activeIdx}` : undefined"
       @click="toggle"
       @keydown="onTriggerKeydown"
     >
@@ -150,6 +154,11 @@ onUnmounted(() => {
             ref="inputRef"
             v-model="keyword"
             type="text"
+            role="combobox"
+            aria-autocomplete="list"
+            :aria-expanded="open"
+            aria-controls="ss-listbox-popup"
+            :aria-activedescendant="filtered[activeIdx] ? `ss-opt-${activeIdx}` : undefined"
             :placeholder="placeholder"
             :aria-label="placeholder"
             @keydown="onKeydown"
@@ -157,9 +166,10 @@ onUnmounted(() => {
           <span class="ss-count mono">{{ filtered.length - 1 }}</span>
         </div>
 
-        <div ref="listRef" class="ss-list" role="listbox" aria-label="商户选项">
+        <div id="ss-listbox-popup" ref="listRef" class="ss-list" role="listbox" aria-label="商户选项">
           <div
             v-for="(item, idx) in filtered"
+            :id="`ss-opt-${idx}`"
             :key="item.value || '__all__'"
             class="ss-item"
             role="option"

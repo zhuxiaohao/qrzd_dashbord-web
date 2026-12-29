@@ -41,8 +41,16 @@ def _decimal_diff(wv, lv):
     return (w - l).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
+class DqBusyError(RuntimeError):
+    """数据质量校验正在执行（跨进程/线程锁竞争）。"""
+
+
 def _conn():
     return core_service.get_db_connection(core_service.DB_CONFIG)
+
+
+def _lock_conn():
+    return core_service.get_db_connection(core_service.DB_CONFIG, pooled=False)
 
 
 def _q(sql, args=None):
@@ -59,68 +67,89 @@ def _q(sql, args=None):
 
 
 def run_checks(day=None):
-    """对指定数据日（默认昨天）做宽表 vs 明细校验并落库（单连接 + 合并扫描 + 批量写入）。"""
+    """对指定数据日（默认昨天）做宽表 vs 明细校验并落库（分布式锁 + 单连接 + 合并扫描 + 批量写入）。"""
     d = _parse_day(day)
     nxt = d + timedelta(days=1)
     ds, ns = d.isoformat(), nxt.isoformat()
 
+    lock_conn = _lock_conn()
+    got_lock = False
     checks = []
-    conn = _conn()
     try:
-        cur = conn.cursor()
-        cur.execute(
-            "SELECT "
-            "COALESCE(SUM(CASE WHEN channel=0 THEN orders ELSE 0 END), 0) AS o0, "
-            "COALESCE(SUM(CASE WHEN channel=0 THEN gmv ELSE 0 END), 0) AS g0, "
-            "COALESCE(SUM(CASE WHEN channel IN (1,2) THEN orders ELSE 0 END), 0) AS oc, "
-            "COALESCE(SUM(CASE WHEN channel IN (1,2) THEN gmv ELSE 0 END), 0) AS gc "
-            "FROM qrzd_stats_daily WHERE stat_date=%s",
-            (d,),
-        )
-        wrow = _first(cur.fetchall())
-        cur.execute(
-            "SELECT "
-            f"SUM(CASE WHEN {VALID} THEN 1 ELSE 0 END) AS o, "
-            f"COALESCE(SUM(CASE WHEN {VALID} THEN receipt ELSE 0 END), 0) AS g, "
-            f"SUM(CASE WHEN {VALID} AND school_id>0 THEN 1 ELSE 0 END) AS so, "
-            "COUNT(*) AS po, "
-            "SUM(CASE WHEN pay_status=2 THEN 1 ELSE 0 END) AS pp "
-            "FROM qrzd_trade WHERE status=0 AND created_at>=%s AND created_at<%s",
-            (ds, ns),
-        )
-        lrow = _first(cur.fetchall())
-        cur.execute("SELECT COALESCE(SUM(orders),0) AS o FROM qrzd_stats_school_daily WHERE stat_date=%s", (d,))
-        sw = _first(cur.fetchall())
-        cur.execute("SELECT COALESCE(SUM(orders_total),0) AS o, COALESCE(SUM(orders_paid),0) AS p FROM qrzd_stats_pay_funnel WHERE channel=0 AND stat_date=%s", (d,))
-        pw = _first(cur.fetchall())
+        with lock_conn.cursor() as lcur:
+            lcur.execute("SELECT GET_LOCK('qrzd_dq_run', 0) AS lk")
+            lrow_lk = lcur.fetchone()
+            got_lock = bool(lrow_lk and (lrow_lk.get("lk") == 1 if isinstance(lrow_lk, dict) else lrow_lk[0] == 1))
+        if not got_lock:
+            raise DqBusyError("数据质量校验正在执行，请稍后重试")
 
-        checks.append(("日宽表-订单数", wrow.get("o0", 0), lrow.get("o", 0)))
-        checks.append(("日宽表-GMV", wrow.get("g0", 0), lrow.get("g", 0)))
-        checks.append(("学校日表-订单数", sw.get("o", 0), lrow.get("so", 0)))
-        checks.append(("支付漏斗-下单总数", pw.get("o", 0), lrow.get("po", 0)))
-        checks.append(("支付漏斗-已支付", pw.get("p", 0), lrow.get("pp", 0)))
-        checks.append(("渠道守恒-订单数", wrow.get("o0", 0), wrow.get("oc", 0)))
-        checks.append(("渠道守恒-GMV", wrow.get("g0", 0), wrow.get("gc", 0)))
+        conn = _conn()
+        try:
+            cur = conn.cursor()
+            cur.execute(
+                "SELECT "
+                "COALESCE(SUM(CASE WHEN channel=0 THEN orders ELSE 0 END), 0) AS o0, "
+                "COALESCE(SUM(CASE WHEN channel=0 THEN gmv ELSE 0 END), 0) AS g0, "
+                "COALESCE(SUM(CASE WHEN channel IN (1,2) THEN orders ELSE 0 END), 0) AS oc, "
+                "COALESCE(SUM(CASE WHEN channel IN (1,2) THEN gmv ELSE 0 END), 0) AS gc "
+                "FROM qrzd_stats_daily WHERE stat_date=%s",
+                (d,),
+            )
+            wrow = _first(cur.fetchall())
+            cur.execute(
+                "SELECT "
+                f"COALESCE(SUM(CASE WHEN {VALID} THEN 1 ELSE 0 END), 0) AS o, "
+                f"COALESCE(SUM(CASE WHEN {VALID} THEN receipt ELSE 0 END), 0) AS g, "
+                f"COALESCE(SUM(CASE WHEN {VALID} AND school_id>0 THEN 1 ELSE 0 END), 0) AS so, "
+                "COUNT(*) AS po, "
+                "COALESCE(SUM(CASE WHEN pay_status=2 THEN 1 ELSE 0 END), 0) AS pp "
+                "FROM qrzd_trade WHERE status=0 AND created_at>=%s AND created_at<%s",
+                (ds, ns),
+            )
+            lrow = _first(cur.fetchall())
+            cur.execute("SELECT COALESCE(SUM(orders),0) AS o FROM qrzd_stats_school_daily WHERE stat_date=%s", (d,))
+            sw = _first(cur.fetchall())
+            cur.execute("SELECT COALESCE(SUM(orders_total),0) AS o, COALESCE(SUM(orders_paid),0) AS p FROM qrzd_stats_pay_funnel WHERE channel=0 AND stat_date=%s", (d,))
+            pw = _first(cur.fetchall())
 
-        cur.execute("DELETE FROM qrzd_stats_dq_log WHERE check_date=%s", (d,))
-        now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        res = []
-        insert_rows = []
-        for name, wv, lv in checks:
-            w = float(wv if wv is not None else 0)
-            l = float(lv if lv is not None else 0)
-            diff = _decimal_diff(wv, lv)
-            ok = abs(diff) <= Decimal("0.01") if "GMV" in name else diff == 0
-            insert_rows.append((ds, name, w, l, float(diff), 1 if ok else 0, now))
-            res.append({"check_name": name, "wide_value": w, "live_value": l, "diff_value": float(diff), "ok": bool(ok)})
-        cur.executemany(
-            "INSERT INTO qrzd_stats_dq_log (check_date, check_name, wide_value, live_value, diff_value, ok, checked_at) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s)",
-            insert_rows,
-        )
-        conn.commit()
+            checks.append(("日宽表-订单数", wrow.get("o0", 0), lrow.get("o", 0)))
+            checks.append(("日宽表-GMV", wrow.get("g0", 0), lrow.get("g", 0)))
+            checks.append(("学校日表-订单数", sw.get("o", 0), lrow.get("so", 0)))
+            checks.append(("支付漏斗-下单总数", pw.get("o", 0), lrow.get("po", 0)))
+            checks.append(("支付漏斗-已支付", pw.get("p", 0), lrow.get("pp", 0)))
+            checks.append(("渠道守恒-订单数", wrow.get("o0", 0), wrow.get("oc", 0)))
+            checks.append(("渠道守恒-GMV", wrow.get("g0", 0), wrow.get("gc", 0)))
+
+            cur.execute("DELETE FROM qrzd_stats_dq_log WHERE check_date=%s", (d,))
+            now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            res = []
+            insert_rows = []
+            for name, wv, lv in checks:
+                w = float(wv if wv is not None else 0)
+                l = float(lv if lv is not None else 0)
+                diff = _decimal_diff(wv, lv)
+                ok = abs(diff) <= Decimal("0.01") if "GMV" in name else diff == 0
+                insert_rows.append((ds, name, w, l, float(diff), 1 if ok else 0, now))
+                res.append({"check_name": name, "wide_value": w, "live_value": l, "diff_value": float(diff), "ok": bool(ok)})
+            cur.executemany(
+                "INSERT INTO qrzd_stats_dq_log (check_date, check_name, wide_value, live_value, diff_value, ok, checked_at) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                insert_rows,
+            )
+            conn.commit()
+        finally:
+            conn.close()
     finally:
-        conn.close()
+        if got_lock:
+            try:
+                with lock_conn.cursor() as lcur:
+                    lcur.execute("SELECT RELEASE_LOCK('qrzd_dq_run')")
+            except Exception:
+                pass
+        try:
+            lock_conn.close()
+        except Exception:
+            pass
     return {
         "check_date": ds,
         "checked": len(res),

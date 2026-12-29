@@ -22,7 +22,7 @@ const { range, data, loading, exporting, error, refresh, onRangeChange, exportEx
 
 const ordersRankOption = computed(() => hbarRankOption(
   (data.value?.items || []).map(x => ({ name: x.label, value: x.quantity })),
-  { seriesName: '销量(册)', valueFmt: fmtNum, rightPad: 82 }
+  { seriesName: '销量（册）', valueFmt: fmtNum, rightPad: 82 }
 ))
 
 const gmvDonutOption = computed(() => donutOption(
@@ -45,13 +45,13 @@ const trendOption = computed(() => {
       ...BASE_TOOLTIP,
       formatter: ps => ps?.length ? `${escapeHtml(ps[0].axisValue)}<br/>销量：${fmtNum(ps[0].value)} 册` : ''
     },
-    legend: topLegend(['销量(册)']),
+    legend: topLegend(['销量（册）']),
     grid: cartesianGrid(46, 20),
     xAxis: categoryAxis(formatTrendLabels(t.map(x => x.date)), {
       axisLabel: { color: CHART_COLORS.slate, fontSize: 11, hideOverlap: true }
     }),
     yAxis: valueAxis({ formatter: fmtNum }),
-    series: [lineSeries('销量(册)', t.map(x => x.quantity), { color: CHART_COLORS.primary })]
+    series: [lineSeries('销量（册）', t.map(x => x.quantity), { color: CHART_COLORS.primary })]
   }
 })
 
@@ -63,7 +63,7 @@ const GROUP_LABELS = computed(() => {
 
 const COLS = [
   { key: 'label', label: '自研杂志系列' },
-  { key: 'quantity', label: '销量(册)', align: 'right', mono: true, format: fmtNum },
+  { key: 'quantity', label: '销量（册）', align: 'right', mono: true, format: fmtNum },
   { key: 'gmv', label: '销售额', align: 'right', mono: true, format: v => '¥' + fmtMoney(v) },
   { key: 'order_share', label: '销量占比', align: 'right', mono: true, format: v => fmtPct(v) },
   { key: 'gmv_share', label: '销售额占比', align: 'right', mono: true, format: v => fmtPct(v) },
@@ -79,7 +79,7 @@ const tableRows = computed(() => (data.value?.items || []).map((x, idx) => ({
 const drawer = ref({ open: false, group: '', loading: false, rows: [], total: 0, page: 1, pageSize: 20, q: '' })
 const drawerCols = [
   { key: 'name', label: '订单明细商品名称' },
-  { key: 'quantity', label: '销量(册)', align: 'right', mono: true, format: fmtNum },
+  { key: 'quantity', label: '销量（册）', align: 'right', mono: true, format: fmtNum },
   { key: 'orders', label: '明细行数', align: 'right', mono: true, format: fmtNum },
   { key: 'gmv', label: '销售额', align: 'right', mono: true, format: v => '¥' + fmtMoney(v) }
 ]
@@ -117,17 +117,18 @@ watch(data, (d) => {
 
     <AnalyticsRange :initial-days="90" initial-key="90d" :loading="loading" :data-as-of="data?.data_as_of || ''" @change="onRangeChange" @refresh="refresh">
       <template #actions>
-        <button class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中...' : '导出 Excel' }}</button>
+        <button class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中...' : '导出明细 Excel' }}</button>
       </template>
     </AnalyticsRange>
 
-    <template v-if="loading && !data">
-      <SkeletonBlock preset="kpi" :count="4" />
-      <SkeletonBlock preset="charts2" height="320px" />
-      <SkeletonBlock preset="chart" height="280px" />
-      <SkeletonBlock preset="table" :count="6" />
-    </template>
-    <div v-else-if="data" class="analytics-body" :class="{ 'is-refetching': loading }">
+    <Transition name="panel-reveal" mode="out-in">
+      <div v-if="loading && !data" key="own-skel" class="page-stack">
+        <SkeletonBlock preset="kpi" :count="4" />
+        <SkeletonBlock preset="charts2" height="320px" />
+        <SkeletonBlock preset="chart" height="280px" />
+        <SkeletonBlock preset="table" :count="6" />
+      </div>
+      <div v-else-if="data" key="own-body" class="analytics-body" :class="{ 'is-refetching': loading }">
       <div class="kpi-grid">
         <KpiCard label="自研杂志总销量" icon="book" :value="data.total.quantity" unit="册"
           :caption="`${fmtNum(data.total.orders)} 条明细 · ${data.total.group_count} 个系列`" :stagger-index="0" />
@@ -145,8 +146,8 @@ watch(data, (d) => {
           <EChart :option="ordersRankOption" :empty="!(data.items || []).length" height="320px" mobile-height="260px" name="自研杂志-订单排行" />
         </div>
         <div class="card chart-card">
-          <div class="chart-head"><div class="card-title"><Icon name="file" :size="16" />各系列 GMV 占比</div></div>
-          <EChart :option="gmvDonutOption" :empty="!(data.items || []).filter(x => x.gmv > 0).length" height="320px" mobile-height="230px" name="自研杂志-GMV占比" />
+          <div class="chart-head"><div class="card-title"><Icon name="file" :size="16" />各系列销售额占比</div></div>
+          <EChart :option="gmvDonutOption" :empty="!(data.items || []).filter(x => x.gmv > 0).length" height="320px" mobile-height="230px" name="自研杂志-销售额占比" />
         </div>
       </div>
 
@@ -164,7 +165,7 @@ watch(data, (d) => {
             <thead>
               <tr>
                 <th v-for="c in COLS" :key="c.key" :class="[c.align === 'right' ? 'num' : '', c.key === 'name_count' ? 'num-pad' : '']">{{ c.label }}</th>
-                <th>商品名</th>
+                <th class="num">商品明细</th>
               </tr>
             </thead>
             <tbody>
@@ -179,7 +180,7 @@ watch(data, (d) => {
                   <span class="share-cell"><span class="inline-bar-track"><span class="inline-bar-fill" :style="{ width: Math.min(100, Number(r.gmv_share || 0)) + '%', background: r.color }"></span></span>{{ fmtPct(r.gmv_share) }}</span>
                 </td>
                 <td class="num num-pad">{{ r.name_count }}</td>
-                <td><button class="btn-mini" type="button" @click.stop="openNames(r.key)">查看明细</button></td>
+                <td class="num"><button class="btn-mini" type="button" @click.stop="openNames(r.key)">查看明细</button></td>
               </tr>
               <tr v-if="!tableRows.length"><td colspan="7" class="table-empty">暂无自研杂志数据</td></tr>
             </tbody>
@@ -188,7 +189,8 @@ watch(data, (d) => {
         <p class="name-note">{{ data.note }}</p>
       </div>
     </div>
-    <EmptyState v-else tone="error" title="自研杂志数据加载失败" :description="error || '请检查网络后重试'" retry @retry="refresh" />
+      <EmptyState v-else key="own-empty" tone="error" title="自研杂志数据加载失败" :description="error || '请检查网络后重试'" retry @retry="refresh" />
+    </Transition>
 
     <DataDrawer
       :open="drawer.open"

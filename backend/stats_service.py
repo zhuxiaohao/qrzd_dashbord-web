@@ -216,11 +216,11 @@ def _today_raw():
 def _today_raw_uncached():
     r = _one(f"""
         SELECT
-            COUNT(*)                                                AS orders,
-            COALESCE(SUM(receipt), 0)                               AS gmv,
-            COUNT(DISTINCT uid)                                     AS active_users,
-            SUM(CASE WHEN refund_fee > 0 THEN 1 ELSE 0 END)         AS refund_orders,
-            COALESCE(SUM(refund_fee), 0)                            AS refund_amount
+            COUNT(*)                                                    AS orders,
+            COALESCE(SUM(receipt), 0)                                   AS gmv,
+            COUNT(DISTINCT uid)                                         AS active_users,
+            COALESCE(SUM(CASE WHEN refund_fee > 0 THEN 1 ELSE 0 END), 0) AS refund_orders,
+            COALESCE(SUM(refund_fee), 0)                                AS refund_amount
         FROM qrzd_trade
         WHERE status = 0
           AND trade_status IN {STATUS_SQL}
@@ -602,6 +602,8 @@ def validate_date_range_params(start=None, end=None):
         e_day = _parse_strict_date_param(end, "end")
         if s_day > e_day:
             raise ValueError("start 不能晚于 end")
+        if (e_day - s_day).days > 1095:
+            raise ValueError("查询跨度不能超过 1095 天")
 
 
 def _wide_sum(start, end):
@@ -3078,7 +3080,7 @@ def _parse_month_param(m):
 
 
 def _validate_target_value(metric, v):
-    """目标值校验：拒绝 bool、非有限浮点（NaN/inf）、负数与超限值。"""
+    """目标值校验：拒绝 bool、非有限浮点（NaN/inf）、非正数、小数订单数与超限值。"""
     if isinstance(v, bool):
         raise ValueError("目标值不能为布尔值")
     try:
@@ -3087,8 +3089,10 @@ def _validate_target_value(metric, v):
         raise ValueError("目标值必须为数字")
     if not math.isfinite(fv):
         raise ValueError("目标值必须为有限数字")
-    if fv < 0:
-        raise ValueError("目标值不能为负数")
+    if fv <= 0:
+        raise ValueError("目标值必须大于 0")
+    if metric == "orders" and not fv.is_integer():
+        raise ValueError("订单数目标值必须为整数")
     limit = TARGET_VALUE_LIMITS.get(metric, 10 ** 12)
     if fv > limit:
         raise ValueError(f"目标值超出上限（{metric} <= {limit}）")
@@ -3112,8 +3116,13 @@ def get_target_progress(month=None):
     today, m0, nxt, m_str = _target_month_range(month)
     days_in_month = (nxt - m0).days
     is_current = (m_str == today.strftime("%Y-%m"))
-    end = min(today, nxt - timedelta(days=1))
-    elapsed = (end - m0).days + 1
+    is_future = today < m0
+    if is_future:
+        end = m0 - timedelta(days=1)
+        elapsed = 0
+    else:
+        end = min(today, nxt - timedelta(days=1))
+        elapsed = (end - m0).days + 1
 
     def compute():
         trows = _query(
@@ -3121,14 +3130,14 @@ def get_target_progress(month=None):
             (m_str,),
         )
         tmap = {r["metric"]: r for r in trows}
-        act = _summary(m0, end)
+        act = {"orders": 0.0, "gmv": 0.0} if is_future else _summary(m0, end)
 
         def item(metric, actual, label):
             t = tmap.get(metric)
             tv = float(t["target_value"]) if t else 0.0
             comp = round(actual / tv * 100, 2) if tv else None
             gap = round(tv - actual, 2) if tv else None
-            projected = round(actual / elapsed * days_in_month, 2) if elapsed else None
+            projected = round(actual / elapsed * days_in_month, 2) if elapsed > 0 else None
             ua = ""
             if t and t.get("updated_at"):
                 ua = t["updated_at"].strftime("%Y-%m-%d %H:%M") if hasattr(t["updated_at"], "strftime") else str(t["updated_at"])
@@ -3148,9 +3157,10 @@ def get_target_progress(month=None):
         return {
             "month": m_str,
             "is_current": is_current,
+            "is_future": is_future,
             "days_in_month": days_in_month,
             "elapsed_days": elapsed,
-            "time_progress": round(elapsed / days_in_month * 100, 2),
+            "time_progress": round(elapsed / days_in_month * 100, 2) if days_in_month else 0.0,
             "orders": item("orders", act["orders"], "订单数"),
             "gmv": item("gmv", act["gmv"], "销售额 (GMV)"),
             "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
@@ -3201,8 +3211,15 @@ def get_alerts():
             "SELECT stat_date, orders, gmv FROM qrzd_stats_daily WHERE channel = 0 AND stat_date BETWEEN %s AND %s ORDER BY stat_date",
             (y - timedelta(days=7), y),
         )
-        yrow = next((r for r in rows if r["stat_date"] == y), None)
-        prev = [r for r in rows if r["stat_date"] < y]
+        def _as_date(v):
+            if isinstance(v, datetime):
+                return v.date()
+            if isinstance(v, date):
+                return v
+            return date.fromisoformat(str(v)[:10])
+
+        yrow = next((r for r in rows if r.get("stat_date") and _as_date(r["stat_date"]) == y), None)
+        prev = [r for r in rows if r.get("stat_date") and _as_date(r["stat_date"]) < y]
         if yrow and len(prev) >= 3:
             avg = sum(float(_num(r["gmv"])) for r in prev) / len(prev)
             if avg > 0:
@@ -3404,7 +3421,9 @@ def _rfm_snapshot_read(days):
 
 def _rfm_compute_live(days):
     """实时计算 RFM（原实现，流式拉全量 uid 到 Python 排序取四分位）。"""
-    start = date.today() - timedelta(days=days - 1)
+    today = date.today()
+    start = today - timedelta(days=days - 1)
+    nxt_dt = (today + timedelta(days=1)).strftime("%Y-%m-%d 00:00:00")
     import pymysql as _pm
     conn = _conn()
     recs = []
@@ -3412,14 +3431,15 @@ def _rfm_compute_live(days):
         cur = conn.cursor(_pm.cursors.SSDictCursor)
         cur.execute(
             f"SELECT uid, MAX(created_at) AS last_at, COUNT(*) AS freq, COALESCE(SUM(receipt), 0) AS amount "
-            f"FROM qrzd_trade WHERE status = 0 AND trade_status IN {STATUS_SQL} AND uid IS NOT NULL AND created_at >= %s "
+            f"FROM qrzd_trade WHERE status = 0 AND trade_status IN {STATUS_SQL} AND uid IS NOT NULL "
+            f"AND created_at >= %s AND created_at < %s "
             f"GROUP BY uid",
-            (start.strftime("%Y-%m-%d 00:00:00"),),
+            (start.strftime("%Y-%m-%d 00:00:00"), nxt_dt),
         )
-        today = date.today()
         for row in cur:
             la = row["last_at"]
-            r_days = (today - (la.date() if hasattr(la, "date") else la)).days
+            la_date = la.date() if hasattr(la, "date") else date.fromisoformat(str(la)[:10])
+            r_days = max(0, (today - la_date).days)
             recs.append((r_days, int(row["freq"]), float(row["amount"] or 0)))
         cur.close()
     finally:
@@ -3658,8 +3678,6 @@ def get_product_rank_page(dim="pack", days=90, start=None, end=None, page=1, pag
         raise ValueError("dim 仅支持 pack / magazine / publisher / refund")
     days = max(1, min(int(days), 1095))
     start, end = _resolve_range(days, start, end)
-    s_dt = start.strftime("%Y-%m-%d 00:00:00")
-    e_dt = (end + timedelta(days=1)).strftime("%Y-%m-%d 00:00:00")
 
     def load_all():
         if dim == "pack":
@@ -3987,9 +4005,9 @@ def get_unpaid_orders_page(days=90, start=None, end=None, page=1, page_size=20, 
     where_kw = ""
     params = [s_dt, e_dt]
     if kw:
+        escaped = _escape_like(kw)
         where_kw = " AND (t.no LIKE %s ESCAPE '\\\\' OR s.name LIKE %s ESCAPE '\\\\' OR p.title LIKE %s ESCAPE '\\\\')"
-        like = f"%{_escape_like(kw)}%"
-        params.extend([like, like, like])
+        params.extend([f"{escaped}%", f"%{escaped}%", f"%{escaped}%"])
 
     total_row = _one(f"""
         SELECT COUNT(*) AS c

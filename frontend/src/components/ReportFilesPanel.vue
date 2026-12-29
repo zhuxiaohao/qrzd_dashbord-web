@@ -17,6 +17,7 @@ const drawerQuery = ref('')
 const drawerPage = ref(1)
 const drawerPageSize = ref(20)
 const pkgBusy = ref('')
+const fileBusy = ref(new Set())
 /** 农行、连连分渠道明细折叠态（默认折叠） */
 const channelDetailsOpen = ref(false)
 
@@ -103,13 +104,23 @@ async function refresh() {
 }
 
 async function onDownload(f) {
+  if (!f) return
+  const key = `${f.category || props.category}:${f.rel_path}`
+  if (fileBusy.value.has(key)) return
   err.value = ''
+  const next = new Set(fileBusy.value)
+  next.add(key)
+  fileBusy.value = next
   try {
     await downloadFile(f.category || props.category, f.rel_path)
     showToast('已开始下载文件', 'info')
   } catch (e) {
     err.value = e.message || '下载失败'
     showToast(err.value, 'error')
+  } finally {
+    const done = new Set(fileBusy.value)
+    done.delete(key)
+    fileBusy.value = done
   }
 }
 
@@ -146,10 +157,12 @@ watch(() => state.running, (running, prev) => {
 
 <template>
   <div class="card report-files-card">
-    <div class="card-title">
-      <Icon name="folder" :size="16" />
-      <span>{{ title }}</span>
-      <span class="meta mono" v-if="visibleFiles.length">{{ visibleFiles.length }}</span>
+    <div class="chart-head report-files-head">
+      <div class="card-title">
+        <Icon name="folder" :size="16" />
+        <span>{{ title }}</span>
+        <span class="meta mono" v-if="visibleFiles.length">{{ visibleFiles.length }}</span>
+      </div>
       <div class="report-files-actions">
         <button
           v-if="!isTax && latestPkg"
@@ -196,8 +209,8 @@ watch(() => state.running, (running, prev) => {
               </div>
               <span class="fmeta">{{ fmtSize(f.size) }} · {{ f.mtime }}</span>
             </div>
-            <button type="button" class="final-dl-btn" @click="onDownload(f)">
-              <Icon name="download" :size="12" />下载
+            <button type="button" class="final-dl-btn" :disabled="fileBusy.has(`${f.category || category}:${f.rel_path}`)" @click="onDownload(f)">
+              <Icon name="download" :size="12" />{{ fileBusy.has(`${f.category || category}:${f.rel_path}`) ? '下载中...' : '下载' }}
             </button>
           </div>
         </div>
@@ -229,17 +242,19 @@ watch(() => state.running, (running, prev) => {
               历史 {{ packages.length }} 个 <Icon name="chevron" :size="12" :class="{ rotated: packagesOpen }" />
             </button>
           </div>
-          <Transition name="slide-down">
-            <div v-if="packagesOpen" class="pkg-history">
-              <div v-for="p in packages" :key="p.rel_path" class="pkg-history-item">
-                <span class="pkg-hname" :title="p.name">{{ p.name }}</span>
-                <span class="pkg-hmeta">{{ p.file_count != null ? p.file_count + ' 个文件 · ' : '' }}{{ fmtSize(p.size) }} · {{ p.mtime }}</span>
-                <button type="button" class="pkg-link" :disabled="!!pkgBusy" @click="onDownloadPackage(p)">
-                  {{ pkgBusy === p.rel_path ? '下载中...' : '下载' }}
-                </button>
+          <div class="grid-collapse" :class="{ open: packagesOpen }" :aria-hidden="!packagesOpen" :inert="!packagesOpen || undefined">
+            <div class="grid-collapse-inner">
+              <div class="pkg-history">
+                <div v-for="p in packages" :key="p.rel_path" class="pkg-history-item">
+                  <span class="pkg-hname" :title="p.name">{{ p.name }}</span>
+                  <span class="pkg-hmeta">{{ p.file_count != null ? p.file_count + ' 个文件 · ' : '' }}{{ fmtSize(p.size) }} · {{ p.mtime }}</span>
+                  <button type="button" class="pkg-link" :disabled="!!pkgBusy" @click="onDownloadPackage(p)">
+                    {{ pkgBusy === p.rel_path ? '下载中...' : '下载' }}
+                  </button>
+                </div>
               </div>
             </div>
-          </Transition>
+          </div>
         </div>
         <div v-else class="pkg-box tax-pkg-box pkg-placeholder">
           <div class="pkg-latest">
@@ -266,46 +281,48 @@ watch(() => state.running, (running, prev) => {
           </span>
           <span class="channel-collapse-cue">{{ channelDetailsOpen ? '收起' : '展开' }}</span>
         </button>
-        <Transition name="slide-down">
-          <div v-if="channelDetailsOpen" class="channel-collapse-body">
-            <div v-if="!nonFinalTaxFiles.length" class="file-empty compact-empty">暂无农行、连连分渠道明细文件</div>
-            <template v-else>
-              <div v-if="abcTaxFiles.length" class="channel-group">
-                <div class="channel-group-title">农行明细（{{ abcTaxFiles.length }}）</div>
-                <div v-for="f in abcTaxFiles" :key="f.category + f.rel_path" class="file-item compact-file-item">
-                  <Icon name="file" :size="14" />
-                  <div class="file-main">
-                    <span class="fname" :title="f.name">{{ f.name }}</span>
-                    <span class="fmeta">{{ fmtSize(f.size) }} · {{ f.mtime }}</span>
+        <div class="grid-collapse" :class="{ open: channelDetailsOpen }" :aria-hidden="!channelDetailsOpen" :inert="!channelDetailsOpen || undefined">
+          <div class="grid-collapse-inner">
+            <div class="channel-collapse-body">
+              <div v-if="!nonFinalTaxFiles.length" class="file-empty compact-empty">暂无农行、连连分渠道明细文件</div>
+              <template v-else>
+                <div v-if="abcTaxFiles.length" class="channel-group">
+                  <div class="channel-group-title">农行明细（{{ abcTaxFiles.length }}）</div>
+                  <div v-for="f in abcTaxFiles" :key="f.category + f.rel_path" class="file-item compact-file-item">
+                    <Icon name="file" :size="14" />
+                    <div class="file-main">
+                      <span class="fname" :title="f.name">{{ f.name }}</span>
+                      <span class="fmeta">{{ fmtSize(f.size) }} · {{ f.mtime }}</span>
+                    </div>
+                    <button type="button" class="file-dl-link" :disabled="fileBusy.has(`${f.category || category}:${f.rel_path}`)" @click="onDownload(f)">{{ fileBusy.has(`${f.category || category}:${f.rel_path}`) ? '下载中' : '下载' }}</button>
                   </div>
-                  <button type="button" class="file-dl-link" @click="onDownload(f)">下载</button>
                 </div>
-              </div>
-              <div v-if="llTaxFiles.length" class="channel-group">
-                <div class="channel-group-title">连连明细（{{ llTaxFiles.length }}）</div>
-                <div v-for="f in llTaxFiles" :key="f.category + f.rel_path" class="file-item compact-file-item">
-                  <Icon name="file" :size="14" />
-                  <div class="file-main">
-                    <span class="fname" :title="f.name">{{ f.name }}</span>
-                    <span class="fmeta">{{ fmtSize(f.size) }} · {{ f.mtime }}</span>
+                <div v-if="llTaxFiles.length" class="channel-group">
+                  <div class="channel-group-title">连连明细（{{ llTaxFiles.length }}）</div>
+                  <div v-for="f in llTaxFiles" :key="f.category + f.rel_path" class="file-item compact-file-item">
+                    <Icon name="file" :size="14" />
+                    <div class="file-main">
+                      <span class="fname" :title="f.name">{{ f.name }}</span>
+                      <span class="fmeta">{{ fmtSize(f.size) }} · {{ f.mtime }}</span>
+                    </div>
+                    <button type="button" class="file-dl-link" :disabled="fileBusy.has(`${f.category || category}:${f.rel_path}`)" @click="onDownload(f)">{{ fileBusy.has(`${f.category || category}:${f.rel_path}`) ? '下载中' : '下载' }}</button>
                   </div>
-                  <button type="button" class="file-dl-link" @click="onDownload(f)">下载</button>
                 </div>
-              </div>
-              <div v-if="otherTaxFiles.length" class="channel-group">
-                <div class="channel-group-title">其他历史文件（{{ otherTaxFiles.length }}）</div>
-                <div v-for="f in otherTaxFiles" :key="f.category + f.rel_path" class="file-item compact-file-item">
-                  <Icon name="file" :size="14" />
-                  <div class="file-main">
-                    <span class="fname" :title="f.name">{{ f.name }}</span>
-                    <span class="fmeta">{{ fmtSize(f.size) }} · {{ f.mtime }}</span>
+                <div v-if="otherTaxFiles.length" class="channel-group">
+                  <div class="channel-group-title">其他历史文件（{{ otherTaxFiles.length }}）</div>
+                  <div v-for="f in otherTaxFiles" :key="f.category + f.rel_path" class="file-item compact-file-item">
+                    <Icon name="file" :size="14" />
+                    <div class="file-main">
+                      <span class="fname" :title="f.name">{{ f.name }}</span>
+                      <span class="fmeta">{{ fmtSize(f.size) }} · {{ f.mtime }}</span>
+                    </div>
+                    <button type="button" class="file-dl-link" :disabled="fileBusy.has(`${f.category || category}:${f.rel_path}`)" @click="onDownload(f)">{{ fileBusy.has(`${f.category || category}:${f.rel_path}`) ? '下载中' : '下载' }}</button>
                   </div>
-                  <button type="button" class="file-dl-link" @click="onDownload(f)">下载</button>
                 </div>
-              </div>
-            </template>
+              </template>
+            </div>
           </div>
-        </Transition>
+        </div>
       </div>
     </template>
 
@@ -357,7 +374,7 @@ watch(() => state.running, (running, prev) => {
             <span class="fname" :title="f.name">{{ f.name }}</span>
             <span class="fmeta">{{ fmtSize(f.size) }} · {{ f.mtime }}</span>
           </div>
-          <button type="button" class="file-dl-link" @click="onDownload(f)">下载</button>
+          <button type="button" class="file-dl-link" :disabled="fileBusy.has(`${f.category || category}:${f.rel_path}`)" @click="onDownload(f)">{{ fileBusy.has(`${f.category || category}:${f.rel_path}`) ? '下载中' : '下载' }}</button>
         </div>
       </div>
     </template>
@@ -397,14 +414,34 @@ watch(() => state.running, (running, prev) => {
 </template>
 
 <style scoped>
+.report-files-head { margin-bottom: 12px; }
 .report-files-actions {
   margin-left: auto;
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
 }
 .report-files-actions .btn-more {
   margin-left: 0;
+}
+.grid-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 220ms var(--ease-out-expo), opacity 180ms var(--ease-out-expo);
+}
+.grid-collapse.open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.grid-collapse-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+@media (max-width: 768px) {
+  .report-files-head { flex-wrap: wrap; gap: 8px; }
+  .report-files-actions { margin-left: 0; width: 100%; }
 }
 .pkg-btn {
   border-color: var(--primary);
@@ -622,7 +659,7 @@ watch(() => state.running, (running, prev) => {
 .files-subhead-hint {
   font-size: 11px;
   font-weight: 400;
-  color: var(--text-faint);
+  color: var(--text-muted);
 }
 .final-file-list {
   display: flex;
