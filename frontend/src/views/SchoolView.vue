@@ -272,12 +272,18 @@ function rankClass(n) {
 
     <AnalyticsRange :initial-days="90" initial-key="90d" :loading="loading" :data-as-of="data?.data_as_of || ''" @change="onSchoolRangeChange" @refresh="refresh">
       <template #actions>
-        <button class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中...' : '导出学校分析 Excel' }}</button>
+        <button class="btn-outline" :disabled="exporting" @click="exportExcel">
+          <Icon v-if="exporting" name="spin" :size="13" class="spin-icon" />{{ exporting ? '导出中…' : '导出明细 Excel' }}
+        </button>
       </template>
     </AnalyticsRange>
 
     <Transition name="panel-reveal" mode="out-in">
-      <SkeletonBlock v-if="!data && loading" key="sch-skel" preset="kpi" :count="6" />
+      <div v-if="!data && loading" key="sch-skel" class="page-stack">
+        <SkeletonBlock preset="kpi" :count="6" />
+        <SkeletonBlock preset="charts2" height="300px" />
+        <SkeletonBlock preset="table" :count="6" />
+      </div>
       <div v-else-if="data" key="sch-body" class="analytics-body" :class="{ 'is-refetching': loading }">
       <div class="kpi-grid six">
         <KpiCard
@@ -342,7 +348,7 @@ function rankClass(n) {
                   <td class="num">{{ fmtPct(s.share_gmv) }}</td>
                   <td class="num">{{ fmtPct(s.refund_rate) }}</td>
                 </tr>
-                <tr v-if="!data.schools || !data.schools.length"><td colspan="6" class="table-empty">暂无学校数据</td></tr>
+                <tr v-if="!data.schools || !data.schools.length"><td colspan="6" class="table-empty"><EmptyState compact title="暂无学校数据" /></td></tr>
               </tbody>
             </table>
           </div>

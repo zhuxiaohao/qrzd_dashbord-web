@@ -150,12 +150,21 @@ def _record(name, group="refresh"):
                                 time.sleep(0.5)
                             else:
                                 print(f"[ERROR] scheduler: GET_LOCK 异常，fail-closed 跳过 {name}: {lerr}", flush=True)
-                                _status[name] = {
+                                err_entry = {
                                     "ok": False,
                                     "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                                     "duration": round(time.time() - t0, 1),
                                     "error": f"GET_LOCK 失败: {lerr}",
                                 }
+                                if _status.get(name) and _status[name].get("ok") is True:
+                                    _status[name]["last_lock_error"] = err_entry
+                                else:
+                                    _status[name] = err_entry
+                                if name in ("last_weekly_report", "last_monthly_report"):
+                                    if _status.get("last_report") and _status["last_report"].get("ok") is True:
+                                        _status["last_report"]["last_lock_error"] = err_entry
+                                    else:
+                                        _status["last_report"] = err_entry
                                 _persist_state(name, _status[name])
                                 return
                     if not got_db_lock:

@@ -159,13 +159,13 @@ const channelOption = computed(() => donutOption(
   channels.value.map(c => ({ name: c.name, value: c.orders })),
   {
     tooltipFormatter: p => `${escapeHtml(p.name)}: ${fmtNum(p.value)} 笔 (${p.percent ?? 0}%)`,
-    colors: [CHART_COLORS.primary, '#0EA5E9', '#8B5CF6', ...SERIES_PALETTE.slice(2)],
+    colors: [CHART_COLORS.primary, CHART_COLORS.secondary, CHART_COLORS.purple, ...SERIES_PALETTE.slice(2)],
     centerTitle: '总订单',
     centerValue: fmtNum((overview.value?.total?.orders || channels.value.reduce((s, c) => s + c.orders, 0)))
   }
 ))
 
-const TOP3_COLORS = ['#F59E0B', '#94A3B8', '#FB923C']
+const TOP3_COLORS = CHART_COLORS.merchantTopColors
 const merchantOption = computed(() => {
   const rawList = topMerchants.value || []
   const ordered = [...rawList].reverse()
@@ -206,7 +206,7 @@ const merchantOption = computed(() => {
           }
         }),
         showBackground: true,
-        backgroundStyle: { color: '#F1F5F9', borderRadius: [0, 6, 6, 0] },
+        backgroundStyle: { color: CHART_COLORS.gridLine, borderRadius: [0, 6, 6, 0] },
         label: { show: true, position: 'right', color: CHART_COLORS.slate, fontSize: 10, fontFamily: MONO_FONT, formatter: p => '¥' + fmtMoney(p.value) }
       }]
     }
@@ -271,7 +271,7 @@ const hourlyOption = computed(() => ({
         <div class="kpi-split"><span>订单 {{ fmtNum(overview.month.orders) }}</span><span>GMV ¥{{ fmtMoney(overview.month.gmv) }}</span></div>
       </KpiCard>
       <KpiCard
-        label="累计订单" icon="receipt" badge="ALL" badge-tone="neutral"
+        label="累计订单" icon="receipt" badge="累计" badge-tone="neutral"
         :value="overview.total.orders" unit="笔" :stagger-index="2"
         :caption="`农行 ${fmtNum(overview.total.merchants_abc)} 家 · 连连 ${fmtNum(overview.total.merchants_llpay)} 家`"
       >
@@ -299,7 +299,7 @@ const hourlyOption = computed(() => ({
           <div class="chart-head">
             <div>
               <div class="card-title"><Icon name="chart" :size="16" />订单与 GMV 趋势</div>
-              <div class="card-desc">平滑渐隐面积 + 双轴柱折对比</div>
+              <div class="card-desc">按日展示成交订单数与 GMV 走势</div>
             </div>
             <div class="seg-track" role="group" aria-label="趋势周期">
               <button
@@ -318,7 +318,7 @@ const hourlyOption = computed(() => ({
         <div class="card chart-card span-4">
           <div class="chart-head"><div class="card-title"><Icon name="layers" :size="16" />渠道订单占比</div></div>
           <EChart v-if="channels.length" :option="channelOption" height="300px" mobile-height="220px" name="概览-渠道占比" />
-          <div v-else class="chart-empty">暂无渠道数据</div>
+          <EmptyState v-else compact title="暂无渠道数据" />
         </div>
       </div>
 
@@ -329,7 +329,7 @@ const hourlyOption = computed(() => ({
             <button class="btn-more" type="button" @click="openMerchantDrawer">查看更多 <Icon name="chevron" :size="13" /></button>
           </div>
           <EChart v-if="topMerchants.length" :option="merchantOption" height="320px" mobile-height="280px" name="概览-商户排行" />
-          <div v-else class="chart-empty">暂无商户数据</div>
+          <EmptyState v-else compact title="暂无商户数据" />
         </div>
 
         <div class="card chart-card span-5">
@@ -338,7 +338,7 @@ const hourlyOption = computed(() => ({
             <span v-if="peakHour" class="peak-badge">峰值 {{ String(peakHour.hour).padStart(2, '0') }}:00</span>
           </div>
           <EChart v-if="hourly.length" :option="hourlyOption" height="320px" mobile-height="230px" name="概览-时段分布" />
-          <div v-else class="chart-empty">暂无小时数据</div>
+          <EmptyState v-else compact title="暂无小时数据" />
         </div>
       </div>
       </div>
@@ -369,7 +369,7 @@ const hourlyOption = computed(() => ({
         </select>
       </template>
       <template v-if="canDetail" #row-action="{ row }">
-        <button class="btn-mini" type="button" @click.stop="goMerchantDetail(row)">对账</button>
+        <button class="btn-mini" type="button" @click.stop="goMerchantDetail(row)">去对账</button>
       </template>
     </DataDrawer>
   </div>

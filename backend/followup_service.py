@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """运营异常名单跟进状态与流转留痕服务。"""
 from datetime import datetime
+import time
 
 import core_service
 
@@ -110,7 +111,7 @@ def upsert_followup(
 
     conn = core_service.get_db_connection(core_service.DB_CONFIG)
     try:
-        for attempt in range(2):
+        for attempt in range(3):
             try:
                 with conn.cursor() as cur:
                     cur.execute(
@@ -143,7 +144,8 @@ def upsert_followup(
                 except Exception:
                     pass
                 errno = ex.args[0] if getattr(ex, "args", None) else None
-                if errno == 1213 and attempt == 0:
+                if errno == 1213 and attempt < 2:
+                    time.sleep(0.02 * (attempt + 1))
                     continue
                 raise
     except Exception:

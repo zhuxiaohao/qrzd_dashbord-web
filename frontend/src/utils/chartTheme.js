@@ -24,9 +24,23 @@ export const CHART_COLORS = {
   refundGradBottom: 'rgba(220, 38, 38, 0.42)',
   warnLine: '#F59E0B',
   warnText: '#B45309',
-  // 区域地图配色阶梯
+  // 区域地图配色阶梯与业务热力图/排行配色
   mapArea: '#F1F5F9',
   mapPalette: ['#DBEAFE', '#93C5FD', '#3B82F6', '#1D4ED8'],
+  heatSteps: ['#EFF6FF', '#BFDBFE', '#60A5FA', '#2563EB', '#1D4ED8'],
+  heatLowText: '#1E3A8A',
+  merchantTopColors: ['#F59E0B', '#94A3B8', '#FB923C'],
+  secondary: '#0EA5E9',
+  purple: '#8B5CF6',
+  cyan: '#22D3EE',
+  cyanGlow: 'rgba(34, 211, 238, 0.55)',
+  cyanAreaTop: 'rgba(34, 211, 238, 0.24)',
+  cyanAreaBot: 'rgba(34, 211, 238, 0.01)',
+  indigo: '#6366F1',
+  indigoTop: 'rgba(99, 102, 241, 0.9)',
+  indigoBot: 'rgba(99, 102, 241, 0.25)',
+  indigoMidTop: 'rgba(99, 102, 241, 0.8)',
+  indigoMidBot: 'rgba(99, 102, 241, 0.2)',
   // 悬浮提示框配色
   tooltipBg: 'rgba(15, 23, 42, 0.92)',
   tooltipText: '#F8FAFC',
@@ -55,11 +69,11 @@ export function verticalGradient(topColor, bottomColor) {
 
 export const BASE_TOOLTIP = {
   confine: true,
-  backgroundColor: 'rgba(15, 23, 42, 0.92)',
+  backgroundColor: CHART_COLORS.tooltipBg,
   borderWidth: 0,
   padding: 0,
-  textStyle: { color: '#F9FAFB', fontSize: 12, fontFamily: SANS_FONT },
-  extraCssText: 'backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border-radius: 8px; box-shadow: 0 10px 28px rgba(15,23,42,0.22); padding: 10px 14px;'
+  textStyle: { color: CHART_COLORS.tooltipText, fontSize: 12, fontFamily: SANS_FONT },
+  extraCssText: 'backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border-radius: var(--radius-control); box-shadow: 0 10px 28px rgba(15,23,42,0.22); padding: 10px 14px;'
 }
 
 // ============================================================================

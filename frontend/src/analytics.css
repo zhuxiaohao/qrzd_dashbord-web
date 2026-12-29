@@ -399,7 +399,7 @@ select.btn-mini {
     z-index: 2;
     background: var(--card-bg);
     padding-right: 4px;
-    box-shadow: 2px 0 6px -2px rgba(15, 23, 42, 0.08);
+    box-shadow: var(--shadow-sticky-col);
   }
   .data-table th.num-pad,
   .data-table td.num-pad { padding-right: 12px; }
@@ -414,7 +414,7 @@ select.btn-mini {
     overflow: hidden;
     text-overflow: ellipsis;
     background: var(--card-bg);
-    box-shadow: 2px 0 6px -2px rgba(15, 23, 42, 0.08);
+    box-shadow: var(--shadow-sticky-col);
   }
   .table-sticky-first .data-table tbody tr.row-click:hover td:first-child {
     background: var(--surface-subtle);
@@ -472,7 +472,7 @@ select.btn-mini {
 .fu-pending { background: var(--surface-hover); color: var(--text-muted); }
 .fu-following { background: var(--primary-soft); color: var(--primary); }
 .fu-recovered { background: var(--status-ok-bg); color: var(--status-ok); }
-.fu-churned { background: var(--status-err-bg); color: var(--status-err); }
+.fu-churned { background: var(--status-err-bg); color: var(--status-err-text); }
 
 /* ============ 热力图色阶图例与悬浮提示 ============ */
 .hm-legend {

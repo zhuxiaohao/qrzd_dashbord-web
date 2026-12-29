@@ -52,12 +52,39 @@ def _period(kind):
     return "weekly", start, end
 
 
+def _lock_conn():
+    return core_service.get_db_connection(core_service.DB_CONFIG, pooled=False)
+
+
 def generate(kind="weekly"):
+    norm_kind = ("weekly" if kind is None else str(kind)).strip().lower()
+    if norm_kind not in ("weekly", "monthly"):
+        raise ValueError("kind 仅支持 weekly / monthly")
     if not _REPORT_GEN_LOCK.acquire(timeout=1):
         raise ReportBusyError("当前正在生成报表，请稍后重试")
+    lock_conn = None
+    got_db_lock = False
     try:
-        return _generate_locked(kind)
+        lock_conn = _lock_conn()
+        with lock_conn.cursor() as lcur:
+            lcur.execute("SELECT GET_LOCK('qrzd_report_gen', 0) AS lk")
+            lrow = lcur.fetchone()
+            got_db_lock = bool(lrow and (lrow.get("lk") == 1 if isinstance(lrow, dict) else lrow[0] == 1))
+        if not got_db_lock:
+            raise ReportBusyError("当前正在生成报表，请稍后重试")
+        return _generate_locked(norm_kind)
     finally:
+        if lock_conn is not None:
+            if got_db_lock:
+                try:
+                    with lock_conn.cursor() as lcur:
+                        lcur.execute("SELECT RELEASE_LOCK('qrzd_report_gen')")
+                except Exception:
+                    pass
+            try:
+                lock_conn.close()
+            except Exception:
+                pass
         _REPORT_GEN_LOCK.release()
 
 

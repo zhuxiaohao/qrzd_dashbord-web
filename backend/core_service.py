@@ -598,6 +598,13 @@ def merge_income_df(df1, df2, headers, log=print):
         sval = str(v).strip()
         return '' if sval.lower() == 'nan' else sval
 
+    # 预扫构建完整的 名称 -> (名称, 税号) 映射，避免空税号行在前时被拆分成两组
+    for row_vals in zip(*cols_data):
+        raw_name = (_clean_text(row_vals[idx_name]) if idx_name is not None else '') or (_clean_text(row_vals[idx_shop]) if idx_shop is not None else '')
+        raw_tax = _clean_text(row_vals[idx_tax]) if idx_tax is not None else ''
+        if raw_tax:
+            name_to_key.setdefault(raw_name, (raw_name, raw_tax))
+
     for row_vals in zip(*cols_data):
         raw_name = (_clean_text(row_vals[idx_name]) if idx_name is not None else '') or (_clean_text(row_vals[idx_shop]) if idx_shop is not None else '')
         raw_tax = _clean_text(row_vals[idx_tax]) if idx_tax is not None else ''
@@ -674,12 +681,16 @@ def merge_tax_reports(tax_output_dir=TAX_OUTPUT_DIR, log=print):
         if not os.path.exists(filepath):
             log(f"提示: 未找到合并源文件: {filepath}")
             return pd.DataFrame()
+        last_err = None
         for enc in ['utf-8-sig', 'gbk', 'gb18030', 'utf-8']:
             try:
                 return pd.read_csv(filepath, encoding=enc, skiprows=3, dtype=str)
-            except Exception:
+            except Exception as ex:
+                last_err = ex
                 continue
-        return pd.DataFrame()
+        msg = f"[ERROR] 合并源文件编码解析失败: {os.path.basename(filepath)} ({last_err})"
+        log(msg)
+        raise RuntimeError(f"合并源文件编码解析失败: {os.path.basename(filepath)}")
 
     # 1. 合并身份表
     id_f1 = find_latest_file("农行*《平台内的经营者和从业人员身份信息报送表》导入模板.csv", "农行-《平台内的经营者和从业人员身份信息报送表》导入模板.csv")
@@ -885,11 +896,17 @@ def merge_merchant_channel_excels(generated_files, output_dir=DETAIL_OUTPUT_DIR,
             tmp_file = f"{out_file}.part.xlsx"
             out_wb.save(tmp_file)
             os.replace(tmp_file, out_file)
+            tmp_file = None
             merged_files.append(out_file)
             log(f"  [+] 商户 {safe_name} 双渠道对账表已合并: {os.path.basename(out_file)} "
                 f"({len(out_wb.sheetnames)} 个工作表)")
         except Exception as ex:
             log(f"[WARN] 商户 {safe_name} 合并双渠道 Excel 失败: {ex}")
+            if 'tmp_file' in locals() and tmp_file and os.path.exists(tmp_file):
+                try:
+                    os.remove(tmp_file)
+                except OSError:
+                    pass
         finally:
             for wb in (wb_abc, wb_ll, out_wb):
                 if wb is not None:
@@ -1086,7 +1103,7 @@ def export_finance_fixed_merchants(start_date, end_date, db_config=DB_CONFIG, ou
             m_name = m['merchant_name']
             abc_id = m['abc_id']
             llpay_id = m['llpay_id']
-            safe_name = "".join([c for c in m_name if c not in r'\/:*?"<>|'])
+            safe_name = safe_filename_segment(m_name)
 
             # ==========================
             # 1. 农行渠道导出（无农行商户号的商户直接跳过）

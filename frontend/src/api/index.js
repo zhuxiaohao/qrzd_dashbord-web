@@ -490,14 +490,22 @@ function rangeQS(days, start, end) {
   return qs
 }
 
+function withRange(days, start, end, fn) {
+  try {
+    return fn(rangeQS(days, start, end))
+  } catch (err) {
+    return Promise.reject(err)
+  }
+}
+
 // 下载分析明细 Excel（extra 为附加查询串，如 &month=2025-06）
 export function downloadExport(topic, days = 90, start = null, end = null, extra = '') {
-  return _blobDownload(`${BASE}/api/export/${encodeURIComponent(topic)}?${rangeQS(days, start, end)}${extra}`, `${topic}.xlsx`)
+  return withRange(days, start, end, qs => _blobDownload(`${BASE}/api/export/${encodeURIComponent(topic)}?${qs}${extra}`, `${topic}.xlsx`))
 }
 
 // ===== 运营分析（经营 / 商品 / 用户 / 区域 / 渠道 / 大屏） =====
 export function getBusinessAnalytics(days = 180, start = null, end = null, signal = undefined) {
-  return request(`/api/analytics/business?${rangeQS(days, start, end)}`, signal ? { signal } : {})
+  return withRange(days, start, end, qs => request(`/api/analytics/business?${qs}`, signal ? { signal } : {}))
 }
 
 // 年度对比（历年订单/GMV + 同比 + 月度环比）
@@ -506,31 +514,31 @@ export function getAnnualAnalytics(signal = undefined) {
 }
 
 export function getProductAnalytics(days = 90, limit = 10, start = null, end = null, signal = undefined) {
-  return request(`/api/analytics/product?${rangeQS(days, start, end)}&limit=${limit}`, signal ? { signal } : {})
+  return withRange(days, start, end, qs => request(`/api/analytics/product?${qs}&limit=${limit}`, signal ? { signal } : {}))
 }
 
 export function getOwnMagazinesAnalytics(days = 90, start = null, end = null, signal = undefined) {
-  return request(`/api/analytics/own-magazines?${rangeQS(days, start, end)}`, signal ? { signal } : {})
+  return withRange(days, start, end, qs => request(`/api/analytics/own-magazines?${qs}`, signal ? { signal } : {}))
 }
 
 export function getUserAnalytics(days = 90, weeks = 8, start = null, end = null, signal = undefined) {
-  return request(`/api/analytics/user?${rangeQS(days, start, end)}&weeks=${weeks}`, signal ? { signal } : {})
+  return withRange(days, start, end, qs => request(`/api/analytics/user?${qs}&weeks=${weeks}`, signal ? { signal } : {}))
 }
 
 export function getUserOrderFrequency(days = 365, start = null, end = null, scope = 'period', signal = undefined) {
-  return request(`/api/analytics/user/frequency?${rangeQS(days, start, end)}&scope=${encodeURIComponent(scope)}`, signal ? { signal } : {})
+  return withRange(days, start, end, qs => request(`/api/analytics/user/frequency?${qs}&scope=${encodeURIComponent(scope)}`, signal ? { signal } : {}))
 }
 
 export function getRegionAnalytics(days = 90, start = null, end = null, signal = undefined) {
-  return request(`/api/analytics/region?${rangeQS(days, start, end)}`, signal ? { signal } : {})
+  return withRange(days, start, end, qs => request(`/api/analytics/region?${qs}`, signal ? { signal } : {}))
 }
 
 export function getRegionCities(provinceId, days = 90, start = null, end = null, signal = undefined) {
-  return request(`/api/analytics/region/cities?province_id=${encodeURIComponent(provinceId)}&${rangeQS(days, start, end)}`, signal ? { signal } : {})
+  return withRange(days, start, end, qs => request(`/api/analytics/region/cities?province_id=${encodeURIComponent(provinceId)}&${qs}`, signal ? { signal } : {}))
 }
 
 export function getChannelAnalytics(days = 90, start = null, end = null, signal = undefined) {
-  return request(`/api/analytics/channel?${rangeQS(days, start, end)}`, signal ? { signal } : {})
+  return withRange(days, start, end, qs => request(`/api/analytics/channel?${qs}`, signal ? { signal } : {}))
 }
 
 export function getScreenData() {
@@ -543,7 +551,7 @@ export function getSchedulerStatus() {
 
 // ===== 运营分析扩展（订阅续订 / 支付转化 / 学校） =====
 export function getSubscriptionAnalytics(days = 365, start = null, end = null, signal = undefined) {
-  return request(`/api/analytics/subscription?${rangeQS(days, start, end)}`, signal ? { signal } : {})
+  return withRange(days, start, end, qs => request(`/api/analytics/subscription?${qs}`, signal ? { signal } : {}))
 }
 
 export function getUnrenewedAccounts(month, limit = 200) {
@@ -551,19 +559,19 @@ export function getUnrenewedAccounts(month, limit = 200) {
 }
 
 export function getPayAnalytics(days = 90, start = null, end = null, signal = undefined) {
-  return request(`/api/analytics/pay?${rangeQS(days, start, end)}`, signal ? { signal } : {})
+  return withRange(days, start, end, qs => request(`/api/analytics/pay?${qs}`, signal ? { signal } : {}))
 }
 
 export function getUnpaidOrders(days = 90, start = null, end = null, limit = 30) {
-  return request(`/api/analytics/unpaid?${rangeQS(days, start, end)}&limit=${limit}`)
+  return withRange(days, start, end, qs => request(`/api/analytics/unpaid?${qs}&limit=${limit}`))
 }
 
 export function getSchoolAnalytics(days = 90, limit = 20, start = null, end = null, signal = undefined) {
-  return request(`/api/analytics/school?${rangeQS(days, start, end)}&limit=${limit}`, signal ? { signal } : {})
+  return withRange(days, start, end, qs => request(`/api/analytics/school?${qs}&limit=${limit}`, signal ? { signal } : {}))
 }
 
 export function getSchoolDetail(schoolId, days = 90, start = null, end = null) {
-  return request(`/api/analytics/school/detail?school_id=${encodeURIComponent(schoolId)}&${rangeQS(days, start, end)}`)
+  return withRange(days, start, end, qs => request(`/api/analytics/school/detail?school_id=${encodeURIComponent(schoolId)}&${qs}`))
 }
 
 // ===== 平台工程（数据质量 / 报表订阅 / 审计日志） =====
@@ -613,24 +621,24 @@ export function getSilentMerchants(page = 1, pageSize = 20, q = '', channel = ''
 }
 
 export function getSchoolsPage(days = 90, start = null, end = null, page = 1, pageSize = 20, q = '') {
-  return request(`/api/analytics/schools?${rangeQS(days, start, end)}&${pageQS(page, pageSize, q)}`)
+  return withRange(days, start, end, qs => request(`/api/analytics/schools?${qs}&${pageQS(page, pageSize, q)}`))
 }
 
 export function getProductRankPage(dim, days = 90, start = null, end = null, page = 1, pageSize = 20, q = '') {
-  return request(`/api/analytics/product/rank?dim=${encodeURIComponent(dim)}&${rangeQS(days, start, end)}&${pageQS(page, pageSize, q)}`)
+  return withRange(days, start, end, qs => request(`/api/analytics/product/rank?dim=${encodeURIComponent(dim)}&${qs}&${pageQS(page, pageSize, q)}`))
 }
 
 export function getRegionRankPage(level, provinceId = null, days = 90, start = null, end = null, page = 1, pageSize = 20, q = '') {
   const pid = provinceId ? `&province_id=${encodeURIComponent(provinceId)}` : ''
-  return request(`/api/analytics/region/rank?level=${encodeURIComponent(level)}${pid}&${rangeQS(days, start, end)}&${pageQS(page, pageSize, q)}`)
+  return withRange(days, start, end, qs => request(`/api/analytics/region/rank?level=${encodeURIComponent(level)}${pid}&${qs}&${pageQS(page, pageSize, q)}`))
 }
 
 export function getSubscriptionSchoolsPage(days = 365, start = null, end = null, page = 1, pageSize = 20, q = '') {
-  return request(`/api/analytics/subscription/schools?${rangeQS(days, start, end)}&${pageQS(page, pageSize, q)}`)
+  return withRange(days, start, end, qs => request(`/api/analytics/subscription/schools?${qs}&${pageQS(page, pageSize, q)}`))
 }
 
 export function getUnpaidOrdersPage(days = 90, start = null, end = null, page = 1, pageSize = 20, q = '') {
-  return request(`/api/analytics/unpaid/page?${rangeQS(days, start, end)}&${pageQS(page, pageSize, q)}`)
+  return withRange(days, start, end, qs => request(`/api/analytics/unpaid/page?${qs}&${pageQS(page, pageSize, q)}`))
 }
 
 export function getUnrenewedAccountsPage(month, page = 1, pageSize = 20, q = '') {

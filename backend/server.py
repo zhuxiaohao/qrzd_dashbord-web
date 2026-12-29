@@ -663,7 +663,10 @@ def api_refresh(request: Request):
         token = auth_header[7:].strip()
     if not token:
         raise HTTPException(status_code=401, detail="缺少续签凭据")
-    new_token, reason = auth_service.refresh_token(token)
+    try:
+        new_token, reason = auth_service.refresh_token(token)
+    except auth_service.AuthUnavailableError:
+        raise HTTPException(status_code=503, detail="认证服务暂不可用，请稍后重试")
     if not new_token:
         raise HTTPException(status_code=401, detail="登录已过期，请重新登录")
     user = auth_service.verify_token(new_token)
@@ -1283,8 +1286,7 @@ def api_export(
         raise HTTPException(status_code=429, detail=str(ex))
     except Exception as ex:
         traceback.print_exc(); raise HTTPException(status_code=500, detail="导出失败，请稍后重试")
-    from urllib.parse import quote
-    headers = {"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"}
+    headers = {"Content-Disposition": _content_disposition(filename)}
     return Response(
         content=content,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -1355,9 +1357,10 @@ def api_reports_download(file: str = Query(...)):
     try:
         path = report_service.report_path(file)
     except ValueError as ex:
-        raise HTTPException(status_code=404, detail=str(ex))
-    from urllib.parse import quote
-    headers = {"Content-Disposition": f"attachment; filename*=UTF-8''{quote(os.path.basename(path))}"}
+        msg = str(ex)
+        code = 404 if "不存在" in msg else 400
+        raise HTTPException(status_code=code, detail=msg)
+    headers = {"Content-Disposition": _content_disposition(os.path.basename(path))}
     return FileResponse(path, headers=headers)
 
 
@@ -1586,6 +1589,23 @@ def _validate_task_dates(start_date, end_date):
 logger = logging.getLogger("qrzd.task")
 
 
+def _content_disposition(filename: str) -> str:
+    """RFC 6266 下载响应头：同时提供 ASCII fallback filename 与 UTF-8 filename*。"""
+    base = os.path.basename(str(filename or "download"))
+    ascii_name = re.sub(r'[^A-Za-z0-9._-]', '_', base).strip('._') or "download"
+    stem, ext = os.path.splitext(base)
+    safe_ext = re.sub(r'[^A-Za-z0-9.]', '', ext)
+    if safe_ext and not ascii_name.lower().endswith(safe_ext.lower()):
+        ascii_name = f"download{safe_ext}"
+    return f'attachment; filename="{ascii_name}"; filename*=UTF-8\'\'{quote(base)}'
+
+
+def _log_task_exception(prefix: str):
+    err_id = uuid.uuid4().hex[:8]
+    logger.exception("%s [err_id=%s]", prefix, err_id)
+    _task_log(f"{prefix}（错误编号: {err_id}），请联系管理员排查服务端日志", "ERROR")
+
+
 def _start_task(status_text, target_fn, indeterminate=True):
     """统一任务启动器：原子加锁保证同一时刻只有一个任务运行（P1-04）。"""
     if not TASK.try_start(status_text, indeterminate=indeterminate):
@@ -1595,9 +1615,7 @@ def _start_task(status_text, target_fn, indeterminate=True):
         try:
             target_fn()
         except Exception:
-            err_id = uuid.uuid4().hex[:8]
-            logger.exception("task failed [err_id=%s]", err_id)
-            _task_log(f"任务执行异常（错误编号: {err_id}），请联系管理员排查服务端日志", "ERROR")
+            _log_task_exception("任务执行异常")
             TASK.finish("执行失败，请查看运行日志", False)
 
     try:
@@ -1650,8 +1668,8 @@ def api_task_tax(req: TaskRequest):
                     raise RuntimeError("合并税局报送表失败")
             _task_log("税局报送表处理完成", "SUCCESS")
             ok = True
-        except Exception as ex:
-            _task_log(f"报税报表生成出错: {ex}", "ERROR")
+        except Exception:
+            _log_task_exception("报税报表生成出错")
         finally:
             if ok:
                 _package_after_task("tax", TAX_OUTPUT_DIR, before)
@@ -1738,8 +1756,8 @@ def api_task_detail(req: TaskRequest):
 
             _task_log("双渠道商户对账单导出完成", "SUCCESS")
             ok = True
-        except Exception as ex:
-            _task_log(f"导出对账单出错: {ex}", "ERROR")
+        except Exception:
+            _log_task_exception("导出对账单出错")
         finally:
             if ok:
                 _package_after_task("detail", DETAIL_OUTPUT_DIR, before)
@@ -1786,8 +1804,8 @@ def api_task_finance(req: TaskRequest):
             )
             _task_log("财务双渠道账单已导出完毕！", "SUCCESS")
             ok = True
-        except Exception as ex:
-            _task_log(f"财务对账导出异常: {ex}", "ERROR")
+        except Exception:
+            _log_task_exception("财务对账导出异常")
         finally:
             if ok:
                 _package_after_task("finance", DETAIL_OUTPUT_DIR, before)
@@ -1928,7 +1946,7 @@ def api_download(request: Request, category: str = Query("tax"), rel_path: str =
     base = _resolve_category_dir(category)
     full = _safe_resolve_file(base, rel_path)
     filename = os.path.basename(full)
-    headers = {"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"}
+    headers = {"Content-Disposition": _content_disposition(filename)}
     return FileResponse(full, filename=filename, headers=headers)
 
 

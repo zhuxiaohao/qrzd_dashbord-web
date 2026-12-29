@@ -269,7 +269,7 @@ const filteredUnpaid = computed(() => {
 
     <AnalyticsRange :initial-days="90" initial-key="90d" :loading="loading" :data-as-of="data?.data_as_of || ''" @change="onPayRangeChange" @refresh="refresh">
       <template #actions>
-        <button class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中...' : '导出明细 Excel' }}</button>
+        <button class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中…' : '导出明细 Excel' }}</button>
       </template>
     </AnalyticsRange>
 
@@ -355,7 +355,7 @@ const filteredUnpaid = computed(() => {
           <div class="card-title"><Icon name="receipt" />未支付订单名单</div>
           <div class="pay-head-actions">
             <button class="btn-more" @click="openUnpaidDrawer">查看更多 <Icon name="chevron" :size="13" /></button>
-            <button class="btn-outline" :disabled="exportingUnpaid" @click="exportUnpaid">{{ exportingUnpaid ? '导出中...' : '导出明细 Excel' }}</button>
+            <button class="btn-outline" :disabled="exportingUnpaid" @click="exportUnpaid">{{ exportingUnpaid ? '导出中…' : '导出明细 Excel' }}</button>
           </div>
         </div>
         <div class="kpi-caption sub-note">按时间倒序展示最近 20 条（导出前 2000 条），手机号已脱敏。</div>
@@ -432,7 +432,7 @@ const filteredUnpaid = computed(() => {
       @search="kw => { drawer.q = kw; drawer.page = 1; loadUnpaidDrawer() }"
     >
       <template #tools>
-        <button class="btn-mini" :disabled="exportingUnpaid" @click="exportUnpaid">{{ exportingUnpaid ? '导出中...' : '导出明细 Excel' }}</button>
+        <button class="btn-mini" :disabled="exportingUnpaid" @click="exportUnpaid">{{ exportingUnpaid ? '导出中…' : '导出明细 Excel' }}</button>
       </template>
     </DataDrawer>
 

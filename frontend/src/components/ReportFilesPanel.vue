@@ -172,10 +172,10 @@ watch(() => state.running, (running, prev) => {
           :title="'下载本次任务全部输出：' + latestPkg.name"
           @click="onDownloadPackage(latestPkg)"
         >
-          <Icon name="box" :size="12" />{{ pkgBusy === latestPkg.rel_path ? '打包中...' : '打包下载' }}
+          <Icon name="box" :size="12" />{{ pkgBusy === latestPkg.rel_path ? '打包中…' : '打包下载' }}
         </button>
         <button class="btn-mini" type="button" :disabled="loading" @click="refresh">
-          <Icon name="refresh" :size="12" />刷新
+          <Icon name="refresh" :size="12" :class="{ 'spin-icon': loading }" />刷新
         </button>
         <button v-if="visibleFiles.length > (isTax ? 0 : 8)" class="btn-more" type="button" @click="drawerOpen = true; drawerPage = 1">
           查看全部 <Icon name="chevron" :size="13" />
@@ -210,7 +210,7 @@ watch(() => state.running, (running, prev) => {
               <span class="fmeta">{{ fmtSize(f.size) }} · {{ f.mtime }}</span>
             </div>
             <button type="button" class="final-dl-btn" :disabled="fileBusy.has(`${f.category || category}:${f.rel_path}`)" @click="onDownload(f)">
-              <Icon name="download" :size="12" />{{ fileBusy.has(`${f.category || category}:${f.rel_path}`) ? '下载中...' : '下载' }}
+              <Icon name="download" :size="12" />{{ fileBusy.has(`${f.category || category}:${f.rel_path}`) ? '下载中…' : '下载' }}
             </button>
           </div>
         </div>
@@ -230,7 +230,7 @@ watch(() => state.running, (running, prev) => {
               :disabled="!!pkgBusy"
               @click="onDownloadPackage(latestPkg)"
             >
-              <Icon name="download" :size="12" />{{ pkgBusy === latestPkg.rel_path ? '打包中...' : '打包下载' }}
+              <Icon name="download" :size="12" />{{ pkgBusy === latestPkg.rel_path ? '打包中…' : '打包下载' }}
             </button>
             <button
               v-if="packages.length > 1"
@@ -249,7 +249,7 @@ watch(() => state.running, (running, prev) => {
                   <span class="pkg-hname" :title="p.name">{{ p.name }}</span>
                   <span class="pkg-hmeta">{{ p.file_count != null ? p.file_count + ' 个文件 · ' : '' }}{{ fmtSize(p.size) }} · {{ p.mtime }}</span>
                   <button type="button" class="pkg-link" :disabled="!!pkgBusy" @click="onDownloadPackage(p)">
-                    {{ pkgBusy === p.rel_path ? '下载中...' : '下载' }}
+                    {{ pkgBusy === p.rel_path ? '下载中…' : '下载' }}
                   </button>
                 </div>
               </div>
@@ -294,7 +294,9 @@ watch(() => state.running, (running, prev) => {
                       <span class="fname" :title="f.name">{{ f.name }}</span>
                       <span class="fmeta">{{ fmtSize(f.size) }} · {{ f.mtime }}</span>
                     </div>
-                    <button type="button" class="file-dl-link" :disabled="fileBusy.has(`${f.category || category}:${f.rel_path}`)" @click="onDownload(f)">{{ fileBusy.has(`${f.category || category}:${f.rel_path}`) ? '下载中' : '下载' }}</button>
+                    <button type="button" class="file-dl-link" :disabled="fileBusy.has(`${f.category || category}:${f.rel_path}`)" @click="onDownload(f)">
+            <Icon v-if="fileBusy.has(`${f.category || category}:${f.rel_path}`)" name="spin" :size="12" class="spin-icon" />{{ fileBusy.has(`${f.category || category}:${f.rel_path}`) ? '下载中' : '下载' }}
+          </button>
                   </div>
                 </div>
                 <div v-if="llTaxFiles.length" class="channel-group">
@@ -305,7 +307,9 @@ watch(() => state.running, (running, prev) => {
                       <span class="fname" :title="f.name">{{ f.name }}</span>
                       <span class="fmeta">{{ fmtSize(f.size) }} · {{ f.mtime }}</span>
                     </div>
-                    <button type="button" class="file-dl-link" :disabled="fileBusy.has(`${f.category || category}:${f.rel_path}`)" @click="onDownload(f)">{{ fileBusy.has(`${f.category || category}:${f.rel_path}`) ? '下载中' : '下载' }}</button>
+                    <button type="button" class="file-dl-link" :disabled="fileBusy.has(`${f.category || category}:${f.rel_path}`)" @click="onDownload(f)">
+            <Icon v-if="fileBusy.has(`${f.category || category}:${f.rel_path}`)" name="spin" :size="12" class="spin-icon" />{{ fileBusy.has(`${f.category || category}:${f.rel_path}`) ? '下载中' : '下载' }}
+          </button>
                   </div>
                 </div>
                 <div v-if="otherTaxFiles.length" class="channel-group">
@@ -316,7 +320,9 @@ watch(() => state.running, (running, prev) => {
                       <span class="fname" :title="f.name">{{ f.name }}</span>
                       <span class="fmeta">{{ fmtSize(f.size) }} · {{ f.mtime }}</span>
                     </div>
-                    <button type="button" class="file-dl-link" :disabled="fileBusy.has(`${f.category || category}:${f.rel_path}`)" @click="onDownload(f)">{{ fileBusy.has(`${f.category || category}:${f.rel_path}`) ? '下载中' : '下载' }}</button>
+                    <button type="button" class="file-dl-link" :disabled="fileBusy.has(`${f.category || category}:${f.rel_path}`)" @click="onDownload(f)">
+            <Icon v-if="fileBusy.has(`${f.category || category}:${f.rel_path}`)" name="spin" :size="12" class="spin-icon" />{{ fileBusy.has(`${f.category || category}:${f.rel_path}`) ? '下载中' : '下载' }}
+          </button>
                   </div>
                 </div>
               </template>
@@ -337,7 +343,7 @@ watch(() => state.running, (running, prev) => {
             </span>
           </div>
           <button type="button" class="pkg-link" :disabled="!!pkgBusy" @click="onDownloadPackage(latestPkg)">
-            {{ pkgBusy === latestPkg.rel_path ? '打包中...' : '下载' }}
+            <Icon v-if="pkgBusy === latestPkg.rel_path" name="spin" :size="12" class="spin-icon" />{{ pkgBusy === latestPkg.rel_path ? '打包中…' : '下载' }}
           </button>
           <button
             v-if="packages.length > 1"
@@ -349,17 +355,19 @@ watch(() => state.running, (running, prev) => {
             历史 {{ packages.length }} 个 <Icon name="chevron" :size="12" :class="{ rotated: packagesOpen }" />
           </button>
         </div>
-        <Transition name="slide-down">
-          <div v-if="packagesOpen" class="pkg-history">
-            <div v-for="p in packages" :key="p.rel_path" class="pkg-history-item">
-              <span class="pkg-hname" :title="p.name">{{ p.name }}</span>
-              <span class="pkg-hmeta">{{ p.file_count != null ? p.file_count + ' 个文件 · ' : '' }}{{ fmtSize(p.size) }} · {{ p.mtime }}</span>
-              <button type="button" class="pkg-link" :disabled="!!pkgBusy" @click="onDownloadPackage(p)">
-                {{ pkgBusy === p.rel_path ? '下载中...' : '下载' }}
-              </button>
+        <div class="grid-collapse" :class="{ open: packagesOpen }" :aria-hidden="!packagesOpen" :inert="!packagesOpen || undefined">
+          <div class="grid-collapse-inner">
+            <div class="pkg-history">
+              <div v-for="p in packages" :key="p.rel_path" class="pkg-history-item">
+                <span class="pkg-hname" :title="p.name">{{ p.name }}</span>
+                <span class="pkg-hmeta">{{ p.file_count != null ? p.file_count + ' 个文件 · ' : '' }}{{ fmtSize(p.size) }} · {{ p.mtime }}</span>
+                <button type="button" class="pkg-link" :disabled="!!pkgBusy" @click="onDownloadPackage(p)">
+                  <Icon v-if="pkgBusy === p.rel_path" name="spin" :size="12" class="spin-icon" />{{ pkgBusy === p.rel_path ? '下载中…' : '下载' }}
+                </button>
+              </div>
             </div>
           </div>
-        </Transition>
+        </div>
       </div>
       <div v-if="loading && !visibleFiles.length" class="panel-skeleton" aria-hidden="true">
         <div class="skeleton-shimmer sk-bar"></div>
@@ -374,7 +382,9 @@ watch(() => state.running, (running, prev) => {
             <span class="fname" :title="f.name">{{ f.name }}</span>
             <span class="fmeta">{{ fmtSize(f.size) }} · {{ f.mtime }}</span>
           </div>
-          <button type="button" class="file-dl-link" :disabled="fileBusy.has(`${f.category || category}:${f.rel_path}`)" @click="onDownload(f)">{{ fileBusy.has(`${f.category || category}:${f.rel_path}`) ? '下载中' : '下载' }}</button>
+          <button type="button" class="file-dl-link" :disabled="fileBusy.has(`${f.category || category}:${f.rel_path}`)" @click="onDownload(f)">
+            <Icon v-if="fileBusy.has(`${f.category || category}:${f.rel_path}`)" name="spin" :size="12" class="spin-icon" />{{ fileBusy.has(`${f.category || category}:${f.rel_path}`) ? '下载中' : '下载' }}
+          </button>
         </div>
       </div>
     </template>
@@ -406,7 +416,7 @@ watch(() => state.running, (running, prev) => {
           :disabled="!!pkgBusy"
           @click="onDownloadPackage(latestPkg)"
         >
-          <Icon name="box" :size="12" />{{ pkgBusy === latestPkg.rel_path ? '打包中...' : '下载最近任务打包' }}
+          <Icon name="box" :size="12" />{{ pkgBusy === latestPkg.rel_path ? '打包中…' : '下载最近任务打包' }}
         </button>
       </template>
     </DataDrawer>

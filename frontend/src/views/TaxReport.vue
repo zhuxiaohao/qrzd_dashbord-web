@@ -8,6 +8,7 @@ const { state, launch } = useStore()
 const launching = ref(false)
 const pendingMode = ref('')
 const currentMode = computed(() => state.activeTaskMode)
+const TAX_MODE_LABELS = { all: '全部合并', abc: '农行渠道', ll: '连连渠道', merge: '汇总表' }
 const runStartLogId = computed(() => state.runStartLogId)
 const confirmDialogRef = ref(null)
 const cancelBtnRef = ref(null)
@@ -118,7 +119,7 @@ watch(() => state.running, (running, prev) => {
     <div class="pipeline-card">
       <div class="pipeline-head">
         <span class="pipeline-title">报送流水线</span>
-        <span class="pipeline-meta mono">{{ currentMode ? `模式：${currentMode.toUpperCase()}` : '待执行' }}</span>
+        <span class="pipeline-meta">{{ currentMode ? `模式：${TAX_MODE_LABELS[currentMode] || currentMode}` : '待执行' }}</span>
       </div>
       <div class="pipeline">
         <template v-for="(s, i) in PIPELINE" :key="s.key">
@@ -150,7 +151,7 @@ watch(() => state.running, (running, prev) => {
         >
           <Icon v-if="state.running || launching" name="spin" :size="14" class="spin-icon" />
           <Icon v-else name="play" :size="14" />
-          {{ state.running || launching ? '生成中...' : '生成并合并全量报送表' }}
+          {{ state.running || launching ? '生成中…' : '生成并合并全量报送表' }}
         </button>
       </div>
       <div class="tax-actions-secondary">

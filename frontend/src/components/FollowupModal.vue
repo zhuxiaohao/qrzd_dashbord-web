@@ -192,14 +192,14 @@ async function submit() {
                 <span>跟进备注</span>
                 <span class="mono fu-count">{{ note.length }}/500</span>
               </span>
-              <textarea v-model="note" class="fu-textarea" rows="3" maxlength="500" placeholder="记录联系结果、下一步计划..." />
+              <textarea v-model="note" class="fu-textarea" rows="3" maxlength="500" placeholder="记录联系结果、下一步计划…" />
             </label>
 
             <div class="fu-actions">
               <button class="btn-outline" type="button" :disabled="saving" @click="!saving && emit('close')">取消</button>
               <button class="btn-primary" type="button" :disabled="saving" @click="submit">
                 <Icon v-if="saving" name="spin" :size="14" class="spin-icon" />
-                {{ saving ? '保存中...' : '保存跟进' }}
+                {{ saving ? '保存中…' : '保存跟进' }}
               </button>
             </div>
 

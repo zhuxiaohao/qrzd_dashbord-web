@@ -226,7 +226,7 @@ onMounted(() => {
             <Icon name="chevron" :size="12" :class="{ 'chevron-open': seasonTipOpen }" />
           </button>
         </div>
-        <button class="btn-outline export-btn" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中...' : (hasFilter ? '导出筛选明细 Excel' : '导出明细 Excel') }}</button>
+        <button class="btn-outline export-btn" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中…' : (hasFilter ? '导出筛选明细 Excel' : '导出明细 Excel') }}</button>
       </div>
       <p v-if="seasonTipOpen" class="desc season-desc">
         商户长期无订单可能被渠道暂停交易。按最后有订单日期分级：提醒 30-59 天、重点关注 60-89 天、高风险 ≥90 天。

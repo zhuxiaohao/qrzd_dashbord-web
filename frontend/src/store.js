@@ -18,7 +18,7 @@ const state = reactive({
   merchants: [],
   merchantMapping: {},
   merchantCounts: { abc: 0, llpay: 0, both: 0, total: 0 },
-  merchantStatus: '正在连接数据库...',
+  merchantStatus: '正在连接数据库…',
   merchantSelection: '',
 
   // 任务运行状态
@@ -125,7 +125,7 @@ function resetBusinessState() {
   state.merchants = []
   state.merchantMapping = {}
   state.merchantCounts = { abc: 0, llpay: 0, both: 0, total: 0 }
-  state.merchantStatus = '正在连接数据库...'
+  state.merchantStatus = '正在连接数据库…'
   state.merchantSelection = ''
   state.config = null
   state.fileCache = { tax: [], detail: [], merged: [] }
@@ -242,7 +242,7 @@ function setCustomDate(which, value) {
 
 async function refreshMerchants() {
   const epoch = sessionEpoch
-  state.merchantStatus = '正在连接数据库...'
+  state.merchantStatus = '正在连接数据库…'
   try {
     const res = await api.getMerchants(true)
     if (!state.user || epoch !== sessionEpoch) return false

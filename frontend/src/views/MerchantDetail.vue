@@ -103,7 +103,7 @@ watch(() => state.running, (running, prev) => {
               v-model="state.merchantSelection"
               :options="state.merchants"
               all-label="【全部商户】 (导出两渠道所有商户)"
-              placeholder="输入商户名或渠道（农行/连连）筛选..."
+              placeholder="输入商户名或渠道（农行/连连）筛选…"
             />
             <button class="icon-btn" type="button" title="刷新商户列表" :disabled="refreshing" @click="onRefreshMerchants">
               <Icon name="refresh" :size="15" :class="{ 'spin-icon': refreshing }" />
@@ -141,7 +141,7 @@ watch(() => state.running, (running, prev) => {
       >
         <Icon v-if="state.running || launching" name="spin" :size="14" class="spin-icon" />
         <Icon v-else name="play" :size="14" />
-        {{ state.running || launching ? '导出中...' : '导出商户对账单 Excel' }}
+        {{ state.running || launching ? '导出中…' : '导出商户对账单 Excel' }}
       </button>
     </div>
   </div>
@@ -172,8 +172,8 @@ watch(() => state.running, (running, prev) => {
 .audit-formula {
   display: flex;
   align-items: center;
-  gap: 6px 8px;
-  flex-wrap: nowrap;
+  gap: 4px 8px;
+  flex-wrap: wrap;
   margin: 0 0 10px;
   padding: 7px 10px;
   border-radius: var(--radius-control);
@@ -181,7 +181,6 @@ watch(() => state.running, (running, prev) => {
   border: 1px solid var(--dark-border);
   color: var(--dark-text);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
-  overflow: hidden;
 }
 .formula-tag {
   font-size: 10px;

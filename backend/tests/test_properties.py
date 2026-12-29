@@ -276,7 +276,10 @@ class TestPropertyInvariants(unittest.TestCase):
     def test_pt13_dq_channel_conservation_and_tolerance(self):
         """PT-13: dq.py 校验容差已收紧为 0.01 并包含渠道加总守恒检查。"""
         import dq
-        with patch.object(dq, "_conn") as mock_conn:
+        from unittest.mock import MagicMock
+        lock_conn = MagicMock()
+        lock_conn.cursor.return_value.__enter__.return_value.fetchone.return_value = {"lk": 1}
+        with patch.object(dq, "_lock_conn", return_value=lock_conn), patch.object(dq, "_conn") as mock_conn:
             cur = mock_conn.return_value.cursor.return_value
             cur.fetchall.side_effect = [
                 [{"o0": 100, "g0": 1000.00, "oc": 99, "gc": 1000.00}],  # wide daily + channel sum (diff 1 -> FAIL!)

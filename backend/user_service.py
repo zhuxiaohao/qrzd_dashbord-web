@@ -53,6 +53,8 @@ def _validate_password(pw: str, label: str = "密码") -> str:
     s = str(pw or "")
     if len(s) < auth_service.MIN_PASSWORD_LEN or len(s) > auth_service.MAX_PASSWORD_LEN:
         raise ValueError(f"{label}长度须在 {auth_service.MIN_PASSWORD_LEN}-{auth_service.MAX_PASSWORD_LEN} 位之间")
+    if not (any(ch.isalpha() for ch in s) and any(ch.isdigit() for ch in s)):
+        raise ValueError(f"{label}须同时包含字母和数字")
     return s
 
 
@@ -308,7 +310,7 @@ def reset_password(actor: dict, user_id: int, new_password: str) -> dict:
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            cur.execute(f"SELECT id, username, is_superadmin FROM {USER_TABLE} WHERE id = %s LIMIT 1", (uid,))
+            cur.execute(f"SELECT id, username, is_superadmin FROM {USER_TABLE} WHERE id = %s LIMIT 1 FOR UPDATE", (uid,))
             target = cur.fetchone()
             if not target:
                 raise LookupError("账号不存在")
@@ -338,7 +340,7 @@ def delete_user(actor: dict, user_id: int) -> dict:
     try:
         with conn.cursor() as cur:
             cur.execute(
-                f"SELECT id, username, is_superadmin, status FROM {USER_TABLE} WHERE id = %s LIMIT 1",
+                f"SELECT id, username, is_superadmin, status FROM {USER_TABLE} WHERE id = %s LIMIT 1 FOR UPDATE",
                 (uid,),
             )
             target = cur.fetchone()
@@ -388,6 +390,8 @@ def change_own_password(actor: dict, old_password: str, new_password: str) -> di
             if not row:
                 raise LookupError("账号不存在")
             row = dict(row)
+            if int(row.get("status") if row.get("status") is not None else 0) != 1:
+                raise ValueError("账号已禁用，无法修改密码")
             if not auth_service.verify_password(old_password, row["password_salt"], row["password_hash"]):
                 raise ValueError("原密码错误")
             salt, pw_hash = auth_service.hash_password(new_pw)

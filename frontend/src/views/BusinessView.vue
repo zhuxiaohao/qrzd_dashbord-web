@@ -72,15 +72,15 @@ const heat = computed(() => {
   rows.forEach(r => { map[`${r.y}-${r.m}`] = r })
   return { years, max, map }
 })
-const HEAT_STEPS = ['#F1F5F9', '#DBEAFE', '#93C5FD', '#3B82F6', '#1D4ED8']
+const HEAT_STEPS = CHART_COLORS.heatSteps
 function heatStyle(y, m) {
   const r = heat.value.map[`${y}-${m}`]
-  if (!r) return { background: '#F8FAFC', color: '#CBD5E1' }
+  if (!r) return { background: 'var(--surface-subtle)', color: CHART_COLORS.slateLight }
   const ratio = r.orders / heat.value.max
   const step = ratio > 0.75 ? 4 : ratio > 0.55 ? 3 : ratio > 0.35 ? 2 : ratio > 0.15 ? 1 : 0
   return {
     background: HEAT_STEPS[step],
-    color: step >= 3 ? '#FFFFFF' : '#1E3A8A'
+    color: step >= 3 ? '#FFFFFF' : CHART_COLORS.heatLowText
   }
 }
 function heatVal(y, m) {
@@ -149,7 +149,9 @@ const hourlyOption = computed(() => {
       @change="onRangeChange" @refresh="refresh"
     >
       <template #actions>
-        <button class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中...' : '导出明细 Excel' }}</button>
+        <button class="btn-outline" :disabled="exporting" @click="exportExcel">
+          <Icon v-if="exporting" name="spin" :size="13" class="spin-icon" />{{ exporting ? '导出中…' : '导出明细 Excel' }}
+        </button>
       </template>
     </AnalyticsRange>
 
@@ -182,7 +184,7 @@ const hourlyOption = computed(() => {
         <div class="chart-head">
           <div>
             <div class="card-title"><Icon name="calendar" :size="16" />月度销售热力（年 × 月）</div>
-            <div class="card-desc">悬停单元格放大高亮 · 春秋开学季峰值一目了然</div>
+            <div class="card-desc">按月对比历年订单分布，直观呈现春秋开学季峰值</div>
           </div>
           <div class="hm-legend">
             <span>低</span>

@@ -317,24 +317,24 @@ function onProvinceBarClick(params) {
 
     <AnalyticsRange :initial-days="90" initial-key="90d" :loading="loading" :data-as-of="data?.data_as_of || ''" @change="onRegionRangeChange" @refresh="refresh">
       <template #actions>
-        <button class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中...' : '导出明细 Excel' }}</button>
+        <button class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中…' : '导出明细 Excel' }}</button>
       </template>
     </AnalyticsRange>
 
-    <template v-if="!data && loading">
-      <SkeletonBlock preset="kpi" :count="4" />
-      <SkeletonBlock preset="charts8_4" height="380px" />
-    </template>
-    <EmptyState
-      v-else-if="!data && !loading"
-      title="区域数据暂不可用"
-      description="请检查网络后重试加载区域分析数据"
-      retry
-      @retry="load"
-    />
-
-    <template v-else-if="data">
-      <div class="analytics-body" :class="{ 'is-refetching': loading }">
+    <Transition name="panel-reveal" mode="out-in">
+      <div v-if="!data && loading" key="reg-skel" class="page-stack">
+        <SkeletonBlock preset="kpi" :count="4" />
+        <SkeletonBlock preset="charts8_4" height="380px" />
+      </div>
+      <EmptyState
+        v-else-if="!data && !loading"
+        key="reg-empty"
+        title="区域数据暂不可用"
+        description="请检查网络后重试加载区域分析数据"
+        retry
+        @retry="load"
+      />
+      <div v-else-if="data" key="reg-body" class="analytics-body" :class="{ 'is-refetching': loading }">
       <div class="kpi-grid region-kpis">
         <KpiCard
           v-for="(k, i) in kpis"
@@ -446,7 +446,7 @@ function onProvinceBarClick(params) {
         </Transition>
       </div>
       </div>
-    </template>
+    </Transition>
 
     <DataDrawer
       :open="drawer.open"

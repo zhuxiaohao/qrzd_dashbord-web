@@ -172,7 +172,7 @@ const ALL_NAV_GROUPS = [
     key: 'reports',
     title: '报表与导出',
     items: [
-      { key: 'tax', label: '税局报送', icon: 'shield' },
+      { key: 'tax', label: '税局报送', icon: 'file' },
       { key: 'detail', label: '商户明细对账', icon: 'receipt' },
       { key: 'finance', label: '财务对账导出', icon: 'file' }
     ]
@@ -506,13 +506,15 @@ async function submitChangePassword() {
       <div class="boot-bars" aria-hidden="true">
         <i></i><i></i><i></i>
       </div>
-      <span>正在加载征订运营数据中心...</span>
+      <span>正在加载征订运营数据中心…</span>
     </div>
   </div>
 
   <Login v-else-if="!state.user" />
 
-  <ScreenView v-else-if="current === 'screen'" @exit="exitScreen" />
+  <Transition v-else-if="current === 'screen'" name="fade" mode="out-in">
+    <ScreenView @exit="exitScreen" />
+  </Transition>
 
   <div v-else class="app-shell" :class="{ 'sidebar-collapsed': sidebarCollapsed }">
     <Transition name="fade">
@@ -612,7 +614,7 @@ async function submitChangePassword() {
           </button>
           <div class="topbar-title-group">
             <span class="crumb-group">{{ currentGroup.title }}</span>
-            <span class="crumb-sep">›</span>
+            <span class="crumb-sep" aria-hidden="true">›</span>
             <h1>{{ currentNav.label }}</h1>
           </div>
           <div class="topbar-right">
@@ -636,7 +638,7 @@ async function submitChangePassword() {
         <Transition name="view-fade" mode="out-in">
           <div v-if="!visibleNav.length" class="card empty-perm-card" key="no-perm">
             <h2>暂无已授权菜单</h2>
-            <p>当前账号尚未分配任何菜单权限，请联系超级管理员在「用户管理」中配置。</p>
+            <p>当前账号尚未分配任何菜单权限，请联系超级管理员在「账号与权限」中配置。</p>
           </div>
           <div v-else class="content-inner" :key="current">
             <Dashboard v-if="current === 'dashboard'" @navigate="navigate" />
@@ -700,8 +702,8 @@ async function submitChangePassword() {
             <div class="pwd-actions">
               <button class="btn-outline" type="button" :disabled="pwdSaving" @click="closePwdModal()">取消</button>
               <button class="btn-primary" type="submit" :disabled="pwdSaving" :aria-busy="pwdSaving">
-                <Icon v-if="pwdSaving" name="spin" :size="14" />
-                {{ pwdSaving ? '提交中...' : '确认修改' }}
+                <Icon v-if="pwdSaving" name="spin" :size="14" class="spin-icon" />
+                {{ pwdSaving ? '提交中…' : '确认修改' }}
               </button>
             </div>
           </form>

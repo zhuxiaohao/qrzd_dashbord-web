@@ -78,7 +78,7 @@ const ORBIT_MODULES = [
   }
 ]
 
-const SUMMARY_BULLETS = ['18 页实时分析视图', '农行 · 连连双渠道对账', 'T-1 宽表 + 毫秒级快照']
+const SUMMARY_BULLETS = ['19 个业务分析与报表视图', '农行 · 连连双渠道对账', '每日同步最新数据，核心指标即时呈现']
 const activeModule = computed(() => ORBIT_MODULES[activeIdx.value] || ORBIT_MODULES[0])
 
 /** 选择星环聚焦模块，并按最短圆弧路径旋转雷达扇束 */
@@ -607,7 +607,7 @@ onUnmounted(() => {
 
             <button type="submit" class="g-submit" :disabled="submitting" :aria-busy="submitting">
               <Icon v-if="submitting" name="spin" :size="15" class="spin-icon" />
-              <span>{{ submitting ? '正在验证身份...' : '登 录' }}</span>
+              <span>{{ submitting ? '正在验证身份…' : '登录' }}</span>
             </button>
           </form>
 
@@ -843,7 +843,7 @@ onUnmounted(() => {
   width: 32px;
   height: 32px;
   flex-shrink: 0;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-inner);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1091,7 +1091,7 @@ onUnmounted(() => {
 @media (max-width: 1024px) {
   .login-stage { grid-template-columns: minmax(0, 1fr); max-width: 520px; gap: 20px; }
   .login-showcase { gap: 14px; }
-  .login-orbital-stage, .login-telemetry-readout { display: none; }
+  .login-orbital-stage, .login-telemetry-readout, .login-module-pills { display: none; }
   .login-dock { max-width: 100%; }
 }
 @media (max-width: 768px) {

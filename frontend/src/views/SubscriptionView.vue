@@ -352,7 +352,7 @@ const filteredUnrenewed = computed(() => {
 
     <AnalyticsRange :initial-days="365" initial-key="365d" :loading="loading" :data-as-of="data?.data_as_of || ''" @change="onRangeChange" @refresh="refresh">
       <template #actions>
-        <button class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中...' : '导出明细 Excel' }}</button>
+        <button class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中…' : '导出明细 Excel' }}</button>
       </template>
     </AnalyticsRange>
 
@@ -444,7 +444,7 @@ const filteredUnrenewed = computed(() => {
               </option>
             </select>
             <button class="btn-more" type="button" :disabled="!selectedMonth" @click="openUnrenewedDrawer">查看更多 <Icon name="chevron" :size="13" /></button>
-            <button class="btn-outline" :disabled="!selectedMonth || exportingUnrenewed" @click="exportUnrenewed">{{ exportingUnrenewed ? '导出中...' : '导出明细 Excel' }}</button>
+            <button class="btn-outline" :disabled="!selectedMonth || exportingUnrenewed" @click="exportUnrenewed">{{ exportingUnrenewed ? '导出中…' : '导出明细 Excel' }}</button>
           </div>
         </div>
         <div class="kpi-caption sub-note">展示按期满日排序的前 200 条（导出前 2000 条），手机号已脱敏。</div>
@@ -546,7 +546,7 @@ const filteredUnrenewed = computed(() => {
       @search="kw => { unrenewedDrawer.q = kw; unrenewedDrawer.page = 1; loadUnrenewedDrawer() }"
     >
       <template #tools>
-        <button class="btn-mini" :disabled="!selectedMonth || exportingUnrenewed" @click="exportUnrenewed">{{ exportingUnrenewed ? '导出中...' : '导出明细 Excel' }}</button>
+        <button class="btn-mini" :disabled="!selectedMonth || exportingUnrenewed" @click="exportUnrenewed">{{ exportingUnrenewed ? '导出中…' : '导出明细 Excel' }}</button>
       </template>
     </DataDrawer>
 

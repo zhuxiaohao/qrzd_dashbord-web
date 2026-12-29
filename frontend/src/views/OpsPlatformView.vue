@@ -227,7 +227,7 @@ const healthKpis = computed(() => {
   const abnormal = audit.value.filter(l => Number(l.status_code) >= 400).length
   return [
     {
-      label: 'DQ 通过率',
+      label: '数据质量通过率',
       value: passRate === null ? '—' : Number(passRate.toFixed(1)),
       unit: passRate === null ? '' : '%',
       decimals: 1,
@@ -237,7 +237,7 @@ const healthKpis = computed(() => {
       caption: dq.value?.check_date ? `校验日 ${dq.value.check_date}` : '等待每日 02:00 校验'
     },
     {
-      label: 'Worker 心跳',
+      label: '后台任务状态',
       value: isAdmin.value ? (schedPending ? '—' : (workerAlive ? '在线' : '离线')) : '—',
       icon: 'server',
       pulse: isAdmin.value && !schedPending && !workerAlive,
@@ -278,6 +278,13 @@ const visibleAudit = computed(() => {
   return audit.value
 })
 
+const JOB_LABELS = {
+  daily_refresh: '昨日全量增量刷新',
+  today_refresh: '当日高频补刷',
+  recent_repair: '近 7 天回溯修复',
+  weekly_report: '经营周报生成',
+  monthly_report: '经营月报生成'
+}
 const schedTasks = computed(() => {
   const s = sched.value
   if (!s) return []
@@ -330,7 +337,7 @@ onMounted(loadAll)
       <div class="ops-top-title"><Icon name="server" :size="17" />系统健康总览</div>
       <button class="btn-outline" :disabled="refreshing" @click="loadAll">
         <Icon name="refresh" :size="14" :class="{ 'spin-icon': refreshing }" />
-        {{ refreshing ? '刷新中...' : '全局刷新' }}
+        {{ refreshing ? '刷新中…' : '全局刷新' }}
       </button>
     </div>
     <div class="kpi-grid ops-health">
@@ -371,7 +378,7 @@ onMounted(loadAll)
             <span class="muted mono">数据日：{{ dq.check_date }}</span>
             <button v-if="isAdmin" class="btn-outline" :disabled="reportBusy === 'dq'" @click="runDq">
               <Icon v-if="reportBusy === 'dq'" name="spin" :size="13" class="spin-icon" />
-              {{ reportBusy === 'dq' ? '校验中...' : '手动校验' }}
+              {{ reportBusy === 'dq' ? '校验中…' : '手动校验' }}
             </button>
           </div>
           <div class="table-scroll table-sticky-first">
@@ -384,7 +391,7 @@ onMounted(loadAll)
                   <td>{{ c.check_name }}</td>
                   <td class="num">{{ fmtVal(c.wide_value) }}</td>
                   <td class="num">{{ fmtVal(c.live_value) }}</td>
-                  <td class="num" :class="{ 'diff-bad': Number(c.diff_value || 0) !== 0 }">{{ fmtVal(c.diff_value) }}</td>
+                  <td class="num" :class="{ 'diff-bad': !c.ok }">{{ fmtVal(c.diff_value) }}</td>
                   <td><span class="pill" :class="c.ok ? 'ok' : 'bad'">{{ c.ok ? '通过' : '异常' }}</span></td>
                   <td class="muted mono">{{ c.checked_at || dq.check_date }}</td>
                 </tr>
@@ -412,11 +419,11 @@ onMounted(loadAll)
           <div v-if="isOps" class="gen-row">
             <button class="btn-primary" :disabled="!!reportBusy" @click="genReport('weekly')">
               <Icon v-if="reportBusy === 'weekly'" name="spin" :size="13" class="spin-icon" />
-              {{ reportBusy === 'weekly' ? '生成中...' : '生成经营周报' }}
+              {{ reportBusy === 'weekly' ? '生成中…' : '生成经营周报' }}
             </button>
             <button class="btn-outline" :disabled="!!reportBusy" @click="genReport('monthly')">
               <Icon v-if="reportBusy === 'monthly'" name="spin" :size="13" class="spin-icon" />
-              {{ reportBusy === 'monthly' ? '生成中...' : '生成经营月报' }}
+              {{ reportBusy === 'monthly' ? '生成中…' : '生成经营月报' }}
             </button>
           </div>
           <div v-if="reports.length" class="table-scroll table-sticky-first">
@@ -463,7 +470,7 @@ onMounted(loadAll)
           <span class="muted mono" v-else-if="sched.mode === 'web(no-scheduler)'">Web 不内嵌调度</span>
         </div>
         <div v-for="j in sched.jobs || []" :key="j.id" class="sub-panel stat">
-          <span class="stat-label mono">{{ j.id }}</span>
+          <span class="stat-label" :title="j.id">{{ JOB_LABELS[j.id] || j.id }}</span>
           <b>下次执行</b>
           <span class="muted mono">{{ j.next_run_time || '—' }}</span>
         </div>
@@ -481,16 +488,18 @@ onMounted(loadAll)
         <div class="card-title"><Icon name="receipt" :size="16" />操作审计日志</div>
         <button class="btn-more" type="button" @click="openAuditDrawer">查看更多 <Icon name="chevron" :size="13" /></button>
       </div>
-      <div class="seg-track audit-filters" role="group" aria-label="审计日志筛选">
-        <button
-          v-for="f in AUDIT_FILTERS"
-          :key="f.key"
-          type="button"
-          class="seg-btn"
-          :class="{ active: auditFilter === f.key }"
-          :aria-pressed="auditFilter === f.key"
-          @click="auditFilter = f.key"
-        >{{ f.label }}</button>
+      <div class="audit-filter-bar">
+        <div class="seg-track audit-filters" role="group" aria-label="审计日志筛选">
+          <button
+            v-for="f in AUDIT_FILTERS"
+            :key="f.key"
+            type="button"
+            class="seg-btn"
+            :class="{ active: auditFilter === f.key }"
+            :aria-pressed="auditFilter === f.key"
+            @click="auditFilter = f.key"
+          >{{ f.label }}</button>
+        </div>
         <span class="muted audit-scope-hint">近 100 条内筛选</span>
       </div>
       <SkeletonBlock v-if="auditLoading" preset="table" :count="5" />
@@ -575,17 +584,18 @@ onMounted(loadAll)
 .dq-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 12px; }
 .pill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: var(--radius-pill); font-size: 11px; font-weight: 500; white-space: nowrap; }
 .pill.ok { background: var(--status-ok-bg); color: var(--status-ok); border: 1px solid var(--status-ok-border); }
-.pill.bad { background: var(--status-err-bg); color: var(--status-err); border: 1px solid var(--status-err-border); }
+.pill.bad { background: var(--status-err-bg); color: var(--status-err-text); border: 1px solid var(--status-err-border); }
 .gen-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
-.diff-bad { color: var(--status-err); font-weight: 600; }
+.diff-bad { color: var(--status-err-text); font-weight: 600; }
 .sched-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
 .sched-grid > * { min-width: 0; }
 .stat { display: flex; flex-direction: column; gap: 4px; font-size: 12px; padding: 12px 14px; }
 .stat-label { color: var(--text-muted); font-size: 11px; }
 .ok-text { color: var(--status-ok); }
-.bad-text { color: var(--status-err); }
-.audit-filters { margin-bottom: 12px; display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.audit-scope-hint { padding-left: 4px; }
+.bad-text { color: var(--status-err-text); }
+.audit-filter-bar { margin-bottom: 12px; display: flex; align-items: center; gap: var(--gap-sm); flex-wrap: wrap; }
+.audit-filters { display: inline-flex; align-items: center; }
+.audit-scope-hint { white-space: nowrap; }
 .method-pill, .status-pill {
   display: inline-block;
   padding: 2px 8px;
@@ -596,9 +606,9 @@ onMounted(loadAll)
 }
 .m-get { background: var(--surface-hover); color: var(--text-muted); }
 .m-post { background: var(--primary-soft); color: var(--primary); }
-.m-delete { background: var(--status-err-bg); color: var(--status-err); }
+.m-delete { background: var(--status-err-bg); color: var(--status-err-text); }
 .s-ok { background: var(--status-ok-bg); color: var(--status-ok); }
-.s-err { background: var(--status-err-bg); color: var(--status-err); }
+.s-err { background: var(--status-err-bg); color: var(--status-err-text); }
 .s-muted { background: var(--surface-hover); color: var(--text-muted); }
 @media (max-width: 1024px) {
   .ops-health { grid-template-columns: repeat(2, minmax(0, 1fr)); }

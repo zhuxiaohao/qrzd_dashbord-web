@@ -110,7 +110,7 @@ const trendOption = computed(() => {
       },
       {
         name: 'GMV', type: 'bar', yAxisIndex: 1, data: t.map(x => x.gmv), barMaxWidth: 12,
-        itemStyle: { color: verticalGradient('rgba(99,102,241,0.9)', 'rgba(99,102,241,0.25)'), borderRadius: [4, 4, 0, 0] }
+        itemStyle: { color: verticalGradient(CHART_COLORS.indigoTop, CHART_COLORS.indigoBot), borderRadius: [6, 6, 0, 0] }
       }
     ]
   }
@@ -133,7 +133,7 @@ const channelOption = computed(() => {
       textVerticalAlign: 'middle',
       textStyle: {
         rich: {
-          val: { color: '#F8FAFC', fontSize: valFontSize, fontWeight: 600, fontFamily: MONO_FONT, lineHeight: valFontSize + 6, align: 'center' },
+          val: { color: CHART_COLORS.tooltipText, fontSize: valFontSize, fontWeight: 600, fontFamily: MONO_FONT, lineHeight: valFontSize + 6, align: 'center' },
           lbl: { color: darkText, fontSize: 11, lineHeight: 16, align: 'center' }
         }
       }
@@ -142,7 +142,7 @@ const channelOption = computed(() => {
       type: 'pie', radius: ['52%', '72%'], center: ['50%', '44%'],
       padAngle: 2,
       label: { show: false },
-      itemStyle: { borderColor: '#0B1220', borderWidth: 2, borderRadius: 6 },
+      itemStyle: { borderColor: 'var(--dark-bg)', borderWidth: 2, borderRadius: 6 },
       emphasis: { scale: true, scaleSize: 5 },
       data: ch.map(x => ({ name: x.name, value: x.orders }))
     }]
@@ -168,9 +168,9 @@ const hourlyOption = computed(() => {
       type: 'bar', data: h.map(x => ({
         value: x.orders,
         itemStyle: {
-          color: max && x.orders === max ? CYAN : verticalGradient('rgba(99,102,241,0.8)', 'rgba(99,102,241,0.2)'),
-          borderRadius: [4, 4, 0, 0],
-          shadowColor: max && x.orders === max ? 'rgba(34,211,238,0.45)' : 'transparent',
+          color: max && x.orders === max ? CYAN : verticalGradient(CHART_COLORS.indigoMidTop, CHART_COLORS.indigoMidBot),
+          borderRadius: [6, 6, 0, 0],
+          shadowColor: max && x.orders === max ? CHART_COLORS.cyanGlow : 'transparent',
           shadowBlur: max && x.orders === max ? 10 : 0
         }
       })), barMaxWidth: 12
@@ -322,13 +322,16 @@ onUnmounted(() => {
           <div class="countdown-fill" :style="{ transform: countdownScale }"></div>
         </div>
       </div>
-      <div v-if="syncWarning" class="sync-warning-bar" role="status">
-        <Icon name="alert" :size="13" />
-        <span>{{ syncWarning }}</span>
-        <button type="button" class="sync-close" aria-label="关闭同步提示" @click="syncWarning = ''">×</button>
-      </div>
+      <Transition name="slide-down">
+        <div v-if="syncWarning" class="sync-warning-bar" role="status">
+          <Icon name="alert" :size="13" />
+          <span>{{ syncWarning }}</span>
+          <button type="button" class="sync-close" aria-label="关闭同步提示" @click="syncWarning = ''">×</button>
+        </div>
+      </Transition>
 
-      <template v-if="data">
+      <Transition name="fade" mode="out-in">
+      <div v-if="data" key="screen-ready" class="screen-ready-wrap">
         <div class="screen-kpi-row">
           <div class="screen-kpi corner-card stagger-in" v-for="(k, idx) in kpis" :key="k.label" :class="'tone-' + k.tone" :style="{ '--i': idx }">
             <div class="s-k-label">{{ k.label }}</div>
@@ -370,9 +373,9 @@ onUnmounted(() => {
             </div>
           </div>
         </div>
-      </template>
+      </div>
 
-      <div v-else class="screen-dark-loading">
+      <div v-else key="screen-loading" class="screen-dark-loading">
         <div v-if="error" class="screen-error">
           <Icon name="alert" :size="18" />
           <span>{{ error }}</span>
@@ -394,24 +397,32 @@ onUnmounted(() => {
           </div>
         </template>
       </div>
+      </Transition>
     </div>
   </div>
 </template>
 
 <style scoped>
+.screen-ready-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(10px, 1.1vw, 16px);
+}
 .screen-flagship {
   background:
     radial-gradient(ellipse 70% 42% at 50% -12%, rgba(34, 211, 238, 0.14), transparent 70%),
     radial-gradient(ellipse 50% 36% at 88% 4%, rgba(99, 102, 241, 0.16), transparent 70%),
     radial-gradient(ellipse 40% 30% at 10% 96%, rgba(37, 99, 235, 0.1), transparent 70%),
-    #060B16;
+    var(--dark-deep-bg);
 }
 .screen-flagship .screen-stage {
   position: relative;
   background:
     radial-gradient(circle, rgba(148, 163, 184, 0.12) 1px, transparent 1px) 0 0 / 28px 28px,
     transparent;
-  color: #E2E8F0;
+  color: var(--dark-text-sub);
 }
 .screen-flagship .screen-header {
   position: relative;
@@ -420,7 +431,7 @@ onUnmounted(() => {
 }
 .screen-title-dot {
   box-shadow: 0 0 10px rgba(34, 211, 238, 0.9);
-  background: #22D3EE;
+  background: var(--accent-cyan);
 }
 .countdown-track {
   position: absolute;
@@ -428,14 +439,14 @@ onUnmounted(() => {
   right: 0;
   bottom: -1px;
   height: 2px;
-  background: rgba(34, 211, 238, 0.1);
+  background: var(--accent-cyan-soft);
   overflow: hidden;
 }
 .countdown-fill {
   height: 100%;
   width: 100%;
   transform-origin: left center;
-  background: linear-gradient(90deg, #22D3EE, #6366F1);
+  background: linear-gradient(90deg, var(--accent-cyan), var(--accent-indigo));
   box-shadow: 0 0 8px rgba(34, 211, 238, 0.7);
   transition: transform 250ms linear;
 }
@@ -444,11 +455,11 @@ onUnmounted(() => {
   align-items: center;
   gap: 6px;
   font-size: 11px;
-  color: #67E8F9;
+  color: var(--accent-cyan-text);
   padding: 3px 10px;
   border-radius: var(--radius-pill);
-  background: rgba(34, 211, 238, 0.1);
-  border: 1px solid rgba(34, 211, 238, 0.24);
+  background: var(--accent-cyan-soft);
+  border: 1px solid var(--accent-cyan-border);
 }
 .sync-warning-bar {
   display: flex;
@@ -456,9 +467,9 @@ onUnmounted(() => {
   gap: 6px;
   padding: 6px 12px;
   border-radius: var(--radius-control);
-  background: rgba(245, 158, 11, 0.14);
-  border: 1px solid rgba(245, 158, 11, 0.36);
-  color: #FCD34D;
+  background: var(--dark-warn-bg);
+  border: 1px solid var(--dark-warn-border);
+  color: var(--dark-warn-text);
   font-size: 12px;
 }
 .sync-close {
@@ -477,19 +488,19 @@ onUnmounted(() => {
   gap: 5px;
   border-color: rgba(148, 163, 184, 0.28);
   background: rgba(15, 23, 42, 0.5);
-  color: #CBD5E1;
+  color: var(--dark-text-body);
 }
-.screen-exit:hover:not(:disabled) { border-color: #22D3EE; color: #FFFFFF; }
+.screen-exit:hover:not(:disabled) { border-color: var(--accent-cyan); color: var(--text-on-primary); }
 .screen-exit:disabled { opacity: 0.6; cursor: not-allowed; }
 
 .screen-flagship .screen-kpi,
 .screen-flagship .screen-card {
   position: relative;
-  background: rgba(17, 26, 46, 0.72);
-  border: 1px solid rgba(148, 163, 184, 0.16);
+  background: var(--dark-glass-bg);
+  border: 1px solid var(--dark-line-soft);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.24);
+  box-shadow: var(--dark-card-shadow);
 }
 .corner-card::before,
 .corner-card::after {
@@ -501,13 +512,13 @@ onUnmounted(() => {
   border-color: rgba(34, 211, 238, 0.75);
   border-style: solid;
 }
-.corner-card::before { top: 4px; left: 4px; border-width: 1.5px 0 0 1.5px; border-top-left-radius: var(--radius-badge); }
-.corner-card::after { right: 4px; bottom: 4px; border-width: 0 1.5px 1.5px 0; border-bottom-right-radius: var(--radius-badge); }
+.corner-card::before { top: 4px; left: 4px; border-width: 1.5px 0 0 1.5px; border-top-left-radius: var(--radius-control); }
+.corner-card::after { right: 4px; bottom: 4px; border-width: 0 1.5px 1.5px 0; border-bottom-right-radius: var(--radius-control); }
 .screen-flagship .s-card-title {
-  color: #E2E8F0;
+  color: var(--dark-text-sub);
   font-weight: 600;
   padding-left: 10px;
-  border-left: 2px solid #22D3EE;
+  border-left: 2px solid var(--accent-cyan);
 }
 .screen-flagship .s-k-value {
   font-size: clamp(20px, 1.95vw, 30px);
@@ -515,8 +526,8 @@ onUnmounted(() => {
   -webkit-background-clip: text;
   color: transparent;
 }
-.tone-cyan .s-k-value { background-image: linear-gradient(135deg, #E0F2FE, #22D3EE); }
-.tone-blue .s-k-value { background-image: linear-gradient(135deg, #DBEAFE, #60A5FA); }
+.tone-cyan .s-k-value { background-image: linear-gradient(135deg, #E0F2FE, var(--accent-cyan)); }
+.tone-blue .s-k-value { background-image: linear-gradient(135deg, #DBEAFE, var(--dark-accent)); }
 .tone-indigo .s-k-value { background-image: linear-gradient(135deg, #E0E7FF, #818CF8); }
 .tone-violet .s-k-value { background-image: linear-gradient(135deg, #F3E8FF, #C084FC); }
 .screen-dark-loading { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: clamp(10px, 1.1vw, 16px); }
@@ -527,9 +538,9 @@ onUnmounted(() => {
   gap: 12px;
   padding: 18px;
   border-radius: var(--radius-card);
-  background: rgba(220, 38, 38, 0.12);
-  border: 1px solid rgba(248, 113, 113, 0.35);
-  color: #FCA5A5;
+  background: var(--dark-err-bg);
+  border: 1px solid var(--dark-err-border);
+  color: var(--dark-err-text);
   font-size: 14px;
 }
 .sk-dark-label,

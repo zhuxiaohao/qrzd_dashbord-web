@@ -144,7 +144,7 @@ watch(() => state.running, (running, prev) => {
       >
         <Icon v-if="state.running || launching" name="spin" :size="14" class="spin-icon" />
         <Icon v-else name="play" :size="14" />
-        {{ state.running || launching ? '导出中...' : '导出财务双渠道对账单' }}
+        {{ state.running || launching ? '导出中…' : '导出财务双渠道对账单' }}
       </button>
     </div>
   </div>
@@ -227,7 +227,7 @@ watch(() => state.running, (running, prev) => {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.chip-sub { font-size: 11px; color: var(--text-muted); padding-left: 11px; }
+.chip-sub { font-size: 11px; color: var(--text-muted); }
 .chip-all .chip-name { color: var(--primary); }
 @media (max-width: 768px) {
   .info-grid .v { min-width: 0; }

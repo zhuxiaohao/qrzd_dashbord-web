@@ -4,7 +4,7 @@ import os
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pandas as pd
 
@@ -23,7 +23,10 @@ import scheduler  # noqa: E402
 
 class TestV2Fixes(unittest.TestCase):
     def test_v2_data_01_weekly_report_status_keys(self):
-        with patch.object(report_service, "generate", return_value={"file": "w.xlsx", "ok": True}), \
+        lock_conn = MagicMock()
+        lock_conn.cursor.return_value.__enter__.return_value.fetchone.return_value = {"lk": 1}
+        with patch.object(core_service, "get_db_connection", return_value=lock_conn), \
+             patch.object(report_service, "generate", return_value={"file": "w.xlsx", "ok": True}), \
              patch.object(scheduler, "_persist_state"):
             scheduler.run_weekly_report()
             st = scheduler.status()
@@ -53,8 +56,11 @@ class TestV2Fixes(unittest.TestCase):
             self.assertTrue(str(read_df.loc[0, "备注"]).startswith("'="))
 
     def test_v2_be_05_report_service_cleans_part_on_error(self):
+        lock_conn = MagicMock()
+        lock_conn.cursor.return_value.__enter__.return_value.fetchone.return_value = {"lk": 1}
         with tempfile.TemporaryDirectory() as tmp:
-            with patch.object(report_service, "REPORT_DIR", tmp), \
+            with patch.object(report_service, "_lock_conn", return_value=lock_conn), \
+                 patch.object(report_service, "REPORT_DIR", tmp), \
                  patch.object(report_service.stats_service, "get_business_analytics", return_value={
                      "summary": {"orders": 1, "gmv": 1, "users": 1, "avg_order_value": 1, "orders_per_user": 1, "refund_rate": 0},
                      "compare": {},

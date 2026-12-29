@@ -4,18 +4,15 @@ export function useCountUp(sourceGetter, options = {}) {
   const { duration = 520, decimals = 0 } = options
   const display = ref(0)
   let rafId = 0
-  let initialized = false
 
   function animateTo(targetVal) {
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0 }
     const target = Number(targetVal)
     const dec = Math.max(0, Number(toValue(decimals)) || 0)
     if (!Number.isFinite(target)) {
-      initialized = false
       display.value = 0
       return
     }
-    initialized = true
     if (duration <= 0) {
       display.value = Number(target.toFixed(dec))
       return

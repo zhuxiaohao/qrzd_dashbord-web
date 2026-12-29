@@ -531,7 +531,8 @@ def generate_identity(adapter, start_date, end_date, db_config,
         ]
         df_out = pd.DataFrame(data_rows).reindex(columns=core.ID_HEADERS)
         out_file = os.path.join(output_dir, adapter.identity_file)
-        core.save_standard_csv(core.ID_META, df_out, core.ID_HEADERS, out_file, encoding="gbk", log=log)
+        if not core.save_standard_csv(core.ID_META, df_out, core.ID_HEADERS, out_file, encoding="gbk", log=log):
+            return False
         return out_file
     finally:
         conn.close()
@@ -573,7 +574,8 @@ def generate_income(adapter, start_date, end_date, db_config, output_dir=None, l
         else:
             fn = f"{adapter.income_file_prefix}-《平台内的经营者和从业人员收入信息报送表》导入模板.csv"
         out_file = os.path.join(output_dir, fn)
-        core.save_standard_csv(core.INC_META, df_out, core.INC_HEADERS, out_file, encoding="gbk", log=log)
+        if not core.save_standard_csv(core.INC_META, df_out, core.INC_HEADERS, out_file, encoding="gbk", log=log):
+            return False
         return out_file
     finally:
         conn.close()

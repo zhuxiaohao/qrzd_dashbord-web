@@ -509,7 +509,7 @@ onUnmounted(() => {
               class="ipt users-search"
               type="text"
               aria-label="搜索账号、姓名或备注"
-              placeholder="搜索账号、姓名或备注..."
+              placeholder="搜索账号、姓名或备注…"
               @input="onSearchInput"
               @keyup.enter="if (searchTimer) clearTimeout(searchTimer); page = 1; loadUsers()"
             />
@@ -598,7 +598,7 @@ onUnmounted(() => {
                     :disabled="!!disableToggleReason(row) || togglingIds.has(row.id)"
                     :title="disableToggleReason(row) || (row.status === 1 ? '禁用该账号' : '启用该账号')"
                     @click="toggleUserStatus(row)"
-                  >{{ togglingIds.has(row.id) ? '处理中...' : (row.status === 1 ? '禁用' : '启用') }}</button>
+                  >{{ togglingIds.has(row.id) ? '处理中…' : (row.status === 1 ? '禁用' : '启用') }}</button>
                   <button
                     class="btn-mini btn-danger-ghost"
                     type="button"
@@ -700,7 +700,7 @@ onUnmounted(() => {
                   </div>
                 </div>
                 <div v-if="form.is_superadmin" class="u-super-note">
-                  超级管理员默认拥有全部 {{ menuCatalog.length || 19 }} 项菜单及调度、审计、手动数据校验、用户管理权限。
+                  超级管理员默认拥有全部 {{ menuCatalog.length || 19 }} 项菜单及调度、审计、手动数据校验、账号与权限配置权限。
                 </div>
                 <div v-else class="u-perm-groups">
                   <div v-for="grp in groupedCatalog" :key="grp.key" class="u-perm-group">
@@ -739,7 +739,7 @@ onUnmounted(() => {
             <div class="u-dialog-foot">
               <button class="btn-outline" type="button" :disabled="formSaving" @click="closeFormModal()">取消</button>
               <button class="btn-primary" type="submit" :disabled="formSaving">
-                {{ formSaving ? '保存中...' : '保存' }}
+                {{ formSaving ? '保存中…' : '保存' }}
               </button>
             </div>
           </form>
@@ -779,7 +779,7 @@ onUnmounted(() => {
             <div class="u-dialog-foot">
               <button class="btn-outline" type="button" :disabled="resetSaving" @click="closeResetModal()">取消</button>
               <button class="btn-primary" type="submit" :disabled="resetSaving">
-                {{ resetSaving ? '重置中...' : '确认重置' }}
+                {{ resetSaving ? '重置中…' : '确认重置' }}
               </button>
             </div>
           </form>
@@ -804,7 +804,7 @@ onUnmounted(() => {
             <div class="u-dialog-foot">
               <button ref="deleteCancelRef" class="btn-outline" type="button" :disabled="deleteSaving" @click="closeDeleteModal()">取消</button>
               <button class="btn-primary btn-danger" type="button" :disabled="deleteSaving" @click="submitDeleteUser">
-                {{ deleteSaving ? '删除中...' : '确认删除' }}
+                {{ deleteSaving ? '删除中…' : '确认删除' }}
               </button>
             </div>
           </div>
@@ -895,9 +895,9 @@ onUnmounted(() => {
 .status-pill.is-ok { background: var(--status-ok-bg); color: var(--status-ok); }
 .status-pill.is-off { background: var(--surface-hover); color: var(--text-muted); }
 .col-remark { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.col-actions { white-space: nowrap; }
+.col-actions { text-align: right; white-space: nowrap; }
 .builtin-hint { font-size: 12px; color: var(--text-muted); }
-.row-actions { display: inline-flex; gap: 6px; flex-wrap: nowrap; }
+.row-actions { display: inline-flex; justify-content: flex-end; gap: 6px; flex-wrap: nowrap; }
 .btn-danger-ghost:hover:not(:disabled) { border-color: var(--status-err); color: var(--status-err); }
 .btn-danger { background: var(--status-err); border-color: var(--status-err); }
 .btn-danger:hover:not(:disabled) { background: var(--status-err-hover); border-color: var(--status-err-hover); }
@@ -968,8 +968,6 @@ onUnmounted(() => {
 .u-field-full { grid-column: 1 / -1; }
 .u-pwd-row { display: flex; gap: 6px; align-items: center; flex-wrap: nowrap; }
 .u-pwd-row .ipt { flex: 1; min-width: 0; }
-.u-switches { display: flex; gap: 18px; flex-wrap: wrap; }
-.u-check-inline { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-main); cursor: pointer; }
 .u-perms-section { display: flex; flex-direction: column; gap: 12px; }
 .u-perms-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .u-perms-title { font-size: 13px; font-weight: 600; color: var(--text-main); }
@@ -1000,7 +998,7 @@ onUnmounted(() => {
 }
 .u-perm-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 .u-perm-card {

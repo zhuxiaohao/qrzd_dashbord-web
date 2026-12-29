@@ -115,7 +115,12 @@ function applyShortPieTweaks(opt) {
 }
 
 function render() {
-  if (!el.value || unmounted || props.loading || props.empty) return
+  if (!el.value || unmounted || props.loading) return
+  if (props.empty) {
+    if (chart) chart.clear()
+    lastSeriesSig = ''
+    return
+  }
   const w = el.value.clientWidth || 0
   const h = el.value.clientHeight || 0
   if (w === 0 || h === 0) return
@@ -180,7 +185,9 @@ function render() {
     applyShortPieTweaks(opt)
   }
   const nextSeriesList = Array.isArray(opt.series) ? opt.series : (opt.series ? [opt.series] : [])
-  const nextSeriesSig = nextSeriesList.map(s => `${s?.type || ''}:${s?.stack || ''}:${s?.yAxisIndex ?? ''}`).join('|')
+  const nextSeriesSig = nextSeriesList
+    .map(s => `${s?.type || ''}:${s?.name || ''}:${s?.stack || ''}:${s?.yAxisIndex ?? ''}:${s?.xAxisIndex ?? ''}`)
+    .join('|')
   const useReplaceMerge = !props.notMerge && Boolean(lastSeriesSig) && nextSeriesSig !== lastSeriesSig
   if (props.notMerge) {
     chart.setOption(opt, true)
@@ -249,6 +256,11 @@ onMounted(() => {
           return
         }
         if (cw === lastW && ch === lastH) return
+        const nextNarrow = cw < 520
+        const nextShort = ch <= 215
+        if ((lastNarrow !== null && nextNarrow !== lastNarrow) || (lastShort !== null && nextShort !== lastShort)) {
+          return
+        }
         lastW = cw
         lastH = ch
         chart.resize()

@@ -20,7 +20,7 @@
   --text-main: #0F172A;
   --text-sub: #334155;
   --text-muted: #475569;
-  --text-faint: #64748B;
+  --text-faint: #5B6B82;
   --text-on-primary: #FFFFFF;
   --tooltip-bg: rgba(15, 23, 42, 0.92);
   --tooltip-text: #F8FAFC;
@@ -44,6 +44,7 @@
   --status-info-bg: var(--primary-soft);
   --status-info-border: var(--primary-border);
   --overlay-bg: rgba(15, 23, 42, 0.40);
+  --backdrop-dim: rgba(15, 23, 42, 0.36);
   --row-current-bg: rgba(239, 246, 255, 0.65);
   --row-danger-bg: rgba(220, 38, 38, 0.035);
   --row-danger-hover-bg: rgba(220, 38, 38, 0.06);
@@ -77,19 +78,34 @@
   --focus-ring: 0 0 0 3px rgba(37, 99, 235, 0.14);
   --scrollbar-thumb: #CBD5E1;
   --dark-bg: #0B1220;
+  --dark-deep-bg: #060B16;
   --dark-surface: #0F172A;
   --dark-card: #111A2E;
+  --dark-glass-bg: rgba(17, 26, 46, 0.72);
   --dark-border: #1E293B;
   --dark-border-strong: #334155;
   --dark-border-hover: #64748B;
+  --dark-line-soft: rgba(148, 163, 184, 0.16);
   --dark-text: #F8FAFC;
   --dark-text-sub: #E2E8F0;
   --dark-text-body: #CBD5E1;
   --dark-text-muted: #94A3B8;
   --dark-accent: #60A5FA;
+  --accent-cyan: #22D3EE;
+  --accent-cyan-text: #67E8F9;
+  --accent-cyan-soft: rgba(34, 211, 238, 0.10);
+  --accent-cyan-border: rgba(34, 211, 238, 0.24);
+  --accent-indigo: #6366F1;
+  --dark-warn-text: #FCD34D;
+  --dark-warn-bg: rgba(245, 158, 11, 0.14);
+  --dark-warn-border: rgba(245, 158, 11, 0.36);
+  --dark-err-text: #FCA5A5;
+  --dark-err-bg: rgba(220, 38, 38, 0.12);
+  --dark-err-border: rgba(248, 113, 113, 0.35);
   --dark-btn-bg: rgba(30, 41, 59, 0.7);
   --dark-pop-bg: rgba(15, 23, 42, 0.92);
   --dark-pop-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  --dark-card-shadow: 0 8px 28px rgba(0, 0, 0, 0.24);
   --terminal-ok: #10B981;
   --terminal-ok-text: #A7F3D0;
   --terminal-err: #F87171;
@@ -107,7 +123,9 @@
   --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 1px 3px rgba(15, 23, 42, 0.03);
   --shadow-card-hover: 0 10px 26px -6px rgba(15, 23, 42, 0.09), 0 3px 8px -2px rgba(15, 23, 42, 0.04);
   --shadow-pop: 0 12px 32px -4px rgba(15, 23, 42, 0.14), 0 4px 10px -2px rgba(15, 23, 42, 0.06);
+  --shadow-modal: 0 20px 50px -12px rgba(15, 23, 42, 0.22);
   --shadow-drawer: -14px 0 42px rgba(15, 23, 42, 0.16);
+  --shadow-sticky-col: 2px 0 6px -2px rgba(15, 23, 42, 0.08);
 
   /* 统一动效曲线 */
   --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
@@ -1603,7 +1621,7 @@ select.ipt {
 .chart-card {
   padding: var(--pad-card);
   min-width: 0;
-  animation: fadeSlideUp 280ms var(--ease-out-expo) both;
+  animation: fadeSlideUp 280ms var(--ease-out-expo) backwards;
 }
 .chart-head {
   display: flex;
@@ -2025,11 +2043,11 @@ select.ipt {
 /* ============ 全局动效与旗舰 UI 原语 ============ */
 @keyframes fadeSlideUp {
   from { opacity: 0; transform: translateY(10px); }
-  to { opacity: 1; transform: translateY(0); }
+  to { opacity: 1; transform: none; }
 }
 @keyframes rowFadeIn {
   from { opacity: 0; transform: translateY(4px); }
-  to { opacity: 1; transform: translateY(0); }
+  to { opacity: 1; transform: none; }
 }
 @keyframes hmCellPop {
   from { opacity: 0; transform: scale(0.92); }
@@ -2048,7 +2066,7 @@ select.ipt {
 }
 
 .stagger-in {
-  animation: fadeSlideUp 340ms var(--ease-out-expo) both;
+  animation: fadeSlideUp 340ms var(--ease-out-expo) backwards;
   animation-delay: calc(var(--i, 0) * 35ms);
 }
 .skeleton-shimmer {
@@ -2130,8 +2148,9 @@ select.ipt {
 .toast-slide-move { transition: transform 220ms var(--ease-out-expo); }
 
 .data-table tbody tr {
-  animation: rowFadeIn 220ms var(--ease-out-expo) both;
+  animation: rowFadeIn 220ms var(--ease-out-expo) backwards;
 }
+.data-table tbody tr:nth-child(n+21) { animation: none; }
 .data-table tbody tr:nth-child(1) { animation-delay: 0ms; }
 .data-table tbody tr:nth-child(2) { animation-delay: 18ms; }
 .data-table tbody tr:nth-child(3) { animation-delay: 36ms; }
@@ -2158,7 +2177,7 @@ select.ipt {
 .report-side > .card,
 .sub-panel.stat,
 .file-item {
-  animation: fadeSlideUp 260ms var(--ease-out-expo) both;
+  animation: fadeSlideUp 260ms var(--ease-out-expo) backwards;
 }
 .sub-panel.stat:nth-child(1), .file-item:nth-child(1), .page-stack > .card:nth-child(1) { animation-delay: 0ms; }
 .sub-panel.stat:nth-child(2), .file-item:nth-child(2), .page-stack > .card:nth-child(2) { animation-delay: 25ms; }

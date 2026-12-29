@@ -409,7 +409,7 @@ def _persist_revoked_jti(jti: str, expires_at: int):
         print(f"[WARN] auth_service: 持久化吊销 JTI 失败（已写入内存）: {ex}", file=sys.stderr, flush=True)
 
 
-def _check_revoked_jti_db(jti: str) -> bool:
+def _check_revoked_jti_db(jti: str, raise_on_db_error: bool = False) -> bool:
     if _IS_DEV_OR_TEST:
         return False
     now = time.time()
@@ -434,7 +434,9 @@ def _check_revoked_jti_db(jti: str) -> bool:
         finally:
             conn.close()
     except Exception as ex:
-        print(f"[ERROR] auth_service: 查询吊销 JTI 失败（fail-closed 拒绝）: {ex}", file=sys.stderr, flush=True)
+        print(f"[ERROR] auth_service: 查询吊销 JTI 失败（fail-closed）: {ex}", file=sys.stderr, flush=True)
+        if raise_on_db_error:
+            raise AuthUnavailableError(str(ex))
         return True
     if row:
         exp_ts = int(row["expires_at"]) if isinstance(row, dict) else int(row[0])
@@ -474,7 +476,7 @@ def revoke_token_jti(token: str):
     _persist_revoked_jti(jti, expires_at)
 
 
-def is_jti_revoked(jti: str) -> bool:
+def is_jti_revoked(jti: str, raise_on_db_error: bool = False) -> bool:
     if not jti:
         return False
     now = time.time()
@@ -485,7 +487,7 @@ def is_jti_revoked(jti: str) -> bool:
                 _REVOKED_JTIS.pop(jti, None)
                 return False
             return True
-    return _check_revoked_jti_db(jti)
+    return _check_revoked_jti_db(jti, raise_on_db_error=raise_on_db_error)
 
 
 def clear_revoked_tokens():
@@ -600,7 +602,7 @@ def create_token(user: dict) -> str:
     return f"{body}.{_sign(body)}"
 
 
-def _decode_payload(token: str, verify_exp: bool = True):
+def _decode_payload(token: str, verify_exp: bool = True, raise_on_db_error: bool = False):
     if not token or "." not in token:
         return None
     body, sig = token.rsplit(".", 1)
@@ -612,7 +614,7 @@ def _decode_payload(token: str, verify_exp: bool = True):
         return None
     if not isinstance(payload, dict):
         return None
-    if is_jti_revoked(str(payload.get("jti") or "")):
+    if is_jti_revoked(str(payload.get("jti") or ""), raise_on_db_error=raise_on_db_error):
         return None
     if verify_exp and int(payload.get("exp", 0)) < time.time():
         return None
@@ -642,7 +644,7 @@ def _user_from_payload(payload: dict, raise_on_db_error: bool = False):
 
 def verify_token_with_exp(token: str, raise_on_db_error: bool = False):
     """单次解码并复核 token，同时返回 (user|None, exp_ts)，避免鉴权与续签重复验签。"""
-    payload = _decode_payload(token, verify_exp=True)
+    payload = _decode_payload(token, verify_exp=True, raise_on_db_error=raise_on_db_error)
     if not payload:
         return None, 0
     user = _user_from_payload(payload, raise_on_db_error=raise_on_db_error)
@@ -687,13 +689,13 @@ def maybe_refresh_token(token: str, min_remaining: int = 0):
 
 
 def refresh_token(token: str):
-    payload = _decode_payload(token, verify_exp=False)
+    payload = _decode_payload(token, verify_exp=False, raise_on_db_error=True)
     if not payload:
         return None, AUTH_INVALID
     exp = int(payload.get("exp", 0))
     if exp + TOKEN_REFRESH_GRACE_SECONDS < time.time():
         return None, AUTH_INVALID
-    user = _user_from_payload(payload)
+    user = _user_from_payload(payload, raise_on_db_error=True)
     if not user:
         return None, AUTH_INVALID
     revoke_token_jti(token)

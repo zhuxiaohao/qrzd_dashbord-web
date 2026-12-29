@@ -424,7 +424,7 @@ function jumpToAlert(alert) {
           </div>
           <EmptyState v-if="!visibleAlerts.length" compact title="当前筛选下无预警" description="各项指标正常" />
           <div v-else class="alert-list">
-            <div v-for="(a, i) in visibleAlerts" :key="`${a.category}:${a.level}:${a.title}:${a.detail || ''}`" class="alert-item stagger-in" :class="'lv-' + a.level" :style="{ '--i': Math.min(i, 10) }">
+            <div v-for="a in visibleAlerts" :key="`${a.category}:${a.level}:${a.title}:${a.detail || ''}`" class="alert-item" :class="'lv-' + a.level">
               <span class="alert-level">{{ levelText[a.level] || a.level }}</span>
               <div class="alert-body">
                 <b>{{ a.title }}</b>
@@ -479,7 +479,7 @@ function jumpToAlert(alert) {
                   <button class="btn-outline" type="button" :disabled="saving" @click="closeEditModal()">取消</button>
                   <button class="btn-primary" type="submit" :disabled="saving">
                     <Icon v-if="saving" name="spin" :size="14" class="spin-icon" />
-                    {{ saving ? '保存中...' : '保存目标' }}
+                    {{ saving ? '保存中…' : '保存目标' }}
                   </button>
                 </div>
               </div>
@@ -518,14 +518,14 @@ function jumpToAlert(alert) {
   align-items: flex-start;
   gap: 12px;
   border: 1px solid var(--border);
-  border-left: 4px solid var(--primary);
+  box-shadow: inset 3px 0 0 var(--primary);
   border-radius: var(--radius-control);
   padding: 12px 14px;
   font-size: 12px;
 }
-.alert-item.lv-danger { border-color: var(--status-err-border); border-left: 4px solid var(--status-err); background: var(--status-err-bg); }
-.alert-item.lv-warn { border-color: var(--status-warn-border); border-left: 4px solid var(--status-warn); background: var(--status-warn-bg); }
-.alert-item.lv-info { border-color: var(--primary-border); border-left: 4px solid var(--primary); background: var(--primary-soft); }
+.alert-item.lv-danger { border-color: var(--status-err-border); box-shadow: inset 3px 0 0 var(--status-err); background: var(--status-err-bg); }
+.alert-item.lv-warn { border-color: var(--status-warn-border); box-shadow: inset 3px 0 0 var(--status-warn); background: var(--status-warn-bg); }
+.alert-item.lv-info { border-color: var(--primary-border); box-shadow: inset 3px 0 0 var(--primary); background: var(--primary-soft); }
 .alert-level {
   flex: none;
   font-weight: 600;

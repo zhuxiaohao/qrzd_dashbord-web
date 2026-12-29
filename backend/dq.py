@@ -137,6 +137,12 @@ def run_checks(day=None):
                 insert_rows,
             )
             conn.commit()
+        except Exception:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+            raise
         finally:
             conn.close()
     finally:
