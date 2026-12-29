@@ -56,6 +56,7 @@ function openUnrenewedFollowup(r) {
   }
 }
 function onFollowupSaved(rec) {
+  followupReqSeq += 1
   followupMap.value = { ...followupMap.value, [rec.entity_key]: rec }
 }
 
@@ -348,7 +349,7 @@ const filteredUnrenewed = computed(() => {
 
 <template>
   <div class="analytics-page">
-    <div v-if="error" class="error-banner dash-error-banner">
+    <div v-if="error" class="error-banner dash-error-banner" role="alert">
       <span>{{ error }}</span>
       <button type="button" class="btn-mini" @click="refresh">重试</button>
     </div>
@@ -462,7 +463,7 @@ const filteredUnrenewed = computed(() => {
             @click="followupFilter = f.key"
           >{{ f.label }}</button>
         </div>
-        <div v-if="followupError" class="error-banner">{{ followupError }}</div>
+        <div v-if="followupError" class="error-banner" role="alert">{{ followupError }}</div>
 
         <SkeletonBlock v-if="unrenewedLoading" preset="lines" :count="6" />
         <EmptyState

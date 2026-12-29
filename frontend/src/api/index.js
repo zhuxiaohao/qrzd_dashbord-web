@@ -68,20 +68,42 @@ async function callRefresh(token) {
   const ctrl = new AbortController()
   const timeoutId = setTimeout(() => ctrl.abort(), 20000)
   try {
-    const resp = await fetch(BASE + '/api/auth/refresh', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      signal: ctrl.signal
-    })
-    if (!resp.ok) return null
+    let resp
+    try {
+      resp = await fetch(BASE + '/api/auth/refresh', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        signal: ctrl.signal
+      })
+    } catch (err) {
+      const timedOut = err && err.name === 'AbortError'
+      return {
+        ok: false,
+        transient: true,
+        status: 0,
+        detail: timedOut ? '续签请求超时，请稍后重试' : '网络异常，请检查连接后重试'
+      }
+    }
+    if (resp.status === 401 || resp.status === 403) {
+      let detail = statusFallback(resp.status)
+      try { const body = await resp.json(); detail = formatDetail(body?.detail ?? body?.msg, detail) } catch (_) {}
+      return { ok: false, unauthorized: true, status: resp.status, detail }
+    }
+    if (!resp.ok) {
+      let detail = statusFallback(resp.status)
+      try { const body = await resp.json(); detail = formatDetail(body?.detail ?? body?.msg, detail) } catch (_) {}
+      return { ok: false, transient: true, status: resp.status, detail }
+    }
     const body = await resp.json().catch(() => null)
     if (body && body.ok && body.token) {
       // 登出后（authEpoch 已变）丢弃在途续签结果，避免 localStorage 中的 token 复活
-      if (epoch !== authEpoch) return null
+      if (epoch !== authEpoch) {
+        return { ok: false, stale: true, status: 401, detail: '会话已变更，请求已取消' }
+      }
       setToken(body.token)
-      return body.token
+      return { ok: true, token: body.token }
     }
-    return null
+    return { ok: false, transient: true, status: resp.status, detail: '续签响应异常，请稍后重试' }
   } finally {
     clearTimeout(timeoutId)
   }
@@ -89,11 +111,11 @@ async function callRefresh(token) {
 
 export function refreshToken() {
   const token = getToken()
-  if (!token) return Promise.resolve(null)
+  if (!token) return Promise.resolve({ ok: false, unauthorized: true, status: 401, detail: statusFallback(401) })
   if (!refreshPromise || refreshPromiseEpoch !== authEpoch) {
     const reqEpoch = authEpoch
     const p = callRefresh(token)
-      .catch(() => null)
+      .catch(() => ({ ok: false, transient: true, status: 0, detail: '网络异常，请检查连接后重试' }))
       .finally(() => {
         if (refreshPromise === p) refreshPromise = null
       })
@@ -167,15 +189,24 @@ function formatDetail(detail, fallback) {
     }).filter(Boolean)
     if (msgs.length) return msgs.join('；')
   }
+  if (detail && typeof detail === 'object') {
+    for (const k of ['msg', 'message', 'detail', 'error']) {
+      if (typeof detail[k] === 'string' && detail[k].trim()) return detail[k].trim()
+    }
+  }
   return fallback || '请求失败，请稍后重试'
 }
 
 // 响应头携带续签后的 token（滑动续签）：任何业务请求都会顺带拿到新 token 并替换本地
 function absorbNewToken(resp, epoch) {
   try {
-    if (epoch !== authEpoch) return
+    if (epoch !== authEpoch || !resp || resp.status >= 400) return
     const fresh = resp.headers.get('X-New-Token')
-    if (fresh) setToken(fresh)
+    if (!fresh) return
+    const freshExp = getTokenExp(fresh)
+    const curExp = getTokenExp(getToken())
+    if (freshExp > 0 && curExp > 0 && freshExp < curExp) return
+    setToken(fresh)
   } catch (_) {}
 }
 
@@ -249,11 +280,22 @@ async function request(path, options = {}) {
           if (externalSignal?.aborted) { const e = new Error('请求已取消'); e.name = 'AbortError'; throw e }
           return request(path, { ...options, _authRetried: true })
         }
-        const fresh = await refreshToken()
-        if (fresh) {
+        const refRes = await refreshToken()
+        if (refRes && refRes.ok && refRes.token) {
           clearReqTimer()
           if (externalSignal?.aborted) { const e = new Error('请求已取消'); e.name = 'AbortError'; throw e }
           return request(path, { ...options, _authRetried: true })
+        }
+        if (epoch !== authEpoch || refRes?.stale) {
+          const err = new Error('会话已变更，请求已取消')
+          err.status = 401
+          err.silent = true
+          throw err
+        }
+        if (refRes && refRes.transient) {
+          const err = new Error(refRes.detail || statusFallback(refRes.status))
+          err.status = refRes.status || 0
+          throw err
         }
       }
       if (epoch !== authEpoch) {
@@ -270,7 +312,7 @@ async function request(path, options = {}) {
       throw err
     }
     if (!resp.ok) {
-      let detail = (resp.statusText || '').trim() || statusFallback(resp.status)
+      let detail = statusFallback(resp.status)
       try { const body = await resp.json(); detail = formatDetail(body?.detail ?? body?.msg, detail) } catch (_) {}
       const err = new Error(detail)
       err.status = resp.status
@@ -284,7 +326,12 @@ async function request(path, options = {}) {
         e.status = 0
         throw e
       }
-      if (err && err.name !== 'AbortError' && err.name !== 'SyntaxError' && err.status == null) {
+      if (err && err.name === 'SyntaxError') {
+        const e = new Error('服务返回异常响应，请稍后重试')
+        e.status = resp.status
+        throw e
+      }
+      if (err && err.name !== 'AbortError' && err.status == null) {
         const e = new Error('网络异常，请检查连接后重试')
         e.status = 0
         throw e
@@ -433,14 +480,19 @@ async function _blobDownload(url, fallbackName, timeoutMs = 120000) {
         resp = await startFetch()
         absorbNewToken(resp, epoch)
       } else {
-        const fresh = await refreshToken()
-        if (epoch !== authEpoch) {
+        const refRes = await refreshToken()
+        if (epoch !== authEpoch || refRes?.stale) {
           const err = new Error('会话已变更，下载已取消')
           err.status = 401
           err.silent = true
           throw err
         }
-        if (fresh) {
+        if (refRes && refRes.transient) {
+          const err = new Error(refRes.detail || statusFallback(refRes.status))
+          err.status = refRes.status || 0
+          throw err
+        }
+        if (refRes && refRes.ok && refRes.token) {
           resp = await startFetch()
           absorbNewToken(resp, epoch)
         }

@@ -166,7 +166,7 @@ async function submit() {
 
           <div class="fu-body">
             <Transition name="slide-down">
-              <div v-if="error" class="error-banner fu-error">{{ error }}</div>
+              <div v-if="error" class="error-banner fu-error" role="alert">{{ error }}</div>
             </Transition>
 
             <div class="fu-field">

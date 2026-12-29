@@ -271,16 +271,16 @@ onUnmounted(() => {
       </div>
       <div class="filters">
         <div class="ipt-clear-wrap">
-          <input v-model="q" class="ipt" placeholder="搜索商户名称 / 商户号" @keyup.enter="onFilter" />
+          <input v-model="q" class="ipt" aria-label="搜索沉默商户名称或商户号" placeholder="搜索商户名称 / 商户号" @keyup.enter="onFilter" />
           <button v-if="q" type="button" class="ipt-clear-btn" aria-label="清空关键词" @click="q = ''; onFilter()">×</button>
         </div>
-        <select v-model="channel" class="ipt" @change="onFilter">
+        <select v-model="channel" class="ipt" aria-label="按渠道筛选" @change="onFilter">
           <option v-for="o in channelOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
         </select>
-        <select v-model="level" class="ipt" @change="onFilter">
+        <select v-model="level" class="ipt" aria-label="按风险等级筛选" @change="onFilter">
           <option v-for="o in levelOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
         </select>
-        <select v-model.number="minDays" class="ipt" @change="onFilter">
+        <select v-model.number="minDays" class="ipt" aria-label="按沉默天数筛选" @change="onFilter">
           <option :value="30">≥ 30 天无订单</option>
           <option :value="60">≥ 60 天无订单</option>
           <option :value="90">≥ 90 天无订单</option>
@@ -317,7 +317,7 @@ onUnmounted(() => {
           <span v-if="level" class="triage-tag">分诊中：{{ levelOptions.find(o => o.value === level)?.label }}</span>
         </div>
         <Transition name="slide-down">
-          <div v-if="followupError" class="error-banner">{{ followupError }}</div>
+          <div v-if="followupError" class="error-banner" role="alert">{{ followupError }}</div>
         </Transition>
         <EmptyState
           v-if="!data.rows.length"
@@ -337,9 +337,9 @@ onUnmounted(() => {
                 <th>最后下单</th>
                 <th class="num">沉默天数</th>
                 <th>风险等级</th>
-                <th class="num">近 90 天订单</th>
-                <th class="num">近 90 天 GMV</th>
-                <th class="num">累计 GMV</th>
+                <th class="num">近 90 天订单数</th>
+                <th class="num">近 90 天 GMV（元）</th>
+                <th class="num">累计 GMV（元）</th>
                 <th v-if="canFollowup">跟进状态</th>
                 <th v-if="canDetail">操作</th>
               </tr>
@@ -372,7 +372,7 @@ onUnmounted(() => {
         </div>
         <div class="pager">
           <span>每页
-            <select class="ipt-small" :value="pageSize" @change="onPageSize">
+            <select class="ipt-small" aria-label="每页显示条数" :value="pageSize" @change="onPageSize">
               <option :value="20">20</option><option :value="50">50</option><option :value="100">100</option>
             </select> 条
           </span>

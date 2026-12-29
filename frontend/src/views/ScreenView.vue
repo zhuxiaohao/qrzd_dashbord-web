@@ -15,9 +15,12 @@ const syncWarning = ref('')
 const now = ref(new Date())
 const isFullscreen = ref(false)
 const countdown = ref(60)
+const countdownRatio = ref(1)
+const countdownResetting = ref(false)
 let dataTimer = null
 let clockTimer = null
 let tickTimer = null
+let resetRaf = 0
 
 const REFRESH_MS = 60000
 let lastRefreshAt = Date.now()
@@ -27,7 +30,7 @@ const clockText = computed(() => {
   const d = now.value
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
 })
-const countdownScale = computed(() => `scaleX(${Math.max(0, Math.min(1, countdown.value / 60)).toFixed(4)})`)
+const countdownScale = computed(() => `scaleX(${Math.max(0, Math.min(1, countdownRatio.value)).toFixed(4)})`)
 
 const loadInFlight = ref(false)
 let unmounted = false
@@ -43,6 +46,13 @@ async function load(manual = false) {
     syncWarning.value = ''
     lastRefreshAt = Date.now()
     countdown.value = 60
+    countdownResetting.value = true
+    countdownRatio.value = 1
+    if (resetRaf) cancelAnimationFrame(resetRaf)
+    resetRaf = requestAnimationFrame(() => {
+      resetRaf = 0
+      if (!unmounted) countdownResetting.value = false
+    })
   } catch (e) {
     if (unmounted) return
     if (!data.value) {
@@ -161,9 +171,9 @@ const hourlyOption = computed(() => {
     grid: { left: 10, right: 10, bottom: 6, top: 20, containLabel: true },
     xAxis: {
       type: 'category', data: h.map(x => x.hour + '时'),
-      axisLabel: { color: darkText, fontSize: 10, fontFamily: MONO_FONT, interval: 2, hideOverlap: true }, axisLine: { lineStyle: { color: darkLine } }
+      axisLabel: { color: darkText, fontSize: 11, fontFamily: MONO_FONT, interval: 2, hideOverlap: true }, axisLine: { lineStyle: { color: darkLine } }
     },
-    yAxis: { type: 'value', axisLabel: { color: darkText, fontSize: 10, fontFamily: MONO_FONT }, splitLine: { lineStyle: { color: darkLine, type: 'dashed' } } },
+    yAxis: { type: 'value', axisLabel: { color: darkText, fontSize: 11, fontFamily: MONO_FONT }, splitLine: { lineStyle: { color: darkLine, type: 'dashed' } } },
     series: [{
       type: 'bar', data: h.map(x => ({
         value: x.orders,
@@ -193,14 +203,14 @@ function miniBarOption(list, nameKey, valueKey, color, fmt) {
       }
     },
     grid: { left: 10, right: 68, bottom: 6, top: 8, containLabel: true },
-    xAxis: { type: 'value', axisLabel: { color: darkText, fontSize: 10, fontFamily: MONO_FONT, formatter: v => fmt(v) }, splitLine: { lineStyle: { color: darkLine, type: 'dashed' } } },
+    xAxis: { type: 'value', axisLabel: { color: darkText, fontSize: 11, fontFamily: MONO_FONT, formatter: v => fmt(v) }, splitLine: { lineStyle: { color: darkLine, type: 'dashed' } } },
     yAxis: {
       type: 'category',
       data: arr.map(x => {
         const n = String(x[nameKey] || '')
         return n.length > 12 ? n.slice(0, 12) + '…' : n
       }),
-      axisLabel: { color: darkText, fontSize: 10 },
+      axisLabel: { color: darkText, fontSize: 11 },
       axisLine: { show: false }, axisTick: { show: false }
     },
     series: [{
@@ -208,7 +218,7 @@ function miniBarOption(list, nameKey, valueKey, color, fmt) {
       showBackground: true,
       backgroundStyle: { color: CHART_COLORS.darkBarBg, borderRadius: [0, BAR_RADIUS_MD, BAR_RADIUS_MD, 0] },
       itemStyle: { color, borderRadius: [0, BAR_RADIUS_MD, BAR_RADIUS_MD, 0] },
-      label: { show: true, position: 'right', color: darkText, fontSize: 10, fontFamily: MONO_FONT, formatter: p => fmt(p.value) }
+      label: { show: true, position: 'right', color: darkText, fontSize: 11, fontFamily: MONO_FONT, formatter: p => fmt(p.value) }
     }]
   }
 }
@@ -280,7 +290,9 @@ onMounted(() => {
   clockTimer = setInterval(() => { if (!document.hidden) now.value = new Date() }, 1000)
   tickTimer = setInterval(() => {
     if (document.hidden) return
-    countdown.value = Math.max(0, Math.ceil((REFRESH_MS - (Date.now() - lastRefreshAt)) / 1000))
+    const remain = Math.max(0, REFRESH_MS - (Date.now() - lastRefreshAt))
+    countdownRatio.value = remain / REFRESH_MS
+    countdown.value = Math.ceil(remain / 1000)
   }, 250)
   document.addEventListener('fullscreenchange', onFullscreenChange)
   document.addEventListener('visibilitychange', onVisibilityChange)
@@ -292,6 +304,7 @@ onUnmounted(() => {
   if (dataTimer) clearInterval(dataTimer)
   if (clockTimer) clearInterval(clockTimer)
   if (tickTimer) clearInterval(tickTimer)
+  if (resetRaf) { cancelAnimationFrame(resetRaf); resetRaf = 0 }
   document.removeEventListener('fullscreenchange', onFullscreenChange)
   document.removeEventListener('visibilitychange', onVisibilityChange)
   if (releaseEsc) { releaseEsc(); releaseEsc = null }
@@ -319,7 +332,7 @@ onUnmounted(() => {
           <button class="screen-exit" type="button" @click="emit('exit')">退出大屏</button>
         </div>
         <div class="countdown-track" aria-hidden="true">
-          <div class="countdown-fill" :style="{ transform: countdownScale }"></div>
+          <div class="countdown-fill" :class="{ 'is-resetting': countdownResetting }" :style="{ transform: countdownScale }"></div>
         </div>
       </div>
       <Transition name="slide-down">
@@ -450,6 +463,9 @@ onUnmounted(() => {
   box-shadow: 0 0 8px var(--screen-fill-glow);
   transition: transform 250ms linear;
 }
+.countdown-fill.is-resetting {
+  transition: none;
+}
 .live-tag {
   display: inline-flex;
   align-items: center;
@@ -492,6 +508,7 @@ onUnmounted(() => {
 }
 .screen-exit:hover:not(:disabled) { border-color: var(--accent-cyan); color: var(--text-on-primary); }
 .screen-exit:disabled { opacity: 0.6; cursor: not-allowed; }
+.screen-flagship :focus-visible { outline-color: var(--accent-cyan); }
 
 .screen-flagship .screen-kpi,
 .screen-flagship .screen-card {

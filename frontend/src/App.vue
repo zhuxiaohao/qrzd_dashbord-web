@@ -464,6 +464,10 @@ function openPwdModal() {
 function closePwdModal(force = false) {
   if (!force && pwdSaving.value) return
   pwdOpen.value = false
+  pwdOld.value = ''
+  pwdNew.value = ''
+  pwdConfirm.value = ''
+  pwdError.value = ''
   if (releasePwdTrap) { releasePwdTrap(); releasePwdTrap = null }
   if (releasePwdEsc) { releasePwdEsc(); releasePwdEsc = null }
   if (releasePwdScroll) { releasePwdScroll(); releasePwdScroll = null }
@@ -541,13 +545,13 @@ async function submitChangePassword() {
 
       <div class="sidebar-top">
         <button class="sidebar-collapse-btn" type="button"
-          :title="sidebarCollapsed ? '展开菜单' : '收起侧栏'"
-          :aria-label="sidebarCollapsed ? '展开菜单' : '收起侧栏'"
+          :title="sidebarCollapsed ? '展开侧栏' : '收起侧栏'"
+          :aria-label="sidebarCollapsed ? '展开侧栏' : '收起侧栏'"
           :aria-expanded="!sidebarCollapsed"
           @click="toggleSidebar"
         >
           <Icon :name="sidebarCollapsed ? 'sidebarExpand' : 'sidebarCollapse'" :size="16" />
-          <span class="sidebar-collapse-text">{{ sidebarCollapsed ? '展开菜单' : '收起侧栏' }}</span>
+          <span class="sidebar-collapse-text">{{ sidebarCollapsed ? '展开侧栏' : '收起侧栏' }}</span>
         </button>
       </div>
 
@@ -595,7 +599,7 @@ async function submitChangePassword() {
       </nav>
       <div v-if="isMobile" class="sidebar-mobile-foot">
         <button class="sidebar-mobile-pwd-btn" type="button" @click="closeMobileMenu(); openPwdModal()">
-          <Icon name="lock" :size="15" />
+          <Icon name="lock" :size="16" />
           <span>修改密码</span>
         </button>
       </div>
@@ -692,20 +696,20 @@ async function submitChangePassword() {
             <button class="btn-mini" type="button" :disabled="pwdSaving" @click="closePwdModal()">关闭</button>
           </div>
           <Transition name="slide-down">
-            <div v-if="pwdError" class="error-banner">{{ pwdError }}</div>
+            <div v-if="pwdError" class="error-banner" role="alert">{{ pwdError }}</div>
           </Transition>
           <form class="pwd-form" @submit.prevent="submitChangePassword">
             <label class="pwd-field">
               <span>原密码</span>
-              <input ref="pwdOldRef" v-model="pwdOld" class="ipt" type="password" autocomplete="current-password" />
+              <input ref="pwdOldRef" v-model="pwdOld" class="ipt" type="password" autocomplete="current-password" :disabled="pwdSaving" />
             </label>
             <label class="pwd-field">
               <span>新密码（8-64 位）</span>
-              <input v-model="pwdNew" class="ipt" type="password" autocomplete="new-password" />
+              <input v-model="pwdNew" class="ipt" type="password" autocomplete="new-password" :disabled="pwdSaving" />
             </label>
             <label class="pwd-field">
               <span>确认新密码</span>
-              <input v-model="pwdConfirm" class="ipt" type="password" autocomplete="new-password" />
+              <input v-model="pwdConfirm" class="ipt" type="password" autocomplete="new-password" :disabled="pwdSaving" />
             </label>
             <div class="pwd-actions">
               <button class="btn-outline" type="button" :disabled="pwdSaving" @click="closePwdModal()">取消</button>
@@ -760,7 +764,7 @@ async function submitChangePassword() {
   justify-content: center;
   padding: 16px;
 }
-.pwd-dialog { width: min(420px, 100%); padding: 20px; box-shadow: var(--shadow-pop); }
+.pwd-dialog { width: min(420px, 100%); padding: 20px; box-shadow: var(--shadow-modal); }
 .pwd-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .pwd-head .card-title { margin-bottom: 0; }
 .pwd-form { display: flex; flex-direction: column; gap: 12px; }

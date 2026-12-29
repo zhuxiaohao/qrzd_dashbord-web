@@ -51,7 +51,7 @@ defineEmits(['retry'])
   justify-content: center;
   margin-bottom: 2px;
 }
-.is-error .empty-icon { background: var(--status-err-bg); color: var(--status-err); }
+.is-error .empty-icon { background: var(--status-err-bg); color: var(--status-err-text); }
 .empty-title { font-size: 13px; font-weight: 500; color: var(--text-sub); }
 .empty-desc { font-size: 12px; color: var(--text-muted); line-height: 1.6; max-width: 360px; }
 .empty-retry { margin-top: 6px; }

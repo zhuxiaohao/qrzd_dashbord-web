@@ -137,7 +137,7 @@ const channelBarOption = computed(() => {
 
 <template>
   <div class="analytics-page">
-    <div v-if="error" class="error-banner dash-error-banner">
+    <div v-if="error" class="error-banner dash-error-banner" role="alert">
       <span>{{ error }}</span>
       <button type="button" class="btn-mini" @click="refresh">重试</button>
     </div>

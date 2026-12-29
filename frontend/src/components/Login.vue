@@ -338,6 +338,7 @@ async function onSubmit() {
   submitting.value = true
   try {
     await login(username.value.trim(), password.value)
+    password.value = ''
   } catch (e) {
     localError.value = e.message || '登录失败'
   } finally {
@@ -586,11 +587,11 @@ onUnmounted(() => {
                   :aria-pressed="showPwd"
                   @click="showPwd = !showPwd"
                 >
-                  <svg v-if="!showPwd" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                  <svg v-if="!showPwd" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
                     <circle cx="12" cy="12" r="3" />
                   </svg>
-                  <svg v-else width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                  <svg v-else width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" />
                     <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" />
                     <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61" />
@@ -656,6 +657,7 @@ onUnmounted(() => {
 .login-gateway[data-tone='green'] { --accent: var(--accent-emerald); --accent-rgb: 52, 211, 153; }
 .login-gateway[data-tone='purple'] { --accent: var(--accent-violet); --accent-rgb: 167, 139, 250; }
 .login-gateway[data-tone='orange'] { --accent: var(--accent-orange); --accent-rgb: 251, 146, 60; }
+.login-gateway :focus-visible { outline-color: var(--dark-accent); }
 
 .login-gateway__aurora {
   position: fixed;
@@ -740,7 +742,7 @@ onUnmounted(() => {
   inset: 0;
   border-radius: inherit;
   background: var(--login-pulse-ring);
-  animation: loginPulseDot 2.4s ease-out infinite;
+  animation: loginPulseDot 2.4s var(--ease-out-expo) infinite;
   pointer-events: none;
 }
 @keyframes loginPulseDot {
@@ -1040,7 +1042,7 @@ onUnmounted(() => {
   position: relative;
   overflow: hidden;
   width: 100%;
-  height: 44px;
+  height: var(--control-h-lg);
   margin-top: 4px;
   border: none;
   border-radius: var(--radius-control);

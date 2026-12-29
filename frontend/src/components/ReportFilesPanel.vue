@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useStore } from '../store'
 import Icon from './Icon.vue'
 import DataDrawer from './DataDrawer.vue'
@@ -91,19 +91,20 @@ function fmtSize(n) {
 }
 
 let refreshReqSeq = 0
+let unmounted = false
 async function refresh() {
   const mySeq = ++refreshReqSeq
   loading.value = true
   err.value = ''
   try {
     const res = await loadFiles(props.category)
-    if (mySeq !== refreshReqSeq) return
+    if (unmounted || mySeq !== refreshReqSeq) return
     if (res && res.error) err.value = res.error
   } catch (e) {
-    if (mySeq !== refreshReqSeq) return
+    if (unmounted || mySeq !== refreshReqSeq) return
     err.value = e.message || '文件列表加载失败'
   } finally {
-    if (mySeq === refreshReqSeq) loading.value = false
+    if (!unmounted && mySeq === refreshReqSeq) loading.value = false
   }
 }
 
@@ -116,13 +117,17 @@ async function onDownload(f) {
   fileBusy.value = next
   try {
     await downloadFile(f.category || props.category, f.rel_path)
+    if (unmounted) return
     showToast('已开始下载文件', 'info')
   } catch (e) {
+    if (unmounted) return
     showToast(e.message || '下载失败', 'error')
   } finally {
-    const done = new Set(fileBusy.value)
-    done.delete(key)
-    fileBusy.value = done
+    if (!unmounted) {
+      const done = new Set(fileBusy.value)
+      done.delete(key)
+      fileBusy.value = done
+    }
   }
 }
 
@@ -131,11 +136,13 @@ async function onDownloadPackage(p) {
   pkgBusy.value = p.rel_path
   try {
     await downloadFile(p.category || props.category, p.rel_path)
+    if (unmounted) return
     showToast('已开始下载压缩包', 'info')
   } catch (e) {
+    if (unmounted) return
     showToast(e.message || '打包下载失败', 'error')
   } finally {
-    pkgBusy.value = ''
+    if (!unmounted) pkgBusy.value = ''
   }
 }
 
@@ -144,6 +151,10 @@ function onTogglePackages() {
 }
 
 onMounted(refresh)
+onUnmounted(() => {
+  unmounted = true
+  refreshReqSeq += 1
+})
 watch(() => props.category, () => {
   channelDetailsOpen.value = false
   drawerOpen.value = false
@@ -152,7 +163,7 @@ watch(() => props.category, () => {
   refresh()
 })
 watch(() => state.running, (running, prev) => {
-  if (prev && !running) refresh()
+  if (prev && !running && state.user) refresh()
 })
 </script>
 

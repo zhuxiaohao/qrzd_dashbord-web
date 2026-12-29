@@ -20,7 +20,7 @@ const { range, data, loading, exporting, error, refresh, onRangeChange, exportEx
   (days, start, end, signal) => api.getOwnMagazinesAnalytics(days, start, end, signal)
 )
 
-const ordersRankOption = computed(() => hbarRankOption(
+const salesRankOption = computed(() => hbarRankOption(
   (data.value?.items || []).map(x => ({ name: x.label, value: x.quantity })),
   { seriesName: '销量（册）', valueFmt: fmtNum, rightPad: 82 }
 ))
@@ -105,12 +105,13 @@ let barRaf1 = 0
 let barRaf2 = 0
 let barSeq = 0
 let hasAnimatedBars = false
+let barPanelMounted = false
 function cancelBarRaf() {
   if (barRaf1) { cancelAnimationFrame(barRaf1); barRaf1 = 0 }
   if (barRaf2) { cancelAnimationFrame(barRaf2); barRaf2 = 0 }
 }
 function triggerBarAnim() {
-  if (hasAnimatedBars || !data.value) return
+  if (hasAnimatedBars || !data.value || !barPanelMounted) return
   hasAnimatedBars = true
   const mySeq = ++barSeq
   cancelBarRaf()
@@ -119,15 +120,19 @@ function triggerBarAnim() {
     barRaf1 = 0
     barRaf2 = requestAnimationFrame(() => {
       barRaf2 = 0
-      if (mySeq === barSeq && data.value) barReady.value = true
+      if (mySeq === barSeq && data.value && barPanelMounted) barReady.value = true
     })
   })
 }
-function onPanelEnter(el) {
-  if (el?.classList?.contains('analytics-body')) triggerBarAnim()
+function onPanelAfterEnter(el) {
+  if (el?.classList?.contains('analytics-body')) {
+    barPanelMounted = true
+    triggerBarAnim()
+  }
 }
 function onPanelBeforeLeave(el) {
   if (el?.classList?.contains('analytics-body')) {
+    barPanelMounted = false
     barSeq += 1
     cancelBarRaf()
     hasAnimatedBars = false
@@ -143,7 +148,10 @@ watch(() => data.value, (val) => {
   }
 })
 onMounted(() => {
-  if (data.value) nextTick(triggerBarAnim)
+  if (data.value) nextTick(() => {
+    barPanelMounted = true
+    triggerBarAnim()
+  })
 })
 onUnmounted(() => {
   barSeq += 1
@@ -162,18 +170,18 @@ watch(data, (d) => {
 
 <template>
   <div class="analytics-page">
-    <div v-if="error" class="error-banner dash-error-banner">
+    <div v-if="error" class="error-banner dash-error-banner" role="alert">
       <span>{{ error }}</span>
       <button type="button" class="btn-mini" @click="refresh">重试</button>
     </div>
 
     <AnalyticsRange :initial-days="90" initial-key="90d" :loading="loading" :data-as-of="data?.data_as_of || ''" @change="onRangeChange" @refresh="refresh">
       <template #actions>
-        <button type="button" class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中…' : '导出自研汇总 Excel' }}</button>
+        <button type="button" class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中…' : '导出自研报表 Excel' }}</button>
       </template>
     </AnalyticsRange>
 
-    <Transition name="panel-reveal" mode="out-in" @enter="onPanelEnter" @before-leave="onPanelBeforeLeave">
+    <Transition name="panel-reveal" mode="out-in" @after-enter="onPanelAfterEnter" @before-leave="onPanelBeforeLeave">
       <div v-if="loading && !data" key="own-skel" class="page-stack">
         <SkeletonBlock preset="kpi" :count="4" />
         <SkeletonBlock preset="charts2" height="320px" />
@@ -195,7 +203,7 @@ watch(data, (d) => {
       <div class="chart-grid-2">
         <div class="card chart-card">
           <div class="chart-head"><div class="card-title"><Icon name="chart" :size="16" />各系列销量排行（册）</div></div>
-          <EChart :option="ordersRankOption" :empty="!(data.items || []).length" height="320px" mobile-height="260px" name="自研杂志-订单排行" />
+          <EChart :option="salesRankOption" :empty="!(data.items || []).length" height="320px" mobile-height="260px" name="自研杂志-销量排行" />
         </div>
         <div class="card chart-card">
           <div class="chart-head"><div class="card-title"><Icon name="file" :size="16" />各系列 GMV 占比</div></div>

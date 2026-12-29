@@ -65,7 +65,7 @@ watch(() => state.running, (running, prev) => {
 
 <template>
   <div class="report-form-wrap finance-compact">
-    <div v-if="state.error" class="error-banner">{{ state.error }}</div>
+    <div v-if="state.error" class="error-banner" role="alert">{{ state.error }}</div>
     <div class="finance-head">
       <div class="card-title"><Icon name="file" :size="16" />财务对账导出（固定商户）</div>
       <div class="finance-channels">

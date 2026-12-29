@@ -133,7 +133,7 @@
   border-radius: var(--radius-badge);
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: 10px;
+  font-size: 11px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -181,7 +181,7 @@
 }
 .data-table th {
   text-align: left;
-  padding: 9px 12px;
+  padding: 10px 12px;
   background: var(--surface-subtle);
   color: var(--text-sub);
   font-weight: 500;
@@ -190,7 +190,7 @@
   white-space: nowrap;
 }
 .data-table td {
-  padding: 9px 12px;
+  padding: 10px 12px;
   border-bottom: 1px solid var(--border-subtle);
   color: var(--text-main);
   font-variant-numeric: tabular-nums;

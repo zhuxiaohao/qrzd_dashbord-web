@@ -90,16 +90,7 @@ async function loadTarget() {
   } finally {
     if (mySeq === targetReqSeq && !unmounted && targetPanelMounted && target.value) {
       await nextTick()
-      if (unmounted) return
-      cancelBarRaf()
-      barRaf1 = requestAnimationFrame(() => {
-        barRaf1 = 0
-        if (unmounted) return
-        barRaf2 = requestAnimationFrame(() => {
-          barRaf2 = 0
-          if (!unmounted && targetPanelMounted && target.value) barReady.value = true
-        })
-      })
+      if (!unmounted) triggerBarAnim()
     }
   }
 }
@@ -181,6 +172,9 @@ function closeEditModal(force = false, restoreFocus = true) {
 onMounted(() => { loadAll() })
 onUnmounted(() => {
   unmounted = true
+  targetReqSeq += 1
+  alertsReqSeq += 1
+  forecastReqSeq += 1
   if (barRaf1) { cancelAnimationFrame(barRaf1); barRaf1 = 0 }
   if (barRaf2) { cancelAnimationFrame(barRaf2); barRaf2 = 0 }
   if (releaseTrap) { releaseTrap(); releaseTrap = null }
@@ -192,7 +186,7 @@ onUnmounted(() => {
 async function saveTarget() {
   if (saving.value) return
   const month = (editMonth.value || (target.value?.month || '')).trim()
-  if (!/^\d{4}-\d{2}$/.test(month)) { modalError.value = '请选择有效的目标月份（YYYY-MM）'; return }
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) { modalError.value = '请选择有效的目标月份（YYYY-MM）'; return }
   const ordersRaw = editOrders.value === '' ? null : Number(editOrders.value)
   const gmvRaw = editGmv.value === '' ? null : Number(editGmv.value)
   if ((ordersRaw !== null && (!Number.isFinite(ordersRaw) || ordersRaw <= 0)) ||
@@ -221,6 +215,7 @@ async function saveTarget() {
   notice.value = ''
   try {
     const r = await api.saveTarget({ month, orders: ordersRaw, gmv: gmvRaw })
+    if (unmounted) return
     const curMonth = target.value?.month
     // 仅保存当月目标时原地更新主面板，修改历史/其他月份时重新拉取当月进度
     if (!curMonth || month === curMonth) {
@@ -273,10 +268,10 @@ function projectedCaption(it) {
   const projected = it.projected || 0
   const val = it.key === 'gmv'
     ? '¥' + fmtMoney(gap)
-    : fmtNum(Math.round(gap))
+    : fmtNum(Math.round(gap)) + ' 笔'
   const proj = it.key === 'gmv'
     ? '¥' + fmtMoney(projected)
-    : fmtNum(Math.round(projected))
+    : fmtNum(Math.round(projected)) + ' 笔'
   return `缺口 ${val} · 预计全月 ${proj}`
 }
 
@@ -318,8 +313,8 @@ const forecastOption = computed(() => {
     grid: cartesianGrid(72, 24),
     xAxis: categoryAxis(months, { rotate: months.length > 10 ? 30 : 0 }),
     yAxis: [
-      valueAxis({ name: '订单', nameGap: 10, nameTextStyle: { color: CHART_COLORS.slate, fontSize: 10 }, formatter: v => v >= 10000 ? (v / 10000) + '万' : v }),
-      valueAxis({ name: 'GMV', nameGap: 10, nameTextStyle: { color: CHART_COLORS.slate, fontSize: 10 }, formatter: v => v >= 10000 ? (v / 10000) + '万' : v, splitLine: false })
+      valueAxis({ name: '订单（笔）', nameGap: 10, nameTextStyle: { color: CHART_COLORS.slate, fontSize: 11 }, formatter: v => v >= 10000 ? (v / 10000) + '万' : v }),
+      valueAxis({ name: 'GMV（元）', nameGap: 10, nameTextStyle: { color: CHART_COLORS.slate, fontSize: 11 }, formatter: v => v >= 10000 ? (v / 10000) + '万' : v, splitLine: false })
     ],
     series: [
       barSeries('订单数（实际）', orders, { color: CHART_COLORS.primary, barMaxWidth: 20 }),
@@ -410,7 +405,7 @@ function jumpToAlert(alert) {
       </div>
     </Transition>
     <Transition name="slide-down">
-      <div v-if="notice" class="ok-banner">{{ notice }}</div>
+      <div v-if="notice" class="ok-banner" role="status">{{ notice }}</div>
     </Transition>
 
     <Transition name="panel-reveal" mode="out-in" @enter="onPanelEnter" @before-leave="onPanelBeforeLeave">
@@ -496,10 +491,10 @@ function jumpToAlert(alert) {
 
         <div v-if="forecast" class="card chart-card">
           <div class="chart-head">
-            <div class="card-title"><Icon name="chart" :size="16" />销量预测（未来 {{ (forecast.forecast || []).length }} 个月）</div>
+            <div class="card-title"><Icon name="chart" :size="16" />订单与 GMV 预测（未来 {{ (forecast.forecast || []).length }} 个月）</div>
             <span class="meta-right mono">{{ forecast.method }} · 订单同比 {{ fmtGrowth(forecast.yoy_orders_pct) }} · GMV 同比 {{ fmtGrowth(forecast.yoy_gmv_pct) }}</span>
           </div>
-          <EChart :option="forecastOption" :empty="!forecastHasData" empty-title="暂无销量预测数据" empty-description="历史数据不足，暂无法生成预测" height="300px" mobile-height="240px" name="目标预警-销量预测" />
+          <EChart :option="forecastOption" :empty="!forecastHasData" empty-title="暂无预测数据" empty-description="历史数据不足，暂无法生成预测" height="300px" mobile-height="240px" name="目标预警-订单与GMV预测" />
         </div>
       </div>
       <EmptyState v-else key="ta-empty" tone="error" title="目标与预警数据加载失败" :description="error || '请检查网络后重试'" retry @retry="loadAll" />
@@ -519,15 +514,15 @@ function jumpToAlert(alert) {
             <form class="tm-form" @submit.prevent="saveTarget">
               <label class="tm-field">
                 <span>目标月份</span>
-                <input ref="editMonthInputRef" v-model="editMonth" class="ipt mono" type="month" />
+                <input ref="editMonthInputRef" v-model="editMonth" class="ipt mono" type="month" :disabled="saving" />
               </label>
               <label class="tm-field">
                 <span>订单数目标（笔）</span>
-                <input v-model="editOrders" class="ipt mono" type="number" min="1" step="1" placeholder="留空表示不修改" />
+                <input v-model="editOrders" class="ipt mono" type="number" min="1" step="1" placeholder="留空表示不修改" :disabled="saving" />
               </label>
               <label class="tm-field">
                 <span>GMV 目标（元）</span>
-                <input v-model="editGmv" class="ipt mono" type="number" min="1" step="1" placeholder="留空表示不修改" />
+                <input v-model="editGmv" class="ipt mono" type="number" min="1" step="1" placeholder="留空表示不修改" :disabled="saving" />
               </label>
               <div class="tm-foot">
                 <span class="kpi-caption">至少填写一项正数目标，保存后留审计记录</span>

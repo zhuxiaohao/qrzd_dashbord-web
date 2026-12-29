@@ -142,7 +142,7 @@ const hourlyOption = computed(() => {
 
 <template>
   <div class="analytics-page">
-    <div v-if="error" class="error-banner dash-error-banner">
+    <div v-if="error" class="error-banner dash-error-banner" role="alert">
       <span>{{ error }}</span>
       <button type="button" class="btn-mini" @click="refresh">重试</button>
     </div>
@@ -199,7 +199,7 @@ const hourlyOption = computed(() => {
         </div>
         <div class="heatmap" role="grid" aria-label="月度销售热力图">
           <div class="hm-row hm-head" role="row">
-            <span class="hm-label"></span>
+            <span class="hm-label" role="columnheader"></span>
             <span v-for="m in 12" :key="m" class="hm-col" role="columnheader">{{ m }}月</span>
           </div>
           <div v-for="(y, yi) in heat.years" :key="y" class="hm-row" role="row" :style="{ '--row-i': yi }">
@@ -209,7 +209,7 @@ const hourlyOption = computed(() => {
               :style="heatStyle(y, m)"
               tabindex="0"
               role="gridcell"
-              :aria-label="heat.map[`${y}-${m}`] ? `${y}年${m}月 ${fmtNum(heat.map[`${y}-${m}`].orders)}笔 GMV ¥${fmtMoney(heat.map[`${y}-${m}`].gmv)}` : `${y}年${m}月 无数据`"
+              :aria-label="heat.map[`${y}-${m}`] ? `${y}年${m}月：${fmtNum(heat.map[`${y}-${m}`].orders)} 笔，GMV ¥${fmtMoney(heat.map[`${y}-${m}`].gmv)}` : `${y}年${m}月：无数据`"
               @click="showHeatTip($event, y, m)"
               @mouseenter="showHeatTip($event, y, m)"
               @mousemove="showHeatTip($event, y, m)"

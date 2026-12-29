@@ -168,7 +168,7 @@ function cellText(col, row) {
               <div class="skeleton-shimmer sk-col-narrow"></div>
             </div>
           </div>
-          <div v-else-if="error" key="error" class="error-banner drawer-error">{{ error }}</div>
+          <div v-else-if="error" key="error" class="error-banner drawer-error" role="alert">{{ error }}</div>
           <EmptyState v-else-if="!rows.length" key="empty" compact title="暂无匹配数据" description="可尝试调整搜索关键词或筛选条件" />
           <table v-else key="table" class="data-table" :class="{ 'is-refetching': loading }">
             <thead>
@@ -212,7 +212,7 @@ function cellText(col, row) {
         <footer class="drawer-foot">
           <span class="mono drawer-total">共 {{ Number(total || 0).toLocaleString('zh-CN') }} 条</span>
           <div class="drawer-pager">
-            <select class="btn-mini mono" aria-label="每页显示条数" :value="pageSize" @change="onSizeChange">
+            <select class="btn-mini mono" aria-label="每页显示条数" :value="pageSize" :disabled="loading" @change="onSizeChange">
               <option :value="20">20 / 页</option>
               <option :value="50">50 / 页</option>
               <option :value="100">100 / 页</option>

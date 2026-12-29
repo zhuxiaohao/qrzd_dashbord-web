@@ -115,6 +115,7 @@ export function useAnalytics(topic, fetcher, options = {}) {
   let activeCtrl = null
   async function load({ force = false } = {}) {
     const mySeq = ++reqSeq
+    const epoch = cacheEpoch
     if (activeCtrl) {
       try { activeCtrl.abort() } catch (_) {}
       activeCtrl = null
@@ -128,7 +129,10 @@ export function useAnalytics(topic, fetcher, options = {}) {
         loading.value = false
         if (onLoaded) {
           try { await onLoaded(entry.data, { ...range.value }) }
-          catch (cbErr) { error.value = cbErr?.message || '关联数据加载失败' }
+          catch (cbErr) {
+            if (mySeq !== reqSeq || epoch !== cacheEpoch) return
+            error.value = cbErr?.message || '关联数据加载失败'
+          }
         }
         return
       }
@@ -142,21 +146,23 @@ export function useAnalytics(topic, fetcher, options = {}) {
       } catch (_) {
         // 并发请求失败时回落重新拉取或呈现错误
       }
-      if (mySeq !== reqSeq) return
+      if (mySeq !== reqSeq || epoch !== cacheEpoch) return
       const entry = analyticsCache.get(key)
       if (entry && Date.now() - entry.ts < CACHE_TTL_MS) {
         data.value = entry.data
         loading.value = false
         if (onLoaded) {
           try { await onLoaded(entry.data, { ...range.value }) }
-          catch (cbErr) { error.value = cbErr?.message || '关联数据加载失败' }
+          catch (cbErr) {
+            if (mySeq !== reqSeq || epoch !== cacheEpoch) return
+            error.value = cbErr?.message || '关联数据加载失败'
+          }
         }
         return
       }
     }
     loading.value = true
     error.value = ''
-    const epoch = cacheEpoch
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null
     activeCtrl = ctrl
     try {
@@ -173,7 +179,10 @@ export function useAnalytics(topic, fetcher, options = {}) {
       data.value = res?.data ?? null
       if (onLoaded && res && res.data !== undefined) {
         try { await onLoaded(res.data, { ...range.value }) }
-        catch (cbErr) { error.value = cbErr?.message || '关联数据加载失败' }
+        catch (cbErr) {
+          if (mySeq !== reqSeq || epoch !== cacheEpoch) return
+          error.value = cbErr?.message || '关联数据加载失败'
+        }
       }
     } catch (e) {
       if (mySeq !== reqSeq || e?.name === 'AbortError') return

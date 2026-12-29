@@ -1,17 +1,27 @@
 // 数字/金额/增长率格式化工具
-export function fmtNum(n) {
+function toFiniteNum(n) {
+  if (n == null || typeof n === 'boolean' || Array.isArray(n) || typeof n === 'symbol' || (typeof n === 'string' && !n.trim())) {
+    return null
+  }
   const v = Number(n)
-  if (n === null || n === undefined || n === '' || !Number.isFinite(v)) return '0'
-  return v.toLocaleString('zh-CN')
+  if (!Number.isFinite(v)) return null
+  return v === 0 ? 0 : v
+}
+
+export function fmtNum(n) {
+  const v = toFiniteNum(n)
+  if (v === null) return '—'
+  return (v === 0 ? 0 : v).toLocaleString('zh-CN')
 }
 
 export function fmtCompactNum(n) {
-  const v = Number(n)
-  if (!Number.isFinite(v)) return '0'
+  const v = toFiniteNum(n)
+  if (v === null) return '—'
   const abs = Math.abs(v)
   if (abs >= 1e8) return (v / 1e8).toFixed(2) + '亿'
   if (abs >= 1e4) return (v / 1e4).toFixed(1) + '万'
-  return v.toLocaleString('zh-CN', { maximumFractionDigits: 0 })
+  const rounded = Math.round(v)
+  return (rounded === 0 ? 0 : rounded).toLocaleString('zh-CN', { maximumFractionDigits: 0 })
 }
 
 export function fmtMoney(n) {
@@ -19,32 +29,30 @@ export function fmtMoney(n) {
 }
 
 export function fmtMoneyFull(n) {
-  if (n === null || n === undefined || n === '') return '¥0'
-  const v = Number(n)
-  if (!Number.isFinite(v)) return '—'
-  return '¥' + v.toLocaleString('zh-CN', { maximumFractionDigits: 2 })
+  const v = toFiniteNum(n)
+  if (v === null) return '—'
+  const rounded = Number(v.toFixed(2))
+  return '¥' + (rounded === 0 ? 0 : rounded).toLocaleString('zh-CN', { maximumFractionDigits: 2 })
 }
 
 export function fmtPct(n) {
-  if (n === null || n === undefined || n === '') return '—'
-  const v = Number(n)
-  if (!Number.isFinite(v)) return '—'
-  return v.toFixed(2) + '%'
+  const v = toFiniteNum(n)
+  if (v === null) return '—'
+  const rounded = Number(v.toFixed(2))
+  return (rounded === 0 ? 0 : rounded).toFixed(2) + '%'
 }
 
 export function fmtGrowth(n) {
-  if (n === null || n === undefined || n === '') return '—'
-  const v = Number(n)
-  if (!Number.isFinite(v)) return '—'
+  const v = toFiniteNum(n)
+  if (v === null) return '—'
   const rounded = Number(v.toFixed(1))
   if (rounded === 0) return '0.0%'
   return (rounded > 0 ? '+' : '') + rounded.toFixed(1) + '%'
 }
 
 export function growthClass(n) {
-  if (n === null || n === undefined || n === '') return 'flat'
-  const v = Number(n)
-  if (!Number.isFinite(v) || Number(v.toFixed(1)) === 0) return 'flat'
+  const v = toFiniteNum(n)
+  if (v === null || Number(v.toFixed(1)) === 0) return 'flat'
   return v > 0 ? 'up' : 'down'
 }
 

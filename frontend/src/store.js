@@ -336,7 +336,7 @@ async function clearLogs() {
     if (!state.user || epoch !== sessionEpoch) return
     showToast(e.message || '清空日志失败', 'error')
   } finally {
-    clearLogsInFlight = false
+    if (epoch === sessionEpoch) clearLogsInFlight = false
   }
 }
 
@@ -372,6 +372,8 @@ async function launch(kind, extra) {
       state.activeTaskKind = 'finance'
       state.activeTaskMode = ''
       state.runStartLogId = 0
+    } else {
+      return false
     }
     state.running = true
     state.lastSuccess = null

@@ -23,7 +23,7 @@ const progressScale = computed(() => {
   return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0
 })
 const isIndeterminate = computed(() => Boolean(state.indeterminate && state.running))
-const isShimmering = computed(() => Boolean(state.running && !state.indeterminate && progressPct.value > 0))
+const isShimmering = computed(() => Boolean(state.running && !state.indeterminate && progressPct.value >= 5))
 
 const iconName = computed(() => {
   if (state.running) return 'clock'

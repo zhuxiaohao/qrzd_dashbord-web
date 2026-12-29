@@ -113,7 +113,7 @@ watch(() => state.running, (running, prev) => {
 <template>
   <div class="report-form-wrap">
     <Transition name="slide-down">
-      <div v-if="state.error" class="error-banner">{{ state.error }}</div>
+      <div v-if="state.error" class="error-banner" role="alert">{{ state.error }}</div>
     </Transition>
 
     <div class="card-title"><Icon name="shield" :size="16" />税局报送 · 身份与收入表</div>

@@ -105,7 +105,7 @@ export function categoryAxis(data, opts = {}) {
     type: 'category',
     data,
     axisLabel: {
-      color: CHART_COLORS.slate, fontSize: 10, fontFamily: MONO_FONT,
+      color: CHART_COLORS.slate, fontSize: 11, fontFamily: MONO_FONT,
       hideOverlap: true,
       ...(rotate ? { rotate } : {}),
       ...(interval !== undefined ? { interval } : {}),
@@ -122,7 +122,7 @@ export function valueAxis(opts = {}) {
   return {
     type: 'value',
     axisLabel: {
-      color: CHART_COLORS.slate, fontSize: 10, fontFamily: MONO_FONT,
+      color: CHART_COLORS.slate, fontSize: 11, fontFamily: MONO_FONT,
       ...(percent && !formatter ? { formatter: '{value}%' } : {}),
       ...(formatter ? { formatter } : {})
     },
@@ -281,7 +281,7 @@ export function hbarRankOption(items, opts = {}) {
       itemStyle: { color, borderRadius: [0, BAR_RADIUS_MD, BAR_RADIUS_MD, 0] },
       label: {
         show: true, position: 'right', color: CHART_COLORS.slate,
-        fontSize: 10, fontFamily: MONO_FONT, formatter: p => valueFmt(p.value)
+        fontSize: 11, fontFamily: MONO_FONT, formatter: p => valueFmt(p.value)
       }
     }],
     ...rest
@@ -325,7 +325,7 @@ export function columnOption(labels, values, opts = {}) {
       ...(showLabel ? {
         label: {
           show: true, position: labelPosition, color: CHART_COLORS.slate,
-          fontSize: 10, fontFamily: MONO_FONT, formatter: p => valueFmt(p.value)
+          fontSize: 11, fontFamily: MONO_FONT, formatter: p => valueFmt(p.value)
         }
       } : {})
     }],

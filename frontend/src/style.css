@@ -278,7 +278,7 @@ button, input, select { font-family: inherit; }
   justify-content: flex-start;
   gap: 10px;
   height: 56px;
-  padding: 0 17px;
+  padding: 0 16px;
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
 }
@@ -412,7 +412,7 @@ button, input, select { font-family: inherit; }
 }
 .nav-section-group:first-child .nav-section-title { margin-top: 6px; }
 .nav-section-title:hover { color: var(--text-sub); background: var(--surface-subtle); }
-.nav-section-title:focus-visible { outline: 2px solid var(--primary-border); outline-offset: -1px; color: var(--text-sub); }
+.nav-section-title:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; color: var(--text-sub); }
 .nav-section-title.has-active.collapsed { color: var(--primary); }
 .nav-section-label {
   display: inline-flex;
@@ -1391,7 +1391,7 @@ select.ipt {
 .btn-primary:hover:not(:disabled) { background: var(--primary-hover); border-color: var(--primary-hover); }
 .btn-primary:active:not(:disabled) { transform: scale(0.985); }
 .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn-primary svg { width: 15px; height: 15px; }
+.btn-primary svg { width: 16px; height: 16px; }
 
 .btn-outline {
   background: var(--card-bg);
@@ -1514,7 +1514,7 @@ select.ipt {
   align-items: center;
   gap: 8px;
 }
-.console-head h3 svg { width: 15px; height: 15px; color: var(--text-muted); }
+.console-head h3 svg { width: 16px; height: 16px; color: var(--text-muted); }
 .console-clear-btn {
   background: var(--card-bg);
   color: var(--text-sub);
@@ -1602,7 +1602,7 @@ select.ipt {
   inset: 0;
   border-radius: 50%;
   background: var(--pulse-ok-ring);
-  animation: pulseRing 2s ease-out infinite;
+  animation: pulseRing 2s var(--ease-out-expo) infinite;
   pointer-events: none;
 }
 .danger-dot {
@@ -1620,7 +1620,7 @@ select.ipt {
   inset: 0;
   border-radius: 50%;
   background: var(--pulse-err-ring);
-  animation: pulseRing 2s ease-out infinite;
+  animation: pulseRing 2s var(--ease-out-expo) infinite;
   pointer-events: none;
 }
 .live-time {
@@ -1656,7 +1656,7 @@ select.ipt {
   align-items: center;
   gap: 6px;
 }
-.kpi-label-wrap svg { width: 15px; height: 15px; color: var(--text-muted); }
+.kpi-label-wrap svg { width: 16px; height: 16px; color: var(--text-muted); }
 .kpi-label {
   font-size: 12px;
   font-weight: 500;
@@ -1825,7 +1825,7 @@ select.ipt {
   inset: 0;
   border-radius: inherit;
   border: 2px solid var(--primary-border);
-  animation: logoPulseRing 2s ease-out infinite;
+  animation: logoPulseRing 2s var(--ease-out-expo) infinite;
   pointer-events: none;
 }
 .boot-bars { display: flex; gap: 4px; }
@@ -2072,7 +2072,7 @@ select.ipt {
   /* 移动端顶部栏：主标题让位给菜单 + 头像 + 退出，避免标题被挤成两行/省略过多 */
   .topbar-user { gap: 6px; }
   .user-avatar { width: 26px; height: 26px; font-size: 11px; }
-  .btn-logout { min-height: 30px; padding: 6px 10px; font-size: 11px; }
+  .btn-logout { min-height: var(--control-h-sm); padding: 6px 10px; font-size: 11px; }
   /* 移动端按钮组：两块一行，避免单按钮独占整行被拉宽 */
   .btn-group .btn-primary,
   .btn-group .btn-outline {
@@ -2110,6 +2110,10 @@ select.ipt {
     z-index: var(--z-popover);
     box-shadow: var(--shadow-modal);
   }
+  .date-pop.pop-scale-enter-from,
+  .date-pop.pop-scale-leave-to {
+    transform: translate(-50%, -50%) scale(0.97) translateY(-4px);
+  }
   /* 移动端点击区域放大：复选框 15px 太小，手指不易点中 */
   .check-row { min-height: 32px; font-size: 14px; }
   .check-row input[type=checkbox] { width: 20px; height: 20px; margin-top: 1px; }
@@ -2117,9 +2121,9 @@ select.ipt {
   .file-item { padding: 12px 8px; }
   .file-item a { min-width: 44px; min-height: 32px; display: inline-flex; align-items: center; justify-content: center; padding: 4px 8px; }
   /* 查看更多 / 查看全部 */
-  .btn-more { min-height: 30px; padding: 6px 8px; }
+  .btn-more { min-height: var(--control-h-sm); padding: 6px 8px; }
   /* 日志清空按钮 */
-  .console-clear-btn { min-height: 30px; padding: 6px 10px; }
+  .console-clear-btn { min-height: var(--control-h-sm); padding: 6px 10px; }
 }
 @media (max-width: 420px) {
   .tax-actions-secondary .btn-outline { flex: 1 1 100%; }
@@ -2373,5 +2377,5 @@ select.ipt {
 @media (max-width: 768px) {
   .seg-track { overflow-x: auto; scrollbar-width: none; }
   .seg-track::-webkit-scrollbar { display: none; }
-  .seg-btn { min-height: 30px; padding: 5px 10px; }
+  .seg-btn { min-height: var(--control-h-sm); padding: 5px 10px; }
 }

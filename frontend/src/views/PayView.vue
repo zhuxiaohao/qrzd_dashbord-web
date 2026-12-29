@@ -50,6 +50,7 @@ function openUnpaidFollowup(r) {
   }
 }
 function onFollowupSaved(rec) {
+  followupReqSeq += 1
   followupMap.value = { ...followupMap.value, [rec.entity_key]: rec }
 }
 
@@ -117,6 +118,8 @@ async function loadUnpaid(r = range.value) {
 }
 
 function resetPaySecondary(refreshDrawer = false) {
+  unpaidReqSeq += 1
+  followupReqSeq += 1
   unpaid.value = null
   followupMap.value = {}
   followupFilter.value = 'all'
@@ -261,12 +264,13 @@ let barRaf1 = 0
 let barRaf2 = 0
 let barSeq = 0
 let hasAnimatedBars = false
+let barPanelMounted = false
 function cancelBarRaf() {
   if (barRaf1) { cancelAnimationFrame(barRaf1); barRaf1 = 0 }
   if (barRaf2) { cancelAnimationFrame(barRaf2); barRaf2 = 0 }
 }
 function triggerBarAnim() {
-  if (hasAnimatedBars || !data.value) return
+  if (hasAnimatedBars || !data.value || !barPanelMounted) return
   hasAnimatedBars = true
   const mySeq = ++barSeq
   cancelBarRaf()
@@ -275,15 +279,19 @@ function triggerBarAnim() {
     barRaf1 = 0
     barRaf2 = requestAnimationFrame(() => {
       barRaf2 = 0
-      if (mySeq === barSeq && data.value) barReady.value = true
+      if (mySeq === barSeq && data.value && barPanelMounted) barReady.value = true
     })
   })
 }
-function onPanelEnter(el) {
-  if (el?.classList?.contains('analytics-body')) triggerBarAnim()
+function onPanelAfterEnter(el) {
+  if (el?.classList?.contains('analytics-body')) {
+    barPanelMounted = true
+    triggerBarAnim()
+  }
 }
 function onPanelBeforeLeave(el) {
   if (el?.classList?.contains('analytics-body')) {
+    barPanelMounted = false
     barSeq += 1
     cancelBarRaf()
     hasAnimatedBars = false
@@ -299,9 +307,14 @@ watch(() => data.value, (val) => {
   }
 })
 onMounted(() => {
-  if (data.value) nextTick(triggerBarAnim)
+  if (data.value) nextTick(() => {
+    barPanelMounted = true
+    triggerBarAnim()
+  })
 })
 onUnmounted(() => {
+  unpaidReqSeq += 1
+  followupReqSeq += 1
   barSeq += 1
   cancelBarRaf()
 })
@@ -314,7 +327,7 @@ const filteredUnpaid = computed(() => {
 
 <template>
   <div class="analytics-page">
-    <div v-if="error" class="error-banner dash-error-banner">
+    <div v-if="error" class="error-banner dash-error-banner" role="alert">
       <span>{{ error }}</span>
       <button type="button" class="btn-mini" @click="refresh">重试</button>
     </div>
@@ -325,7 +338,7 @@ const filteredUnpaid = computed(() => {
       </template>
     </AnalyticsRange>
 
-    <Transition name="panel-reveal" mode="out-in" @enter="onPanelEnter" @before-leave="onPanelBeforeLeave">
+    <Transition name="panel-reveal" mode="out-in" @after-enter="onPanelAfterEnter" @before-leave="onPanelBeforeLeave">
       <SkeletonBlock v-if="!data && loading" key="pay-skel" preset="kpi" :count="6" />
       <div v-else-if="data" key="pay-body" class="analytics-body" :class="{ 'is-refetching': loading }">
       <div class="kpi-grid six">
@@ -378,7 +391,7 @@ const filteredUnpaid = computed(() => {
           <div class="table-scroll table-sticky-first">
             <table class="data-table">
               <thead>
-                <tr><th>渠道</th><th class="num">下单数</th><th class="num">已支付</th><th class="num">未支付</th><th class="num">转化率</th><th class="num">已支付 GMV</th><th class="num">下单占比</th></tr>
+                <tr><th>渠道</th><th class="num">下单总数</th><th class="num">已支付</th><th class="num">未支付</th><th class="num">转化率</th><th class="num">已支付 GMV</th><th class="num">下单占比</th></tr>
               </thead>
               <tbody>
                 <tr v-for="c in data.channels" :key="c.channel">
@@ -422,7 +435,7 @@ const filteredUnpaid = computed(() => {
             @click="followupFilter = f.key"
           >{{ f.label }}</button>
         </div>
-        <div v-if="followupError" class="error-banner">{{ followupError }}</div>
+        <div v-if="followupError" class="error-banner" role="alert">{{ followupError }}</div>
 
         <Transition name="panel-reveal" mode="out-in">
           <SkeletonBlock v-if="unpaidLoading && !unpaid" key="unpaid-skel" preset="table" :count="5" />
@@ -472,7 +485,7 @@ const filteredUnpaid = computed(() => {
 
     <DataDrawer
       :open="drawer.open"
-      title="未支付订单名单（全量）"
+      title="未支付订单名单（分页查看）"
       subtitle="按时间倒序排列，手机号已脱敏"
       width="960px"
       :columns="drawerCols"

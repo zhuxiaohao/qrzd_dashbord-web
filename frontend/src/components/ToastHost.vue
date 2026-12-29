@@ -5,7 +5,12 @@ import Icon from './Icon.vue'
 const { state, dismissToast } = useStore()
 
 function onBeforeLeave(el) {
-  el.style.top = `${el.offsetTop}px`
+  const parent = el.parentElement
+  if (parent) {
+    el.style.width = `${el.offsetWidth}px`
+    el.style.top = 'auto'
+    el.style.bottom = `${Math.max(0, parent.clientHeight - el.offsetTop - el.offsetHeight)}px`
+  }
 }
 </script>
 

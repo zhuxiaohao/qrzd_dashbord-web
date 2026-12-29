@@ -243,7 +243,7 @@ const hourlyOption = computed(() => ({
 <template>
   <div class="analytics-page">
     <Transition name="slide-down">
-      <div v-if="statsError" class="error-banner dash-error-banner">
+      <div v-if="statsError" class="error-banner dash-error-banner" role="alert">
         <span>{{ statsError }}</span>
         <button class="btn-mini" type="button" @click="loadStats">重试</button>
       </div>
@@ -296,7 +296,7 @@ const hourlyOption = computed(() => ({
       </div>
       <div v-else key="dash-chart-body" class="page-stack">
       <Transition name="slide-down">
-        <div v-if="trendError" class="error-banner dash-error-banner">
+        <div v-if="trendError" class="error-banner dash-error-banner" role="alert">
           <span>{{ trendError }}</span>
           <button type="button" class="btn-mini" @click="loadTrend">重试</button>
         </div>

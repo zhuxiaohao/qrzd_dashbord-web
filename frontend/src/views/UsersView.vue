@@ -277,6 +277,8 @@ function openEditModal(row, mode = 'edit') {
 function closeFormModal(force = false) {
   if (!force && formSaving.value) return
   formOpen.value = false
+  form.value.password = ''
+  showInitPwd.value = false
   releaseModalAids()
 }
 
@@ -439,6 +441,8 @@ function openResetModal(row) {
 function closeResetModal(force = false) {
   if (!force && resetSaving.value) return
   resetOpen.value = false
+  resetPasswordVal.value = ''
+  resetTarget.value = null
   releaseModalAids()
 }
 
@@ -662,7 +666,7 @@ onUnmounted(() => {
             </div>
             <div class="u-dialog-body">
               <Transition name="slide-down">
-                <div v-if="formError" class="error-banner">{{ formError }}</div>
+                <div v-if="formError" class="error-banner" role="alert">{{ formError }}</div>
               </Transition>
 
               <div v-if="formMode !== 'perms'" class="u-form-grid">
@@ -674,6 +678,7 @@ onUnmounted(() => {
                     class="ipt mono"
                     type="text"
                     placeholder="3-32 位字母/数字/._-"
+                    :disabled="formSaving"
                   />
                 </label>
                 <label class="u-field">
@@ -684,6 +689,7 @@ onUnmounted(() => {
                     class="ipt"
                     type="text"
                     placeholder="如：张三"
+                    :disabled="formSaving"
                   />
                 </label>
                 <label v-if="formMode === 'create'" class="u-field">
@@ -694,18 +700,19 @@ onUnmounted(() => {
                       class="ipt mono"
                       :type="showInitPwd ? 'text' : 'password'"
                       placeholder="8-64 位密码"
+                      :disabled="formSaving"
                     />
-                    <button class="btn-mini" type="button" @click="showInitPwd = !showInitPwd">
+                    <button class="btn-mini" type="button" :disabled="formSaving" @click="showInitPwd = !showInitPwd">
                       {{ showInitPwd ? '隐藏' : '显示' }}
                     </button>
-                    <button class="btn-mini" type="button" @click="form.password = generateStrongPassword(); showInitPwd = true">
+                    <button class="btn-mini" type="button" :disabled="formSaving" @click="form.password = generateStrongPassword(); showInitPwd = true">
                       随机
                     </button>
                   </div>
                 </label>
                 <label class="u-field" :class="{ 'u-field-full': formMode !== 'create' }">
                   <span>备注 / 部门</span>
-                  <input v-model="form.remark" class="ipt" type="text" placeholder="选填，如：财务部" />
+                  <input v-model="form.remark" class="ipt" type="text" placeholder="选填，如：财务部" :disabled="formSaving" />
                 </label>
               </div>
 
@@ -713,15 +720,16 @@ onUnmounted(() => {
                 <div class="u-perms-head">
                   <span class="u-perms-title">菜单与接口权限</span>
                   <div v-if="!form.is_superadmin" class="u-preset-btns">
-                    <button class="btn-mini" type="button" @click="applyPreset(allMenuKeys)">全选</button>
+                    <button class="btn-mini" type="button" :disabled="formSaving" @click="applyPreset(allMenuKeys)">全选</button>
                     <button
                       v-for="pre in menuPresets"
                       :key="pre.key"
                       class="btn-mini"
                       type="button"
+                      :disabled="formSaving"
                       @click="applyPreset(pre.pages)"
                     >{{ pre.label }}</button>
-                    <button class="btn-mini" type="button" @click="form.menu_permissions = []">清空</button>
+                    <button class="btn-mini" type="button" :disabled="formSaving" @click="form.menu_permissions = []">清空</button>
                   </div>
                 </div>
                 <div v-if="form.is_superadmin" class="u-super-note">
@@ -734,7 +742,7 @@ onUnmounted(() => {
                         type="checkbox"
                         :checked="isGroupAllSelected(grp)"
                         :indeterminate="isGroupIndeterminate(grp)"
-                        :disabled="!groupKeys(grp).length"
+                        :disabled="formSaving || !groupKeys(grp).length"
                         @change="toggleGroup(grp)"
                       />
                       <span>{{ grp.label }}</span>
@@ -745,12 +753,12 @@ onUnmounted(() => {
                         :key="item.key"
                         class="u-perm-card"
                         :title="item.label + ' (' + item.key + ')'"
-                        :class="{ checked: form.menu_permissions.includes(item.key), disabled: !canToggleMenuKey(item.key) }"
+                        :class="{ checked: form.menu_permissions.includes(item.key), disabled: formSaving || !canToggleMenuKey(item.key) }"
                       >
                         <input
                           type="checkbox"
                           :checked="form.menu_permissions.includes(item.key)"
-                          :disabled="!canToggleMenuKey(item.key)"
+                          :disabled="formSaving || !canToggleMenuKey(item.key)"
                           @change="toggleMenuKey(item.key)"
                         />
                         <span class="u-perm-card-label">{{ item.label }}</span>
@@ -786,7 +794,7 @@ onUnmounted(() => {
                 正在为 <b class="mono">{{ resetTarget?.username }}</b>（{{ resetTarget?.display_name || '未填姓名' }}）重置密码，提交后该账号旧会话将立即失效。
               </p>
               <Transition name="slide-down">
-                <div v-if="resetError" class="error-banner">{{ resetError }}</div>
+                <div v-if="resetError" class="error-banner" role="alert">{{ resetError }}</div>
               </Transition>
               <label class="u-field">
                 <span>新密码 <em>*</em></span>
@@ -797,8 +805,9 @@ onUnmounted(() => {
                     class="ipt mono"
                     type="text"
                     placeholder="8-64 位新密码"
+                    :disabled="resetSaving"
                   />
-                  <button class="btn-mini" type="button" @click="resetPasswordVal = generateStrongPassword()">随机生成</button>
+                  <button class="btn-mini" type="button" :disabled="resetSaving" @click="resetPasswordVal = generateStrongPassword()">随机生成</button>
                   <button class="btn-mini" type="button" :disabled="!resetPasswordVal" @click="copyText(resetPasswordVal)">复制</button>
                 </div>
               </label>
@@ -827,7 +836,7 @@ onUnmounted(() => {
                 确定永久删除账号 <b class="mono">{{ deleteTarget?.username }}</b>（{{ deleteTarget?.display_name || '未填姓名' }}）吗？删除后该账号立即无法登录且无法恢复。
               </p>
               <Transition name="slide-down">
-                <div v-if="deleteError" class="error-banner">{{ deleteError }}</div>
+                <div v-if="deleteError" class="error-banner" role="alert">{{ deleteError }}</div>
               </Transition>
             </div>
             <div class="u-dialog-foot">

@@ -341,7 +341,7 @@ onMounted(loadAll)
 
 <template>
   <div class="analytics-page">
-    <div v-if="notice" class="ok-banner">{{ notice }}</div>
+    <div v-if="notice" class="ok-banner" role="status">{{ notice }}</div>
 
     <div class="ops-top">
       <div class="ops-top-title"><Icon name="server" :size="16" />系统健康总览</div>

@@ -163,7 +163,7 @@ onUnmounted(() => {
             aria-autocomplete="list"
             :aria-expanded="open"
             :aria-controls="listboxId"
-            :aria-activedescendant="filtered[activeIdx] ? `${uid}-opt-${activeIdx}` : undefined"
+            :aria-activedescendant="(keyword.trim() && filtered.length <= 1) || !filtered[activeIdx] ? undefined : `${uid}-opt-${activeIdx}`"
             :placeholder="placeholder"
             :aria-label="placeholder"
             @keydown="onKeydown"

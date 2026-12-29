@@ -109,7 +109,7 @@ function triggerBarAnim() {
     })
   })
 }
-function onPanelEnter(el) {
+function onPanelAfterEnter(el) {
   if (el?.classList?.contains('analytics-body')) {
     barPanelMounted = true
     triggerBarAnim()
@@ -145,6 +145,8 @@ onMounted(() => {
   if (freqScope.value !== 'period') loadFreq(range.value, freqScope.value)
 })
 onUnmounted(() => {
+  freqReqSeq += 1
+  rfmReqSeq += 1
   barSeq += 1
   cancelBarRaf()
 })
@@ -356,7 +358,7 @@ const semesterRetentionOption = computed(() => {
 
 <template>
   <div class="analytics-page">
-    <div v-if="error" class="error-banner dash-error-banner">
+    <div v-if="error" class="error-banner dash-error-banner" role="alert">
       <span>{{ error }}</span>
       <button type="button" class="btn-mini" @click="refreshAll">重试</button>
     </div>
@@ -367,7 +369,7 @@ const semesterRetentionOption = computed(() => {
       </template>
     </AnalyticsRange>
 
-    <Transition name="panel-reveal" mode="out-in" @enter="onPanelEnter" @before-leave="onPanelBeforeLeave">
+    <Transition name="panel-reveal" mode="out-in" @after-enter="onPanelAfterEnter" @before-leave="onPanelBeforeLeave">
       <div v-if="loading && !data" key="usr-skel" class="page-stack">
         <SkeletonBlock preset="kpi" :count="6" />
         <SkeletonBlock preset="charts8_4" height="280px" />
@@ -415,7 +417,7 @@ const semesterRetentionOption = computed(() => {
           <div class="card-title"><Icon name="users" :size="16" />用户下单次数分布</div>
           <div class="freq-head-right">
             <span v-if="freq" class="meta-right freq-meta">
-              总用户 <b>{{ fmtNum(totalUsersAll) }}</b> 人 · 本口径活跃 <b>{{ fmtNum(freq.active_users) }}</b> 人 · 多单率 <b>{{ fmtPct(freq.repeat_rate) }}</b>
+              总用户 <b>{{ fmtNum(totalUsersAll) }}</b> 人 · 本口径活跃 <b>{{ fmtNum(freq.active_users) }}</b> 人 · 周期内多单率 <b>{{ fmtPct(freq.repeat_rate) }}</b>
             </span>
             <div class="seg-track" role="group" aria-label="下单次数统计口径">
               <button type="button" class="seg-btn" :class="{ active: freqScope === 'period' }" :aria-pressed="freqScope === 'period'" @click="setFreqScope('period')">当前周期</button>
@@ -471,7 +473,7 @@ const semesterRetentionOption = computed(() => {
           <div class="table-scroll table-sticky-first rfm-table-wrap">
             <table class="data-table">
               <thead>
-                <tr><th>客群</th><th class="num">人数</th><th class="num">人数占比</th><th class="num">GMV</th><th class="num">GMV 占比</th><th class="num num-pad">人均消费</th><th>运营建议</th></tr>
+                <tr><th>客群</th><th class="num">用户数</th><th class="num">用户占比</th><th class="num">GMV</th><th class="num">GMV 占比</th><th class="num num-pad">人均消费</th><th>运营建议</th></tr>
               </thead>
               <tbody>
                 <tr v-for="s in rfm.segments" :key="s.segment">
