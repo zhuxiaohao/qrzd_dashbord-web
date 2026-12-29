@@ -112,6 +112,7 @@ const sampleSchools = Array.from({ length: 20 }, (_, i) => ({
 const sampleSilentRows = Array.from({ length: 20 }, (_, i) => ({
   merchant_no: `SM2026${String(i + 1).padStart(3, '0')}`,
   name: i % 3 === 0 ? LONG_MERCHANT : `沉默测试商户_${i + 1}`,
+  channel: i % 2 === 0 ? 'abc' : 'llpay',
   channel_label: i % 2 === 0 ? '农行' : '连连',
   last_order_date: '2026-08-15',
   silent_days: 45 + i * 5,
@@ -119,10 +120,11 @@ const sampleSilentRows = Array.from({ length: 20 }, (_, i) => ({
   level_label: i < 6 ? '提醒' : (i < 12 ? '重点关注' : '高风险'),
   orders90: 0,
   gmv90: 0,
+  orders_all: 650 - i * 8,
   gmv_all: 98000 - i * 1200
 }))
 
-export function buildApiMock(pathname, method = 'GET') {
+export function buildApiMock(pathname, method = 'GET', body = null) {
   if (pathname === '/api/health') return { ok: true, time: '2026-12-25T10:00:00' }
   if (pathname === '/api/auth/me') return { ok: true, user: MOCK_ADMIN_USER }
   if (pathname === '/api/auth/logout') return { ok: true }
@@ -246,14 +248,18 @@ export function buildApiMock(pathname, method = 'GET') {
     return {
       ok: true,
       data: {
+        period: { days: 180, start: '2026-06-29', end: '2026-12-25' },
         summary: { orders: 26500, gmv: 3920000, users: 18900, avg_order_value: 147.92, orders_per_user: 1.4, refund_rate: 0.21 },
+        prev_summary: { orders: 24424, gmv: 3496878, users: 17797, avg_order_value: 143.47, orders_per_user: 1.38, refund_rate: 0.26 },
         compare: { orders: 8.5, gmv: 12.1, users: 6.2, avg_order_value: 3.1, orders_per_user: 1.4, refund_rate: -0.05 },
         trend_daily: sampleTrend,
         monthly_heatmap: months.map((_, i) => ({ y: 2026, m: i + 1, orders: 12000 + i * 1100, gmv: 1800000 + i * 150000 })),
         quarterly: [{ y: 2026, q: 1, orders: 32000 }, { y: 2026, q: 2, orders: 41000 }, { y: 2026, q: 3, orders: 28000 }, { y: 2026, q: 4, orders: 49000 }],
         semester: [{ semester: '2025秋', orders: 56000 }, { semester: '2026春', orders: 62000 }, { semester: '2026秋', orders: 68000 }],
         weekday: ['周一', '周二', '周三', '周四', '周五', '周六', '周日'].map((l, i) => ({ label: l, orders: 3200 + i * 240 })),
-        hourly: sampleHourly
+        hourly: sampleHourly,
+        data_as_of: '2026-12-24',
+        updated_at: '2026-12-25 09:30:00'
       }
     }
   }
@@ -281,11 +287,15 @@ export function buildApiMock(pathname, method = 'GET') {
     return {
       ok: true,
       data: {
-        packs: Array.from({ length: 10 }, (_, i) => ({ title: `畅销套餐组合第${i + 1}期`, orders: 3200 - i * 210 })),
+        period: { days: 90, start: '2026-09-26', end: '2026-12-25' },
+        packs: Array.from({ length: 10 }, (_, i) => ({ item_pack_id: 1000 + i, title: `畅销套餐组合第${i + 1}期`, orders: 3200 - i * 210, gmv: 468000 - i * 31000 })),
         magazines: Array.from({ length: 10 }, (_, i) => ({ name: `少儿期刊系列_${i + 1}`, quantity: 5800 - i * 380 })),
         publishers: Array.from({ length: 10 }, (_, i) => ({ press: `示例少年出版社_${i + 1}`, quantity: 8200 - i * 540 })),
+        total_publishers: 42,
         refund_top: Array.from({ length: 8 }, (_, i) => ({ name: `退款样本刊物_${i + 1}`, refund_amount: 12800 - i * 900 })),
-        grades: grades.map((g, i) => ({ grade_name: g, orders: 2200 - i * 90 }))
+        grades: grades.map((g, i) => ({ grade_name: g, orders: 2200 - i * 90 })),
+        data_as_of: '2026-12-24',
+        updated_at: '2026-12-25 09:30:00'
       }
     }
   }
@@ -322,12 +332,32 @@ export function buildApiMock(pathname, method = 'GET') {
     return {
       ok: true,
       data: {
-        summary: { period_users: 42000, new_users: 16800, old_users: 25200, repurchase_rate: 31.4, orders_per_user: 1.52, avg_order_value: 146.5 },
+        period: { days: 90, start: '2026-09-26', end: '2026-12-25' },
+        summary: {
+          total_users: 198000,
+          period_users: 42000,
+          new_users: 16800,
+          old_users: 25200,
+          repeat_users: 13200,
+          repurchase_rate: 31.4,
+          orders: 63840,
+          gmv: 9352560,
+          orders_per_user: 1.52,
+          avg_order_value: 146.5
+        },
         compare: { period_users: 7.2, new_users: 9.1, old_users: 5.8, repurchase_rate: 1.4, avg_order_value: 2.3 },
         new_user_trend: sampleTrend,
+        retention: Array.from({ length: 8 }, (_, i) => ({
+          week_start: `2026-11-${String(2 + i * 7).padStart(2, '0')}`,
+          week_users: 3200 + i * 80,
+          retained_users: i === 7 ? 0 : 960 + i * 30,
+          retention_rate: i === 7 ? null : Number((30.0 + i * 0.4).toFixed(2))
+        })),
         semester_retention: ['2024春', '2024秋', '2025春', '2025秋', '2026春', '2026秋', '2027春'].map((s, i) => ({
           semester: s, prev_semester: '上学期', ongoing: i === 6, prev_users: 28000, cur_users: 31000, retained_users: 12400 + i * 300, other_users: 18600, retention_rate: 44.2 + i
-        }))
+        })),
+        data_as_of: '2026-12-24',
+        updated_at: '2026-12-25 09:30:00'
       }
     }
   }
@@ -361,11 +391,15 @@ export function buildApiMock(pathname, method = 'GET') {
     return {
       ok: true,
       data: {
+        days: 365,
         users: 42000,
         total_gmv: 9800000,
+        thresholds: { recency_days: [30, 90, 180], freq: [1, 2, 4], amount: [145, 290, 580] },
         segments: ['重要价值客户', '一般价值客户', '重要保持客户', '重要发展客户', '一般保持客户'].map((seg, i) => ({
           segment: seg, users: 8000 - i * 800, share_users: 20, gmv: 2000000 - i * 180000, share_gmv: 20, avg_amount: 240 - i * 15
-        }))
+        })),
+        updated_at: '2026-12-25 02:05:00',
+        source: 'snapshot'
       }
     }
   }
@@ -417,9 +451,18 @@ export function buildApiMock(pathname, method = 'GET') {
         overview: { today: { active_users: 1230, orders: 1480, gmv: 215000 }, month: { gmv: 3420000 }, total: { gmv: 78200000 } },
         trend: sampleTrend,
         channels: sampleChannels,
+        heatmap: months.map((_, i) => ({ y: 2026, m: i + 1, orders: 12000 + i * 1100, gmv: 1800000 + i * 150000 })),
         hourly: sampleHourly,
         top_merchants: sampleMerchants.slice(0, 6),
-        top_packs: Array.from({ length: 6 }, (_, i) => ({ title: `大屏热门套餐_${i + 1}`, orders: 3200 - i * 320 }))
+        top_packs: Array.from({ length: 6 }, (_, i) => ({ title: `大屏热门套餐_${i + 1}`, orders: 3200 - i * 320 })),
+        provinces: ['浙江省', '江苏省', '广东省', '山东省', '四川省', '河南省', '湖北省', '福建省'].map((pname, i) => ({
+          province_id: i + 1,
+          province_name: pname,
+          orders: 9000 - i * 420,
+          gmv: 1450000 - i * 68000,
+          share: Number((18.5 - i * 1.1).toFixed(1))
+        })),
+        updated_at: '2026-12-25 09:30:00'
       }
     }
   }
@@ -440,9 +483,13 @@ export function buildApiMock(pathname, method = 'GET') {
     return {
       ok: true,
       data: {
+        month: '2026-09',
+        mature: true,
+        window_days: 90,
+        limit: 200,
         count: 5,
         rows: Array.from({ length: 5 }, (_, i) => ({
-          uid: 9000 + i, school_name: i === 0 ? LONG_SCHOOL : `续订学校_${i}`, province_name: '浙江省', city_name: '杭州市', grade_name: '三年级', expire_end: '2026-09-30', mobile: `138****000${i}`
+          uid: 9000 + i, school_id: 100 + i, school_name: i === 0 ? LONG_SCHOOL : `续订学校_${i}`, province_name: '浙江省', city_name: '杭州市', grade_name: '三年级', expire_end: '2026-09-30', mobile: `138****000${i}`
         }))
       }
     }
@@ -467,26 +514,32 @@ export function buildApiMock(pathname, method = 'GET') {
     return {
       ok: true,
       data: {
+        period: { days: 90, start: '2026-09-26', end: '2026-12-25' },
         summary: { orders_total: 21200, orders_paid: 20000, orders_unpaid: 1200, conv_rate: 94.34, gmv_paid: 2880000, avg_pay_minutes: 2.3 },
         trend: sampleTrend,
-        channels: sampleChannels
+        channels: sampleChannels,
+        data_as_of: '2026-12-24',
+        updated_at: '2026-12-25 09:30:00'
       }
     }
   }
   if (pathname === '/api/analytics/unpaid') {
+    const rows = Array.from({ length: 6 }, (_, i) => ({
+      created_at: '2026-12-25 08:30:00',
+      order_no: `ORD2026122500000000000${i}`,
+      amount: 158,
+      channel: i % 2 === 0 ? '农行' : '连连',
+      school_name: i === 0 ? LONG_SCHOOL : `学校_${i + 1}`,
+      grade_name: '五年级',
+      pack_title: '2026秋季全学科订阅超长套餐标题示例',
+      mobile: `139****100${i}`
+    }))
     return {
       ok: true,
       data: {
-        rows: Array.from({ length: 6 }, (_, i) => ({
-          created_at: '2026-12-25 08:30:00',
-          order_no: `ORD2026122500000000000${i}`,
-          amount: '158.00',
-          channel: i % 2 === 0 ? '农行' : '连连',
-          school_name: i === 0 ? LONG_SCHOOL : `学校_${i + 1}`,
-          grade_name: '五年级',
-          pack_title: '2026秋季全学科订阅超长套餐标题示例',
-          mobile: `139****100${i}`
-        }))
+        limit: 30,
+        count: rows.length,
+        rows
       }
     }
   }
@@ -543,12 +596,13 @@ export function buildApiMock(pathname, method = 'GET') {
       ok: true,
       data: {
         alerts: [
-          { level: 'danger', title: 'GMV 波动超过阈值', detail: '近 7 天日均 GMV 下降 18%', category: 'GMV 波动' },
-          { level: 'warn', title: '支付转化率下降', detail: '昨日转化率 89.2%', category: '支付转化' },
-          { level: 'warn', title: '退款率偏高', detail: '连连渠道近 7 天退款率上升', category: '退款异常' },
-          { level: 'danger', title: '高风险沉默商户增加', detail: '新增 5 家超 90 天无单商户', category: '沉默商户' },
-          { level: 'info', title: '续订率略低于预期', detail: '当前批次续订率 34.1%', category: '续订率' }
-        ]
+          { level: 'danger', title: 'GMV 波动超过阈值', detail: '近 7 天日均 GMV 下降 18%', category: 'GMV 波动', link: '/business' },
+          { level: 'warn', title: '支付转化率下降', detail: '昨日转化率 89.2%', category: '支付转化', link: '/pay' },
+          { level: 'warn', title: '退款率偏高', detail: '连连渠道近 7 天退款率上升', category: '退款异常', link: '/channel' },
+          { level: 'danger', title: '高风险沉默商户增加', detail: '新增 5 家超 90 天无单商户', category: '沉默商户', link: '/silent_merchants' },
+          { level: 'info', title: '续订率略低于预期', detail: '当前批次续订率 34.1%', category: '续订率', link: '/subscription' }
+        ],
+        generated_at: '2026-12-25 09:30:00'
       }
     }
   }
@@ -560,7 +614,15 @@ export function buildApiMock(pathname, method = 'GET') {
         yoy_orders_pct: 12.4,
         yoy_gmv_pct: 14.8,
         history: months.map((m, i) => ({ month: m, orders: 12000 + i * 600, gmv: 1800000 + i * 95000 })),
-        forecast: ['2027-01', '2027-02', '2027-03'].map((m, i) => ({ month: m, orders: 15000 + i * 900, gmv: 2250000 + i * 140000, basis: '同比外推' }))
+        forecast: ['2027-01', '2027-02', '2027-03'].map((m, i) => ({
+          month: m,
+          orders: 15000 + i * 900,
+          gmv: 2250000 + i * 140000,
+          base_month: `2026-0${i + 1}`,
+          base_orders: 12000 + i * 600,
+          basis: '同比外推'
+        })),
+        generated_at: '2026-12-25 09:30:00'
       }
     }
   }
@@ -608,12 +670,15 @@ export function buildApiMock(pathname, method = 'GET') {
       ok: true,
       data: {
         started: false,
+        started_at: '2026-12-25 00:00:00',
         mode: 'web(no-scheduler)',
         jobs: [{ id: 'daily_refresh', next_run_time: '2026-12-26 02:00:00' }],
-        last_daily: { ok: true, time: '2026-12-25 02:00:12', duration: 18 },
-        last_today: { ok: true, time: '2026-12-25 09:30:05', duration: 4 },
-        last_repair: { ok: true, time: '2026-12-25 03:00:08', duration: 12 },
-        last_report: { ok: true, time: '2026-12-21 08:00:22' }
+        last_daily: { ok: true, time: '2026-12-25 02:00:12', duration: 18, persisted_at: '2026-12-25 02:00:13' },
+        last_today: { ok: true, time: '2026-12-25 09:30:05', duration: 4, persisted_at: '2026-12-25 09:30:06' },
+        last_repair: { ok: true, time: '2026-12-25 03:00:08', duration: 12, persisted_at: '2026-12-25 03:00:09' },
+        last_weekly_report: { ok: true, time: '2026-12-21 08:00:22', persisted_at: '2026-12-21 08:00:23' },
+        last_monthly_report: { ok: true, time: '2026-12-01 08:00:35', persisted_at: '2026-12-01 08:00:36' },
+        last_report: { ok: true, time: '2026-12-21 08:00:22', persisted_at: '2026-12-21 08:00:23' }
       }
     }
   }
@@ -635,9 +700,44 @@ export function buildApiMock(pathname, method = 'GET') {
     }
   }
   if (pathname === '/api/ops/followups') {
-    if (method === 'POST') return { ok: true, data: { status: 'following' } }
+    if (method === 'POST') {
+      const reqBody = typeof body === 'string'
+        ? (() => { try { return JSON.parse(body) } catch (_) { return {} } })()
+        : (body && typeof body === 'object' ? body : {})
+      return {
+        ok: true,
+        data: {
+          entity_type: reqBody.entity_type || 'silent_merchant',
+          entity_key: reqBody.entity_key || 'SM2026001',
+          entity_name: reqBody.entity_name || LONG_MERCHANT,
+          status: reqBody.status || 'following',
+          from_status: 'pending',
+          assignee: reqBody.assignee ?? '超级管理员',
+          note: reqBody.note ?? '',
+          updated_by: 'ci_admin',
+          updated_at: '2026-12-25 09:30:00'
+        }
+      }
+    }
     return { ok: true, data: {} }
   }
-  if (pathname === '/api/ops/followups/history') return { ok: true, data: [] }
+  if (pathname === '/api/ops/followups/history') {
+    return {
+      ok: true,
+      data: [
+        {
+          id: 1,
+          entity_type: 'silent_merchant',
+          entity_key: 'SM2026001',
+          from_status: 'pending',
+          to_status: 'following',
+          assignee: '超级管理员',
+          note: '已联系商户确认恢复计划',
+          operator: 'ci_admin',
+          created_at: '2026-12-25 09:30:00'
+        }
+      ]
+    }
+  }
   return { ok: true, data: {} }
 }

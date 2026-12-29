@@ -101,7 +101,7 @@ async function main() {
     }
     await loginCtx.close()
 
-    // 2) 登录后全部 18 个路由巡检
+    // 2) 登录后全部 19 个路由巡检
     const ctx = await browser.newContext({ viewport: VIEWPORTS[4] })
     await ctx.addInitScript(() => {
       localStorage.setItem('qrzd_token', 'ci-mock-token')
