@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import * as api from '../api'
 import Icon from '../components/Icon.vue'
 import KpiCard from '../components/KpiCard.vue'
@@ -45,6 +45,7 @@ function openFollowup(row) {
   }
 }
 function onFollowupSaved(rec) {
+  followupReqSeq += 1
   followupMap.value = { ...followupMap.value, [rec.entity_key]: rec }
 }
 
@@ -199,23 +200,50 @@ const pages = computed(() => {
 })
 function fmtDate(s) { return s || '—' }
 
+function currentFilterSig() {
+  return `${appliedQ.value}|${channel.value}|${level.value}|${minDays.value}|${page.value}`
+}
+function applyQueryToState(rq) {
+  const r = rq || {}
+  const nextQ = r.q ? String(r.q) : ''
+  const nextAppliedQ = nextQ.trim()
+  const nextChannel = (r.channel && ['abc', 'llpay'].includes(r.channel)) ? r.channel : ''
+  const nextLevel = (r.level && ['warn', 'high', 'danger'].includes(r.level)) ? r.level : ''
+  const md = Number(r.min_days)
+  const nextMinDays = [30, 60, 90, 180].includes(md) ? md : 30
+  const pg = Number(r.page)
+  const nextPage = (Number.isFinite(pg) && pg >= 1) ? Math.floor(pg) : 1
+  const nextSig = `${nextAppliedQ}|${nextChannel}|${nextLevel}|${nextMinDays}|${nextPage}`
+  if (nextSig === currentFilterSig()) return false
+  q.value = nextQ
+  appliedQ.value = nextAppliedQ
+  channel.value = nextChannel
+  level.value = nextLevel
+  minDays.value = nextMinDays
+  page.value = nextPage
+  return true
+}
+
+watch(routeQuery, (rq) => {
+  if (applyQueryToState(rq)) load()
+})
+
 onMounted(() => {
-  const rq = routeQuery.value || {}
-  if (rq.q) { q.value = rq.q; appliedQ.value = rq.q.trim() }
-  if (rq.channel && ['abc', 'llpay'].includes(rq.channel)) channel.value = rq.channel
-  if (rq.level && ['warn', 'high', 'danger'].includes(rq.level)) level.value = rq.level
-  const md = Number(rq.min_days)
-  if ([30, 60, 90, 180].includes(md)) minDays.value = md
-  const pg = Number(rq.page)
-  if (Number.isFinite(pg) && pg >= 1) page.value = Math.floor(pg)
+  applyQueryToState(routeQuery.value)
   load()
+})
+
+onUnmounted(() => {
+  reqSeq += 1
+  baselineReqSeq += 1
+  followupReqSeq += 1
 })
 </script>
 
 <template>
   <div class="analytics-page">
     <Transition name="slide-down">
-      <div v-if="error" class="error-banner dash-error-banner">
+      <div v-if="error" class="error-banner dash-error-banner" role="alert">
         <span>{{ error }}</span>
         <button type="button" class="btn-mini" @click="load">重试</button>
       </div>
@@ -412,7 +440,7 @@ onMounted(() => {
 .desc { font-size: 12px; color: var(--text-muted); line-height: 1.6; }
 .filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .filters .ipt { min-width: 148px; }
-.filters .btn-primary { height: 36px; padding: 0 18px; }
+.filters .btn-primary { height: var(--control-h-md); padding: 0 18px; }
 .ipt-clear-wrap { position: relative; display: inline-flex; align-items: center; flex: 0 1 240px; min-width: 180px; }
 .ipt-clear-wrap .ipt { width: 100%; padding-right: 30px; }
 .ipt-clear-btn {
@@ -435,7 +463,7 @@ onMounted(() => {
 .badge-level { display: inline-block; padding: 2px 8px; border-radius: var(--radius-pill); font-size: 11px; white-space: nowrap; }
 .lv-warn { background: var(--status-warn-bg); color: var(--status-warn); }
 .lv-high { background: var(--status-orange-bg); color: var(--status-orange); font-weight: 600; }
-.lv-danger { background: var(--status-err-bg); color: var(--status-err); font-weight: 600; }
+.lv-danger { background: var(--status-err-bg); color: var(--status-err-text); font-weight: 600; }
 .triage-tag {
   font-size: 11px;
   padding: 3px 10px;

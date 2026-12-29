@@ -344,7 +344,7 @@ onMounted(loadAll)
     <div v-if="notice" class="ok-banner">{{ notice }}</div>
 
     <div class="ops-top">
-      <div class="ops-top-title"><Icon name="server" :size="17" />系统健康总览</div>
+      <div class="ops-top-title"><Icon name="server" :size="16" />系统健康总览</div>
       <button type="button" class="btn-outline" :disabled="refreshing" @click="loadAll">
         <Icon name="refresh" :size="14" :class="{ 'spin-icon': refreshing }" />
         {{ refreshing ? '刷新中…' : '全局刷新' }}
@@ -379,6 +379,7 @@ onMounted(loadAll)
           <EmptyState
             v-else-if="dqError"
             key="dq-err"
+            tone="error"
             title="数据质量模块加载失败"
             :description="dqError"
             retry
@@ -425,6 +426,7 @@ onMounted(loadAll)
           <EmptyState
             v-else-if="reportsError"
             key="rep-err"
+            tone="error"
             title="报表模块加载失败"
             :description="reportsError"
             retry
@@ -473,6 +475,7 @@ onMounted(loadAll)
         <EmptyState
           v-else-if="schedError"
           key="sched-err"
+          tone="error"
           title="调度状态加载失败"
           :description="schedError"
           retry
@@ -526,6 +529,7 @@ onMounted(loadAll)
         <EmptyState
           v-else-if="auditError"
           key="audit-err"
+          tone="error"
           title="审计日志加载失败"
           :description="auditError"
           retry
@@ -535,7 +539,7 @@ onMounted(loadAll)
           v-else-if="!visibleAudit.length"
           key="audit-empty"
           compact
-          title="当前筛选下暂无审计记录"
+          title="当前筛选条件下暂无审计记录"
           :retry="auditFilter !== 'all'"
           retry-text="查看全部"
           @retry="auditFilter = 'all'"

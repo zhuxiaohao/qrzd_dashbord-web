@@ -24,7 +24,6 @@ const emit = defineEmits(['chartClick', 'retry'])
 const el = ref(null)
 let chart = null
 let resizeObserver = null
-let resizeTimer = null
 let lastNarrow = null
 let lastShort = null
 let lastW = 0
@@ -273,8 +272,8 @@ onMounted(() => {
 })
 
 watch(() => [props.option, props.dark], () => scheduleRender())
-watch(() => [props.loading, props.empty], () => {
-  if (!props.loading && !props.empty) scheduleRender()
+watch(() => [props.loading, props.empty], ([loading, empty], [, prevEmpty]) => {
+  if ((!loading && !empty) || (empty && !prevEmpty)) scheduleRender()
 })
 
 onUnmounted(() => {
@@ -294,11 +293,11 @@ onUnmounted(() => {
   >
     <div ref="el" class="echart-box"></div>
     <Transition name="echart-fade">
-      <div v-if="loading" key="loading" class="echart-overlay" aria-hidden="true">
+      <div v-if="loading" key="loading" class="echart-overlay is-loading" aria-hidden="true">
         <div class="skeleton-shimmer echart-skeleton-head"></div>
         <div class="skeleton-shimmer echart-skeleton-body"></div>
       </div>
-      <div v-else-if="empty" key="empty" class="echart-overlay">
+      <div v-else-if="empty" key="empty" class="echart-overlay is-empty">
         <EmptyState
           compact
           :title="emptyTitle"
@@ -332,6 +331,12 @@ onUnmounted(() => {
   flex-direction: column;
   gap: 12px;
   padding: 16px;
+  z-index: var(--z-sticky);
+}
+.echart-overlay.is-loading {
+  z-index: calc(var(--z-sticky) + 1);
+}
+.echart-overlay.is-empty {
   z-index: var(--z-sticky);
 }
 .echart-wrap.is-dark .echart-overlay {

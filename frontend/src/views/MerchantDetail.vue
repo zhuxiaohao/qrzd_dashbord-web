@@ -70,7 +70,7 @@ async function run() {
 }
 
 watch(() => state.running, (running, prev) => {
-  if (prev && !running) {
+  if (prev && !running && state.activeTaskKind === 'detail') {
     if (state.lastSuccess === true) showToast('商户对账单导出已完成', 'success')
     else if (state.lastSuccess === false) showToast('商户对账单导出失败：' + (state.error || state.statusText || '请查看下方日志'), 'error', 4000)
   }
@@ -103,7 +103,7 @@ watch(() => state.running, (running, prev) => {
               v-model="state.merchantSelection"
               :options="state.merchants"
               all-label="【全部商户】（导出两渠道所有商户）"
-              placeholder="输入商户名或渠道（农行/连连）筛选…"
+              placeholder="输入商户名或渠道（农行/连连）筛选"
             />
             <button class="icon-btn" type="button" title="刷新商户列表" :disabled="refreshing" @click="onRefreshMerchants">
               <Icon name="refresh" :size="15" :class="{ 'spin-icon': refreshing }" />
@@ -166,8 +166,8 @@ watch(() => state.running, (running, prev) => {
   min-width: 0;
 }
 .detail-merchant-v { flex-direction: column; align-items: stretch; gap: 4px; }
-.detail-status-note { font-size: 11.5px; line-height: 1.4; }
-.detail-rule-line { font-size: 11.5px; line-height: 1.5; }
+.detail-status-note { font-size: 12px; line-height: 1.4; }
+.detail-rule-line { font-size: 12px; line-height: 1.5; }
 .detail-rule-line b { color: var(--text-sub); font-weight: 500; }
 .detail-checks { flex-direction: column; align-items: flex-start; gap: 6px; }
 .audit-formula {
@@ -184,7 +184,7 @@ watch(() => state.running, (running, prev) => {
   box-shadow: var(--dark-inset-highlight);
 }
 .formula-tag {
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.08em;
   padding: 2px 8px;
   border-radius: var(--radius-pill);
@@ -196,7 +196,7 @@ watch(() => state.running, (running, prev) => {
 }
 .audit-formula code {
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--accent-cyan-text);
   letter-spacing: 0.01em;
@@ -212,7 +212,7 @@ watch(() => state.running, (running, prev) => {
 }
 .detail-compact .info-grid :deep(.k),
 .detail-compact .info-grid :deep(.v) { padding: 8px 0; }
-.detail-compact .info-grid :deep(.k) { font-size: 12.5px; }
+.detail-compact .info-grid :deep(.k) { font-size: 13px; }
 .detail-btn-group { margin-top: 2px; }
 .check-row.is-disabled { opacity: 0.58; cursor: not-allowed; }
 .merge-reason {

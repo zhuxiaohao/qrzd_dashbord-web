@@ -10,7 +10,7 @@ const props = defineProps({
   modelValue: { type: String, default: '' },
   options: { type: Array, default: () => [] }, // string[]
   allLabel: { type: String, default: '【全部商户】（导出两渠道所有商户）' },
-  placeholder: { type: String, default: '输入关键字搜索…' },
+  placeholder: { type: String, default: '输入关键词搜索' },
   emptyText: { type: String, default: '未找到匹配项' }
 })
 const emit = defineEmits(['update:modelValue'])
@@ -107,6 +107,7 @@ function onKeydown(e) {
     activeIdx.value = Math.max(0, activeIdx.value - 1)
   } else if (e.key === 'Enter') {
     e.preventDefault()
+    if (keyword.value.trim() && filtered.value.length <= 1) return
     const item = filtered.value[activeIdx.value]
     if (item) select(item.value)
   }
@@ -138,12 +139,9 @@ onUnmounted(() => {
       type="button"
       class="ss-trigger"
       :class="{ open, 'has-clear': Boolean(modelValue) }"
-      role="combobox"
-      aria-autocomplete="list"
       aria-haspopup="listbox"
       :aria-controls="listboxId"
       :aria-expanded="open"
-      :aria-activedescendant="open && filtered[activeIdx] ? `${uid}-opt-${activeIdx}` : undefined"
       @click="toggle"
       @keydown="onTriggerKeydown"
     >
@@ -181,6 +179,7 @@ onUnmounted(() => {
             class="ss-item"
             role="option"
             :aria-selected="item.value === modelValue"
+            :title="item.label"
             :class="{
               selected: item.value === modelValue,
               highlighted: idx === activeIdx
@@ -191,7 +190,7 @@ onUnmounted(() => {
           >
             {{ item.label }}
           </div>
-          <div v-if="filtered.length <= 1 && keyword.trim()" class="ss-empty">
+          <div v-if="filtered.length <= 1 && keyword.trim()" class="ss-empty" role="status" aria-live="polite">
             {{ emptyText }}「{{ keyword.trim() }}」
           </div>
         </div>
@@ -209,7 +208,7 @@ onUnmounted(() => {
 }
 .ss-trigger {
   width: 100%;
-  height: 36px;
+  height: var(--control-h-md);
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
   background: var(--card-bg);
@@ -341,7 +340,7 @@ onUnmounted(() => {
 .ss-item {
   padding: 8px 10px;
   border-radius: var(--radius-control);
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--text-main);
   cursor: pointer;
   white-space: nowrap;

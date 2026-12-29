@@ -284,7 +284,9 @@ watch(routeQuery, (q) => {
 .range-custom-collapse-inner {
   min-height: 0;
   overflow: hidden;
-  padding-top: 8px;
+}
+.range-custom-collapse-inner > .range-custom-bar {
+  margin-top: 8px;
 }
 .range-sep { color: var(--text-muted); font-size: 12px; }
 .freshness-pill {

@@ -32,7 +32,7 @@ const animated = useCountUp(
 
 const displayValue = computed(() => {
   if (typeof props.value !== 'number' || !Number.isFinite(props.value)) {
-    return `${props.prefix}${typeof props.value === 'string' && props.value !== '' ? props.value : '-'}${props.unit}`
+    return `${props.prefix}${typeof props.value === 'string' && props.value !== '' ? props.value : '—'}${props.unit}`
   }
   const n = Number(animated.value)
   const text = Number.isFinite(n)
@@ -40,7 +40,7 @@ const displayValue = computed(() => {
         minimumFractionDigits: props.decimals,
         maximumFractionDigits: props.decimals
       })
-    : '-'
+    : '—'
   return `${props.prefix}${text}${props.unit}`
 })
 
@@ -132,7 +132,7 @@ const deltaInfo = computed(() => {
 .kpi-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kpi-badge {
   flex-shrink: 0;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 500;
   padding: 2px 7px;
   border-radius: var(--radius-pill);
@@ -141,7 +141,7 @@ const deltaInfo = computed(() => {
 }
 .badge-ok { background: var(--status-ok-bg); color: var(--status-ok); }
 .badge-warn { background: var(--status-warn-bg); color: var(--status-warn); }
-.badge-err { background: var(--status-err-bg); color: var(--status-err); }
+.badge-err { background: var(--status-err-bg); color: var(--status-err-text); }
 .badge-info { background: var(--primary-soft); color: var(--primary); }
 .badge-neutral { background: var(--surface-hover); color: var(--text-muted); }
 .kpi-foot {

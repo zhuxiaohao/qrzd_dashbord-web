@@ -728,7 +728,7 @@ async function submitChangePassword() {
   display: inline-block;
   margin-left: 4px;
   padding: 0 6px;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   border-radius: var(--radius-pill);
   background: var(--role-super-bg);

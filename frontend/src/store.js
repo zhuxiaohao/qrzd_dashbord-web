@@ -30,6 +30,7 @@ const state = reactive({
   /** 任务手动触发序号 */
   lastLaunchSeq: 0,
   /** 涉税流水线当前模式与日志基线（切页保留） */
+  activeTaskKind: '',
   activeTaskMode: '',
   runStartLogId: 0,
 
@@ -152,6 +153,7 @@ function logout() {
   state.lastLogId = 0
   state.lastSuccess = null
   state.lastLaunchSeq = 0
+  state.activeTaskKind = ''
   state.activeTaskMode = ''
   state.runStartLogId = 0
   state.running = false
@@ -355,16 +357,19 @@ async function launch(kind, extra) {
     if (kind === 'tax') {
       await api.startTax(payload)
       if (!state.user || epoch !== sessionEpoch) return false
+      state.activeTaskKind = 'tax'
       state.activeTaskMode = extra?.mode || ''
       state.runStartLogId = prevLogId
     } else if (kind === 'detail') {
       await api.startDetail(payload)
       if (!state.user || epoch !== sessionEpoch) return false
+      state.activeTaskKind = 'detail'
       state.activeTaskMode = ''
       state.runStartLogId = 0
     } else if (kind === 'finance') {
       await api.startFinance(payload)
       if (!state.user || epoch !== sessionEpoch) return false
+      state.activeTaskKind = 'finance'
       state.activeTaskMode = ''
       state.runStartLogId = 0
     }

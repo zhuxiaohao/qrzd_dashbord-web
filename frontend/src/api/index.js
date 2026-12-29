@@ -17,10 +17,12 @@ export function setToken(token) {
 }
 export function replaceToken(token) {
   authEpoch += 1
+  refreshPromise = null
   setToken(token)
 }
 export function clearToken() {
   authEpoch += 1
+  refreshPromise = null
   try { localStorage.removeItem(TOKEN_KEY) } catch (_) {}
 }
 
@@ -59,6 +61,7 @@ export function getTokenExp(token) {
 
 // 续签请求并发合并：多个接口同时 401 时只发起一次 /api/auth/refresh
 let refreshPromise = null
+let refreshPromiseEpoch = 0
 
 async function callRefresh(token) {
   const epoch = authEpoch
@@ -87,10 +90,15 @@ async function callRefresh(token) {
 export function refreshToken() {
   const token = getToken()
   if (!token) return Promise.resolve(null)
-  if (!refreshPromise) {
-    refreshPromise = callRefresh(token)
+  if (!refreshPromise || refreshPromiseEpoch !== authEpoch) {
+    const reqEpoch = authEpoch
+    const p = callRefresh(token)
       .catch(() => null)
-      .finally(() => { refreshPromise = null })
+      .finally(() => {
+        if (refreshPromise === p) refreshPromise = null
+      })
+    refreshPromise = p
+    refreshPromiseEpoch = reqEpoch
   }
   return refreshPromise
 }
@@ -223,6 +231,11 @@ async function request(path, options = {}) {
         e.status = 0
         throw e
       }
+      if (err && err.name !== 'AbortError' && err.status == null) {
+        const e = new Error('网络异常，请检查连接后重试')
+        e.status = 0
+        throw e
+      }
       throw err
     }
     absorbNewToken(resp, epoch)
@@ -268,6 +281,11 @@ async function request(path, options = {}) {
     } catch (err) {
       if (err && err.name === 'AbortError' && timedOut) {
         const e = new Error('请求超时，请稍后重试')
+        e.status = 0
+        throw e
+      }
+      if (err && err.name !== 'AbortError' && err.name !== 'SyntaxError' && err.status == null) {
+        const e = new Error('网络异常，请检查连接后重试')
         e.status = 0
         throw e
       }

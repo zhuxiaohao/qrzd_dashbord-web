@@ -134,16 +134,18 @@ function openEditModal() {
   if (!releaseTrap) releaseTrap = createFocusTrap(() => editDialogRef.value)
   nextTick(() => editMonthInputRef.value?.focus?.())
 }
-function closeEditModal(force = false) {
+function closeEditModal(force = false, restoreFocus = true) {
   if (!force && saving.value) return
+  const dialogEl = editDialogRef.value
   editOpen.value = false
   if (releaseTrap) { releaseTrap(); releaseTrap = null }
   if (releaseEsc) { releaseEsc(); releaseEsc = null }
   if (releaseScroll) { releaseScroll(); releaseScroll = null }
-  if (prevFocusEl && typeof prevFocusEl.focus === 'function') {
+  const shouldRestore = !dialogEl || dialogEl.contains(document.activeElement) || document.activeElement === document.body
+  if (restoreFocus && shouldRestore && prevFocusEl?.isConnected && typeof prevFocusEl.focus === 'function') {
     try { prevFocusEl.focus() } catch (_) {}
-    prevFocusEl = null
   }
+  prevFocusEl = null
 }
 onMounted(() => { loadAll() })
 onUnmounted(() => {
@@ -153,12 +155,13 @@ onUnmounted(() => {
   if (releaseTrap) { releaseTrap(); releaseTrap = null }
   if (releaseEsc) { releaseEsc(); releaseEsc = null }
   if (releaseScroll) { releaseScroll(); releaseScroll = null }
+  prevFocusEl = null
 })
 
 async function saveTarget() {
   if (saving.value) return
-  const month = editMonth.value || (target.value?.month || '')
-  if (!month) { modalError.value = '请选择目标月份'; return }
+  const month = (editMonth.value || (target.value?.month || '')).trim()
+  if (!/^\d{4}-\d{2}$/.test(month)) { modalError.value = '请选择有效的目标月份（YYYY-MM）'; return }
   const ordersRaw = editOrders.value === '' ? null : Number(editOrders.value)
   const gmvRaw = editGmv.value === '' ? null : Number(editGmv.value)
   if ((ordersRaw !== null && (!Number.isFinite(ordersRaw) || ordersRaw <= 0)) ||
@@ -187,9 +190,14 @@ async function saveTarget() {
   notice.value = ''
   try {
     const r = await api.saveTarget({ month, orders: ordersRaw, gmv: gmvRaw })
-    // 使在途 loadTarget 的旧响应失效，避免旧目标进度覆盖刚保存的新目标
-    ++targetReqSeq
-    target.value = r.data
+    const curMonth = target.value?.month
+    // 仅保存当月目标时原地更新主面板，修改历史/其他月份时重新拉取当月进度
+    if (!curMonth || month === curMonth) {
+      ++targetReqSeq
+      target.value = r.data
+    } else {
+      loadTarget()
+    }
     notice.value = `已保存 ${month} 月度目标`
     showToast(`已保存 ${month} 月度目标`, 'success')
     closeEditModal(true)
@@ -365,7 +373,7 @@ function jumpToAlert(alert) {
 <template>
   <div class="analytics-page">
     <Transition name="slide-down">
-      <div v-if="error" class="error-banner dash-error-banner">
+      <div v-if="error" class="error-banner dash-error-banner" role="alert">
         <span>{{ error }}</span>
         <button type="button" class="btn-mini" @click="loadAll">重试</button>
       </div>
@@ -437,7 +445,7 @@ function jumpToAlert(alert) {
               @click="alertFilter = f.key"
             >{{ f.label }} <span class="filter-count">{{ f.count }}</span></button>
           </div>
-          <EmptyState v-if="!visibleAlerts.length" compact title="当前筛选下无预警" description="各项指标正常" />
+          <EmptyState v-if="!visibleAlerts.length" compact title="当前筛选条件下无预警" description="各项指标正常" />
           <div v-else class="alert-list">
             <div v-for="a in visibleAlerts" :key="`${a.category}:${a.level}:${a.title}:${a.detail || ''}`" class="alert-item" :class="'lv-' + a.level">
               <span class="alert-level">{{ levelText[a.level] || a.level }}</span>
@@ -475,7 +483,7 @@ function jumpToAlert(alert) {
               <button class="btn-mini" type="button" aria-label="关闭" :disabled="saving" @click="closeEditModal()">关闭</button>
             </div>
             <Transition name="slide-down">
-              <div v-if="modalError" class="error-banner">{{ modalError }}</div>
+              <div v-if="modalError" class="error-banner" role="alert">{{ modalError }}</div>
             </Transition>
             <form class="tm-form" @submit.prevent="saveTarget">
               <label class="tm-field">
@@ -513,7 +521,7 @@ function jumpToAlert(alert) {
 .target-panel { position: relative; }
 .kpi-badge {
   flex-shrink: 0;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 500;
   padding: 2px 7px;
   border-radius: var(--radius-pill);
@@ -525,10 +533,10 @@ function jumpToAlert(alert) {
 .target-track { position: relative; height: 8px; background: var(--border); border-radius: var(--radius-pill); margin-top: 12px; overflow: visible; }
 .target-fill { width: 100%; height: 100%; border-radius: var(--radius-pill); transform-origin: left center; transition: transform 380ms var(--ease-out-expo); }
 .target-mark { position: absolute; top: -3px; width: 2px; height: 14px; background: var(--text-main); border-radius: var(--radius-pill); }
-.target-scale { display: flex; justify-content: space-between; font-size: 10px; color: var(--text-muted); margin-top: 5px; font-family: var(--font-mono); }
+.target-scale { display: flex; justify-content: space-between; font-size: 11px; color: var(--text-muted); margin-top: 5px; font-family: var(--font-mono); }
 .target-meta { font-size: 12px; color: var(--text-muted); margin-top: 12px; }
 .alert-filters { margin: 0 0 12px; }
-.filter-count { font-family: var(--font-mono); font-size: 10px; opacity: 0.72; margin-left: 3px; }
+.filter-count { font-family: var(--font-mono); font-size: 11px; opacity: 0.72; margin-left: 3px; }
 .alert-list { display: flex; flex-direction: column; gap: 8px; }
 .alert-item {
   display: flex;

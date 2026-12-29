@@ -104,7 +104,7 @@ function openRankDrawer(dim) {
 
     <AnalyticsRange :initial-days="90" initial-key="90d" :loading="loading" :data-as-of="data?.data_as_of || ''" @change="onRangeChange" @refresh="refresh">
       <template #actions>
-        <button type="button" class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中…' : '导出明细 Excel' }}</button>
+        <button type="button" class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中…' : '导出商品汇总 Excel' }}</button>
       </template>
     </AnalyticsRange>
 

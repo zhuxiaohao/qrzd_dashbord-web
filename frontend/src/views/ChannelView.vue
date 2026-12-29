@@ -144,7 +144,7 @@ const channelBarOption = computed(() => {
 
     <AnalyticsRange :initial-days="90" initial-key="90d" :loading="loading" :data-as-of="data?.data_as_of || ''" @change="onRangeChange" @refresh="refresh">
       <template #actions>
-        <button type="button" class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中…' : '导出明细 Excel' }}</button>
+        <button type="button" class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中…' : '导出渠道汇总 Excel' }}</button>
       </template>
     </AnalyticsRange>
 
@@ -273,7 +273,7 @@ const channelBarOption = computed(() => {
   padding: 8px 12px;
   border-radius: var(--radius-control);
   background: var(--status-err-bg);
-  color: var(--status-err);
+  color: var(--status-err-text);
   font-size: 12px;
   font-weight: 500;
 }

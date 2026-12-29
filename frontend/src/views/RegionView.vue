@@ -200,7 +200,7 @@ const summary = computed(() => {
     provinceCount: data.value?.province_count ?? list.length,
     gmv,
     orders,
-    topName: top?.province_name || '-',
+    topName: top?.province_name || '—',
     topShare: top && gmv ? (top.gmv / gmv * 100) : 0
   }
 })
@@ -326,7 +326,7 @@ function onProvinceBarClick(params) {
 
     <AnalyticsRange :initial-days="90" initial-key="90d" :loading="loading" :data-as-of="data?.data_as_of || ''" @change="onRegionRangeChange" @refresh="refresh">
       <template #actions>
-        <button type="button" class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中…' : '导出明细 Excel' }}</button>
+        <button type="button" class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中…' : '导出区域汇总 Excel' }}</button>
       </template>
     </AnalyticsRange>
 
@@ -338,7 +338,8 @@ function onProvinceBarClick(params) {
       <EmptyState
         v-else-if="!data && !loading"
         key="reg-empty"
-        title="区域数据暂不可用"
+        tone="error"
+        title="区域分析数据加载失败"
         description="请检查网络后重试加载区域分析数据"
         retry
         @retry="load"
@@ -368,6 +369,7 @@ function onProvinceBarClick(params) {
           <SkeletonBlock v-if="mapLoading" height="400px" />
           <EmptyState
             v-else-if="mapError"
+            tone="error"
             title="地图加载失败"
             :description="mapError"
             retry
@@ -432,6 +434,7 @@ function onProvinceBarClick(params) {
             v-else-if="cityError"
             key="error"
             compact
+            tone="error"
             title="城市下钻加载失败"
             :description="cityError"
             retry

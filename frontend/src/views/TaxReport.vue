@@ -72,13 +72,15 @@ function requestRun(mode) {
 }
 function closeConfirm() {
   pendingMode.value = ''
+  const dialogEl = confirmDialogRef.value
   if (releaseTrap) { releaseTrap(); releaseTrap = null }
   if (releaseEsc) { releaseEsc(); releaseEsc = null }
   if (releaseScroll) { releaseScroll(); releaseScroll = null }
-  if (prevFocusEl && typeof prevFocusEl.focus === 'function') {
+  const shouldRestore = !dialogEl || dialogEl.contains(document.activeElement) || document.activeElement === document.body
+  if (shouldRestore && prevFocusEl?.isConnected && typeof prevFocusEl.focus === 'function') {
     try { prevFocusEl.focus() } catch (_) {}
-    prevFocusEl = null
   }
+  prevFocusEl = null
 }
 function confirmRun() {
   const mode = pendingMode.value
@@ -89,6 +91,7 @@ onUnmounted(() => {
   if (releaseTrap) { releaseTrap(); releaseTrap = null }
   if (releaseEsc) { releaseEsc(); releaseEsc = null }
   if (releaseScroll) { releaseScroll(); releaseScroll = null }
+  prevFocusEl = null
 })
 
 async function run(mode) {
@@ -100,7 +103,7 @@ async function run(mode) {
 }
 
 watch(() => state.running, (running, prev) => {
-  if (prev && !running) {
+  if (prev && !running && state.activeTaskKind === 'tax') {
     if (state.lastSuccess === true) showToast('税局报送文件已生成', 'success')
     else if (state.lastSuccess === false) showToast('税局报送执行失败：' + (state.error || state.statusText || '请查看下方日志'), 'error', 4000)
   }
@@ -244,7 +247,7 @@ watch(() => state.running, (running, prev) => {
   justify-content: center;
   padding: 16px;
 }
-.confirm-dialog { width: min(440px, 100%); padding: 20px; box-shadow: var(--shadow-pop); }
+.confirm-dialog { width: min(440px, 100%); padding: 20px; box-shadow: var(--shadow-modal); }
 .confirm-text { font-size: 13px; line-height: 1.7; color: var(--text-sub); margin: 14px 0 20px; }
 .confirm-text b { color: var(--status-err); }
 .confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }

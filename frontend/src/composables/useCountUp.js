@@ -14,9 +14,12 @@ export function useCountUp(sourceGetter, options = {}) {
       if (!hasValidValue) display.value = 0
       return
     }
+    const hadValid = hasValidValue
     hasValidValue = true
+    const next = Number(target.toFixed(dec))
+    if (hadValid && next === display.value) return
     if (duration <= 0) {
-      display.value = Number(target.toFixed(dec))
+      display.value = next
       return
     }
     const startVal = Number(display.value) || 0
@@ -24,7 +27,8 @@ export function useCountUp(sourceGetter, options = {}) {
     function tick(now) {
       const t = Math.min(1, (now - startTime) / duration)
       const eased = t === 1 ? 1 : 1 - Math.pow(2, -10 * t)
-      display.value = Number((startVal + (target - startVal) * eased).toFixed(dec))
+      const rounded = Number((startVal + (target - startVal) * eased).toFixed(dec))
+      if (rounded !== display.value) display.value = rounded
       if (t < 1) rafId = requestAnimationFrame(tick)
       else rafId = 0
     }

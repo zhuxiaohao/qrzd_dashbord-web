@@ -46,8 +46,6 @@ const iconName = computed(() => {
     <span
       v-if="open || state.running"
       class="progress-track"
-      :class="{ 'is-shimmering': isShimmering }"
-      style="display: block"
       role="progressbar"
       :aria-label="state.statusText"
       :aria-valuenow="isIndeterminate ? undefined : progressPct"
@@ -58,6 +56,12 @@ const iconName = computed(() => {
         class="progress-fill"
         :class="{ indeterminate: isIndeterminate }"
         :style="isIndeterminate ? undefined : { transform: 'scaleX(' + progressScale + ')' }"
+      ></span>
+      <span
+        v-if="isShimmering"
+        class="progress-shimmer-layer"
+        :style="{ clipPath: 'inset(0 ' + Math.max(0, 100 - progressScale * 100).toFixed(2) + '% 0 0 round var(--radius-pill))' }"
+        aria-hidden="true"
       ></span>
     </span>
     <span v-if="open || state.running" class="status-pct">
@@ -74,7 +78,6 @@ const iconName = computed(() => {
     <div class="status-text" :class="'status-' + statusClass" :title="state.statusText">{{ state.statusText }}</div>
     <div
       class="progress-track"
-      :class="{ 'is-shimmering': isShimmering }"
       role="progressbar"
       :aria-label="state.statusText"
       :aria-valuenow="isIndeterminate ? undefined : progressPct"
@@ -85,6 +88,12 @@ const iconName = computed(() => {
         class="progress-fill"
         :class="{ indeterminate: isIndeterminate }"
         :style="isIndeterminate ? undefined : { transform: 'scaleX(' + progressScale + ')' }"
+      ></div>
+      <div
+        v-if="isShimmering"
+        class="progress-shimmer-layer"
+        :style="{ clipPath: 'inset(0 ' + Math.max(0, 100 - progressScale * 100).toFixed(2) + '% 0 0 round var(--radius-pill))' }"
+        aria-hidden="true"
       ></div>
     </div>
     <span class="status-pct">

@@ -83,6 +83,13 @@ function onSearchInput() {
   }, 300)
 }
 
+function clearSearch() {
+  if (searchTimer) { clearTimeout(searchTimer); searchTimer = null }
+  query.value = ''
+  page.value = 1
+  loadUsers()
+}
+
 function onPageSizeChange(e) {
   const next = Number(e.target.value) || 20
   if (next === pageSize.value) return
@@ -182,10 +189,12 @@ let releaseScroll = null
 let releaseEsc = null
 let releaseTrap = null
 let prevFocusEl = null
+let activeDialogGetter = null
 let downOnMask = false
 
 function acquireModalAids(getEl, onClose, focusTarget) {
-  releaseModalAids()
+  releaseModalAids(false)
+  activeDialogGetter = getEl
   prevFocusEl = typeof document !== 'undefined' ? document.activeElement : null
   if (!releaseScroll) releaseScroll = lockBodyScroll()
   if (!releaseEsc) releaseEsc = registerEscHandler(() => onClose())
@@ -193,14 +202,17 @@ function acquireModalAids(getEl, onClose, focusTarget) {
   nextTick(() => focusTarget.value?.focus?.())
 }
 
-function releaseModalAids() {
+function releaseModalAids(restoreFocus = true) {
+  const containerEl = activeDialogGetter ? activeDialogGetter() : null
+  activeDialogGetter = null
   if (releaseTrap) { releaseTrap(); releaseTrap = null }
   if (releaseEsc) { releaseEsc(); releaseEsc = null }
   if (releaseScroll) { releaseScroll(); releaseScroll = null }
-  if (prevFocusEl && typeof prevFocusEl.focus === 'function') {
+  const shouldRestore = !containerEl || containerEl.contains(document.activeElement) || document.activeElement === document.body
+  if (restoreFocus && shouldRestore && prevFocusEl?.isConnected && typeof prevFocusEl.focus === 'function') {
     try { prevFocusEl.focus() } catch (_) {}
-    prevFocusEl = null
   }
+  prevFocusEl = null
 }
 
 function onMaskMouseDown(e) {
@@ -492,15 +504,15 @@ async function submitDeleteUser() {
 
 onMounted(() => loadUsers())
 onUnmounted(() => {
-  if (searchTimer) clearTimeout(searchTimer)
-  releaseModalAids()
+  if (searchTimer) { clearTimeout(searchTimer); searchTimer = null }
+  releaseModalAids(false)
 })
 </script>
 
 <template>
   <div class="analytics-page users-page">
     <Transition name="slide-down">
-      <div v-if="error" class="error-banner">{{ error }}</div>
+      <div v-if="error" class="error-banner" role="alert">{{ error }}</div>
     </Transition>
 
     <div class="kpi-grid four">
@@ -519,11 +531,11 @@ onUnmounted(() => {
               class="ipt users-search"
               type="text"
               aria-label="搜索账号、姓名或备注"
-              placeholder="搜索账号、姓名或备注…"
+              placeholder="搜索账号、姓名或备注"
               @input="onSearchInput"
-              @keyup.enter="if (searchTimer) clearTimeout(searchTimer); page = 1; loadUsers()"
+              @keyup.enter="if (searchTimer) { clearTimeout(searchTimer); searchTimer = null }; page = 1; loadUsers()"
             />
-            <button v-if="query" class="users-search-clear" type="button" aria-label="清空搜索" @click="query = ''; page = 1; loadUsers()">×</button>
+            <button v-if="query" class="users-search-clear" type="button" aria-label="清空搜索" @click="clearSearch">×</button>
           </div>
         </div>
         <button class="btn-primary" type="button" @click="openCreateModal">
@@ -874,7 +886,7 @@ onUnmounted(() => {
 .user-cell-name { font-weight: 600; color: var(--text-main); }
 .tag-self {
   margin-left: 6px;
-  font-size: 10px;
+  font-size: 11px;
   padding: 1px 5px;
   border-radius: var(--radius-badge);
   background: var(--primary-soft);
@@ -894,7 +906,7 @@ onUnmounted(() => {
 .perm-count { font-size: 11px; color: var(--text-sub); }
 .perm-pills { display: flex; gap: 4px; flex-wrap: wrap; }
 .perm-pill {
-  font-size: 10px;
+  font-size: 11px;
   padding: 1px 6px;
   border-radius: var(--radius-badge);
   background: var(--surface-hover);
@@ -948,7 +960,7 @@ onUnmounted(() => {
   flex-direction: column;
   padding: 0;
   overflow: hidden;
-  box-shadow: var(--shadow-pop);
+  box-shadow: var(--shadow-modal);
 }
 .u-dialog-sm { width: min(460px, 100%); }
 .u-dialog-head {
@@ -995,7 +1007,7 @@ onUnmounted(() => {
   background: var(--role-super-surface);
   border: 1px solid var(--role-super-border);
   color: var(--role-super-text-strong);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 .u-perm-groups { display: flex; flex-direction: column; gap: 12px; }
 .u-perm-group {
@@ -1007,7 +1019,7 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--text-main);
   margin-bottom: 10px;
@@ -1033,8 +1045,8 @@ onUnmounted(() => {
 .u-perm-card.checked { border-color: var(--primary); background: var(--primary-soft); }
 .u-perm-card.disabled { opacity: 0.55; cursor: not-allowed; }
 .u-perm-card-label { flex: 1 1 auto; min-width: 0; font-size: 12px; color: var(--text-main); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.u-perm-card-key { flex-shrink: 0; margin-left: auto; font-size: 10px; color: var(--text-muted); white-space: nowrap; }
-.u-reset-desc { margin: 0; font-size: 12.5px; color: var(--text-sub); line-height: 1.6; }
+.u-perm-card-key { flex-shrink: 0; margin-left: auto; font-size: 11px; color: var(--text-muted); white-space: nowrap; }
+.u-reset-desc { margin: 0; font-size: 13px; color: var(--text-sub); line-height: 1.6; }
 
 @media (max-width: 1024px) {
   .kpi-grid.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }

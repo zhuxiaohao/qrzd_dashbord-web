@@ -15,7 +15,7 @@ const props = defineProps({
   pageSize: { type: Number, default: 20 },
   loading: { type: Boolean, default: false },
   error: { type: String, default: '' },
-  searchPlaceholder: { type: String, default: '搜索关键字' },
+  searchPlaceholder: { type: String, default: '搜索关键词' },
   searchable: { type: Boolean, default: true },
   rowClickable: { type: Boolean, default: false },
   width: { type: String, default: '760px' }
@@ -169,7 +169,7 @@ function cellText(col, row) {
             </div>
           </div>
           <div v-else-if="error" key="error" class="error-banner drawer-error">{{ error }}</div>
-          <EmptyState v-else-if="!rows.length" key="empty" compact title="暂无匹配数据" description="可尝试调整搜索关键字或筛选条件" />
+          <EmptyState v-else-if="!rows.length" key="empty" compact title="暂无匹配数据" description="可尝试调整搜索关键词或筛选条件" />
           <table v-else key="table" class="data-table" :class="{ 'is-refetching': loading }">
             <thead>
               <tr>
@@ -365,7 +365,7 @@ function cellText(col, row) {
   }
   .drawer-search input {
     max-width: 100%;
-    height: 36px;
+    height: var(--control-h-md);
   }
   .drawer-tools-right {
     width: 100%;

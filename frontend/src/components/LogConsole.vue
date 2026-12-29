@@ -138,7 +138,7 @@ watch(() => state.lastLogId, async () => {
   gap: 8px;
   align-items: baseline;
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.7;
   padding: 1px 0;
 }

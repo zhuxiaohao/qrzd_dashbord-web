@@ -258,7 +258,7 @@ const monthlyRows = computed(() => {
         <button type="button" class="btn-outline" :disabled="loading" @click="load">
           <Icon name="refresh" :size="13" :class="{ 'spin-icon': loading }" />{{ loading ? '刷新中…' : '刷新' }}
         </button>
-        <button type="button" class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中…' : '导出明细 Excel' }}</button>
+        <button type="button" class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中…' : '导出年度汇总 Excel' }}</button>
       </div>
     </div>
 

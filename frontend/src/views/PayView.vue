@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, nextTick, onUnmounted } from 'vue'
 import * as api from '../api'
 import Icon from '../components/Icon.vue'
 import EChart from '../components/EChart.vue'
@@ -259,14 +259,38 @@ const channelOption = computed(() => {
 const barReady = ref(false)
 let barRaf1 = 0
 let barRaf2 = 0
-onMounted(() => {
+let barSeq = 0
+let hasAnimatedBars = false
+function cancelBarRaf() {
+  if (barRaf1) { cancelAnimationFrame(barRaf1); barRaf1 = 0 }
+  if (barRaf2) { cancelAnimationFrame(barRaf2); barRaf2 = 0 }
+}
+watch(() => data.value, async (val) => {
+  if (!val) {
+    barSeq += 1
+    cancelBarRaf()
+    hasAnimatedBars = false
+    barReady.value = false
+    return
+  }
+  if (hasAnimatedBars) return
+  hasAnimatedBars = true
+  const mySeq = ++barSeq
+  cancelBarRaf()
+  barReady.value = false
+  await nextTick()
+  if (mySeq !== barSeq || !data.value) return
   barRaf1 = requestAnimationFrame(() => {
-    barRaf2 = requestAnimationFrame(() => { barReady.value = true })
+    barRaf1 = 0
+    barRaf2 = requestAnimationFrame(() => {
+      barRaf2 = 0
+      if (mySeq === barSeq && data.value) barReady.value = true
+    })
   })
-})
+}, { immediate: true })
 onUnmounted(() => {
-  if (barRaf1) cancelAnimationFrame(barRaf1)
-  if (barRaf2) cancelAnimationFrame(barRaf2)
+  barSeq += 1
+  cancelBarRaf()
 })
 const filteredUnpaid = computed(() => {
   const rows = unpaid.value?.rows || []
@@ -392,6 +416,7 @@ const filteredUnpaid = computed(() => {
           <EmptyState
             v-else-if="unpaidError"
             key="unpaid-err"
+            tone="error"
             title="未支付名单加载失败"
             :description="unpaidError"
             retry
@@ -480,7 +505,7 @@ const filteredUnpaid = computed(() => {
 @media (max-width: 768px) {
   .col-ellipsis { max-width: 140px; }
   .pay-head-actions { margin-left: 0; width: 100%; flex-wrap: wrap; gap: 8px; }
-  .pay-head-actions .btn-more { margin-left: 0; flex: 1 1 auto; justify-content: center; min-height: 36px; }
-  .pay-head-actions .btn-outline { flex: 1 1 auto; justify-content: center; min-height: 36px; }
+  .pay-head-actions .btn-more { margin-left: 0; flex: 1 1 auto; justify-content: center; min-height: var(--control-h-md); }
+  .pay-head-actions .btn-outline { flex: 1 1 auto; justify-content: center; min-height: var(--control-h-md); }
 }
 </style>

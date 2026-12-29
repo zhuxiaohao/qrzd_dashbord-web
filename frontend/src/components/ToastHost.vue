@@ -3,17 +3,22 @@ import { useStore } from '../store'
 import Icon from './Icon.vue'
 
 const { state, dismissToast } = useStore()
+
+function onBeforeLeave(el) {
+  el.style.top = `${el.offsetTop}px`
+}
 </script>
 
 <template>
   <Teleport to="body">
-    <TransitionGroup name="toast-slide" tag="div" class="toast-host" aria-live="polite">
+    <TransitionGroup name="toast-slide" tag="div" class="toast-host" @before-leave="onBeforeLeave">
       <div
         v-for="t in state.toasts"
         :key="t.id"
         class="toast-item"
         :class="'toast-' + t.type"
         :role="t.type === 'error' ? 'alert' : 'status'"
+        :aria-live="t.type === 'error' ? 'assertive' : 'polite'"
       >
         <Icon :name="t.type === 'error' || t.type === 'warn' ? 'alert' : (t.type === 'info' ? 'info' : 'check')" :size="15" />
         <span>{{ t.message }}</span>
@@ -46,7 +51,7 @@ const { state, dismissToast } = useStore()
   border-radius: var(--radius-control);
   background: var(--dark-pop-bg);
   color: var(--dark-text);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.45;
   box-shadow: var(--shadow-pop);
   backdrop-filter: blur(8px);
@@ -66,6 +71,7 @@ const { state, dismissToast } = useStore()
   padding: 2px;
   display: inline-flex;
   border-radius: var(--radius-badge);
+  transition: color 140ms var(--ease-out-expo), transform 120ms var(--ease-out-expo);
 }
 .toast-close:hover { color: var(--text-on-primary); }
 @media (max-width: 480px) {

@@ -184,7 +184,7 @@ watch(() => state.running, (running, prev) => {
       </div>
     </div>
 
-    <div v-if="err" class="error-banner files-err-banner">
+    <div v-if="err" class="error-banner files-err-banner" role="alert">
       <span>{{ err }}</span>
       <button class="btn-mini" type="button" @click="refresh">重试</button>
     </div>
@@ -762,7 +762,7 @@ watch(() => state.running, (running, prev) => {
   border: none;
   background: transparent;
   color: var(--text-sub);
-  font-size: 12.5px;
+  font-size: 13px;
   cursor: pointer;
   text-align: left;
   transition: background 0.14s var(--ease-out-expo), color 0.14s var(--ease-out-expo);

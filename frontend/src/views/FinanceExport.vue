@@ -6,7 +6,7 @@ import Icon from '../components/Icon.vue'
 const { state, launch } = useStore()
 const splitByMonth = ref(true)
 const launching = ref(false)
-const ALL_LABEL = '【全部商户】(农行与连连双渠道)'
+const ALL_LABEL = '【全部商户】（农行与连连双渠道）'
 const selection = ref(ALL_LABEL)
 
 const usingDefaultMerchants = computed(() => !(state.config?.finance_merchants || []).length)
@@ -56,7 +56,7 @@ async function run() {
 }
 
 watch(() => state.running, (running, prev) => {
-  if (prev && !running) {
+  if (prev && !running && state.activeTaskKind === 'finance') {
     if (state.lastSuccess === true) showToast('财务对账导出已完成', 'success')
     else if (state.lastSuccess === false) showToast('财务对账导出失败：' + (state.error || state.statusText || '请查看下方日志'), 'error', 4000)
   }
@@ -71,7 +71,7 @@ watch(() => state.running, (running, prev) => {
       <div class="finance-channels">
         <span class="tag active">农行订单流水明细</span>
         <span class="tag active">连连提款单明细</span>
-        <span class="tag locked"><Icon name="lock" :size="11" />无数据留空目录</span>
+        <span class="tag locked"><Icon name="lock" :size="12" />无数据留空目录</span>
       </div>
     </div>
     <div class="section-banner finance-banner">
@@ -168,7 +168,7 @@ watch(() => state.running, (running, prev) => {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--status-warn);
   background: var(--status-warn-bg);
   border: 1px solid var(--status-warn-border);
@@ -178,8 +178,8 @@ watch(() => state.running, (running, prev) => {
 }
 .finance-compact .info-grid :deep(.k),
 .finance-compact .info-grid :deep(.v) { padding: 8px 0; }
-.finance-compact .info-grid :deep(.k) { font-size: 12.5px; }
-.finance-compact .control-select { height: var(--control-h-md); font-size: 12.5px; }
+.finance-compact .info-grid :deep(.k) { font-size: 13px; }
+.finance-compact .control-select { height: var(--control-h-md); font-size: 13px; }
 .finance-btn-group { margin-top: 6px; }
 .merchant-chips {
   display: grid;

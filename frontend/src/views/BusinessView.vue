@@ -153,7 +153,7 @@ const hourlyOption = computed(() => {
     >
       <template #actions>
         <button type="button" class="btn-outline" :disabled="exporting" @click="exportExcel">
-          <Icon v-if="exporting" name="spin" :size="13" class="spin-icon" />{{ exporting ? '导出中…' : '导出明细 Excel' }}
+          <Icon v-if="exporting" name="spin" :size="13" class="spin-icon" />{{ exporting ? '导出中…' : '导出经营汇总 Excel' }}
         </button>
       </template>
     </AnalyticsRange>

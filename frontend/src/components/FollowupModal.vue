@@ -197,7 +197,7 @@ async function submit() {
                 <span>跟进备注</span>
                 <span class="mono fu-count">{{ note.length }}/500</span>
               </span>
-              <textarea v-model="note" class="fu-textarea" rows="3" maxlength="500" placeholder="记录联系结果、下一步计划…" />
+              <textarea v-model="note" class="fu-textarea" rows="3" maxlength="500" placeholder="记录联系结果、下一步计划" />
             </label>
 
             <div class="fu-actions">
@@ -334,7 +334,7 @@ async function submit() {
   justify-content: space-between;
   gap: 8px;
   font-size: 12px;
-  color: var(--status-err);
+  color: var(--status-err-text);
   background: var(--status-err-bg);
   border: 1px solid var(--status-err-border);
   border-radius: var(--radius-control);

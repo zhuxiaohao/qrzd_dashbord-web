@@ -273,7 +273,7 @@ function rankClass(n) {
     <AnalyticsRange :initial-days="90" initial-key="90d" :loading="loading" :data-as-of="data?.data_as_of || ''" @change="onSchoolRangeChange" @refresh="refresh">
       <template #actions>
         <button type="button" class="btn-outline" :disabled="exporting" @click="exportExcel">
-          <Icon v-if="exporting" name="spin" :size="13" class="spin-icon" />{{ exporting ? '导出中…' : '导出明细 Excel' }}
+          <Icon v-if="exporting" name="spin" :size="13" class="spin-icon" />{{ exporting ? '导出中…' : '导出学校汇总 Excel' }}
         </button>
       </template>
     </AnalyticsRange>
@@ -369,7 +369,7 @@ function rankClass(n) {
           />
           <div v-else-if="detail" :key="`sch-det-${detail.school?.school_id ?? activeSchoolId}`" class="card page-stack" :class="{ 'is-refetching': detailLoading }">
             <div class="card-title detail-head">
-              <Icon name="building" :size="17" />
+              <Icon name="building" :size="16" />
               <div class="detail-head-text">
                 <span>{{ detail.school?.school_name }}</span>
                 <span class="meta">{{ detail.school?.province_name }} {{ detail.school?.city_name }} {{ detail.school?.region_name }}</span>

@@ -467,6 +467,7 @@ const filteredUnrenewed = computed(() => {
         <SkeletonBlock v-if="unrenewedLoading" preset="lines" :count="6" />
         <EmptyState
           v-else-if="unrenewedError"
+          tone="error"
           title="未续订名单加载失败"
           :description="unrenewedError"
           retry
@@ -602,7 +603,7 @@ const filteredUnrenewed = computed(() => {
   .sub-month-select {
     width: 100%;
     flex: 1 1 100%;
-    min-height: 36px;
+    min-height: var(--control-h-md);
   }
   .sub-head-actions {
     margin-left: 0;
@@ -610,7 +611,7 @@ const filteredUnrenewed = computed(() => {
     flex-wrap: wrap;
     gap: 8px;
   }
-  .sub-head-actions .btn-more { margin-left: 0; flex: 1 1 auto; justify-content: center; min-height: 36px; }
-  .sub-head-actions .btn-outline { flex: 1 1 auto; justify-content: center; min-height: 36px; }
+  .sub-head-actions .btn-more { margin-left: 0; flex: 1 1 auto; justify-content: center; min-height: var(--control-h-md); }
+  .sub-head-actions .btn-outline { flex: 1 1 auto; justify-content: center; min-height: var(--control-h-md); }
 }
 </style>

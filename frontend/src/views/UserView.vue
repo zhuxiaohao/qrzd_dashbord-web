@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import * as api from '../api'
 import Icon from '../components/Icon.vue'
 import KpiCard from '../components/KpiCard.vue'
@@ -88,17 +88,43 @@ async function loadRfm() {
 const barReady = ref(false)
 let barRaf1 = 0
 let barRaf2 = 0
+let barSeq = 0
+let hasAnimatedBars = false
+function cancelBarRaf() {
+  if (barRaf1) { cancelAnimationFrame(barRaf1); barRaf1 = 0 }
+  if (barRaf2) { cancelAnimationFrame(barRaf2); barRaf2 = 0 }
+}
+watch(() => freq.value, async (val) => {
+  if (!val) {
+    barSeq += 1
+    cancelBarRaf()
+    hasAnimatedBars = false
+    barReady.value = false
+    return
+  }
+  if (hasAnimatedBars) return
+  hasAnimatedBars = true
+  const mySeq = ++barSeq
+  cancelBarRaf()
+  barReady.value = false
+  await nextTick()
+  if (mySeq !== barSeq || !freq.value) return
+  barRaf1 = requestAnimationFrame(() => {
+    barRaf1 = 0
+    barRaf2 = requestAnimationFrame(() => {
+      barRaf2 = 0
+      if (mySeq === barSeq && freq.value) barReady.value = true
+    })
+  })
+}, { immediate: true })
 onMounted(() => {
   loadRfm()
-  barRaf1 = requestAnimationFrame(() => {
-    barRaf2 = requestAnimationFrame(() => { barReady.value = true })
-  })
   // period 模式由 useAnalytics.onLoaded 统一触发 loadFreq，此处仅首次非 period 范围需手动拉取
   if (freqScope.value !== 'period') loadFreq(range.value, freqScope.value)
 })
 onUnmounted(() => {
-  if (barRaf1) cancelAnimationFrame(barRaf1)
-  if (barRaf2) cancelAnimationFrame(barRaf2)
+  barSeq += 1
+  cancelBarRaf()
 })
 
 const freqOption = computed(() => {
@@ -315,7 +341,7 @@ const semesterRetentionOption = computed(() => {
 
     <AnalyticsRange :initial-days="365" initial-key="365d" :loading="loading" :data-as-of="data?.data_as_of || ''" @change="onUserRangeChange" @refresh="refreshAll">
       <template #actions>
-        <button type="button" class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中…' : '导出明细 Excel' }}</button>
+        <button type="button" class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中…' : '导出用户汇总 Excel' }}</button>
       </template>
     </AnalyticsRange>
 
@@ -380,7 +406,7 @@ const semesterRetentionOption = computed(() => {
         </div>
         <SkeletonBlock v-if="freqLoading && !freq" preset="lines" :count="4" />
         <EmptyState v-else-if="freqError" tone="error" icon="alert" title="下单次数分布加载失败"
-          :description="freqError" retry retry-text="重新加载" @retry="loadFreq(range, freqScope)" />
+          :description="freqError" retry @retry="loadFreq(range, freqScope)" />
         <template v-else-if="freqOption">
           <div :class="{ 'is-refetching': freqLoading }">
             <EChart :option="freqOption" height="290px" mobile-height="230px" name="用户分析-下单次数分布" />
@@ -417,7 +443,7 @@ const semesterRetentionOption = computed(() => {
         </div>
         <SkeletonBlock v-if="rfmLoading" preset="lines" :count="4" />
         <EmptyState v-else-if="rfmError" tone="error" icon="alert" title="RFM 分层加载失败"
-          :description="rfmError" retry retry-text="重新加载" @retry="loadRfm" />
+          :description="rfmError" retry @retry="loadRfm" />
         <template v-else-if="rfmOption">
           <EChart :option="rfmOption" height="300px" mobile-height="240px" name="用户分析-RFM分层" />
           <div class="table-scroll table-sticky-first rfm-table-wrap">
@@ -442,7 +468,7 @@ const semesterRetentionOption = computed(() => {
         <EmptyState v-else compact title="暂无 RFM 分层数据" />
       </div>
     </div>
-      <EmptyState v-else key="usr-empty" tone="error" title="用户分析数据加载失败" :description="error || '请检查网络后重试'" retry @retry="refresh" />
+      <EmptyState v-else key="usr-empty" tone="error" title="订阅用户数据加载失败" :description="error || '请检查网络后重试'" retry @retry="refresh" />
     </Transition>
   </div>
 </template>

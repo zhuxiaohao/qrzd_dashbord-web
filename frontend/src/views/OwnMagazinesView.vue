@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, nextTick, onUnmounted } from 'vue'
 import * as api from '../api'
 import Icon from '../components/Icon.vue'
 import KpiCard from '../components/KpiCard.vue'
@@ -103,14 +103,38 @@ function openNames(group) {
 const barReady = ref(false)
 let barRaf1 = 0
 let barRaf2 = 0
-onMounted(() => {
+let barSeq = 0
+let hasAnimatedBars = false
+function cancelBarRaf() {
+  if (barRaf1) { cancelAnimationFrame(barRaf1); barRaf1 = 0 }
+  if (barRaf2) { cancelAnimationFrame(barRaf2); barRaf2 = 0 }
+}
+watch(() => data.value, async (val) => {
+  if (!val) {
+    barSeq += 1
+    cancelBarRaf()
+    hasAnimatedBars = false
+    barReady.value = false
+    return
+  }
+  if (hasAnimatedBars) return
+  hasAnimatedBars = true
+  const mySeq = ++barSeq
+  cancelBarRaf()
+  barReady.value = false
+  await nextTick()
+  if (mySeq !== barSeq || !data.value) return
   barRaf1 = requestAnimationFrame(() => {
-    barRaf2 = requestAnimationFrame(() => { barReady.value = true })
+    barRaf1 = 0
+    barRaf2 = requestAnimationFrame(() => {
+      barRaf2 = 0
+      if (mySeq === barSeq && data.value) barReady.value = true
+    })
   })
-})
+}, { immediate: true })
 onUnmounted(() => {
-  if (barRaf1) cancelAnimationFrame(barRaf1)
-  if (barRaf2) cancelAnimationFrame(barRaf2)
+  barSeq += 1
+  cancelBarRaf()
 })
 watch(data, (d) => {
   if (!drawer.value.open) return
@@ -132,7 +156,7 @@ watch(data, (d) => {
 
     <AnalyticsRange :initial-days="90" initial-key="90d" :loading="loading" :data-as-of="data?.data_as_of || ''" @change="onRangeChange" @refresh="refresh">
       <template #actions>
-        <button type="button" class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中…' : '导出明细 Excel' }}</button>
+        <button type="button" class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中…' : '导出自研汇总 Excel' }}</button>
       </template>
     </AnalyticsRange>
 
