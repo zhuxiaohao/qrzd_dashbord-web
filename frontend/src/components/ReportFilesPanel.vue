@@ -90,16 +90,20 @@ function fmtSize(n) {
   return (n / 1048576).toFixed(1) + ' MB'
 }
 
+let refreshReqSeq = 0
 async function refresh() {
+  const mySeq = ++refreshReqSeq
   loading.value = true
   err.value = ''
   try {
     const res = await loadFiles(props.category)
+    if (mySeq !== refreshReqSeq) return
     if (res && res.error) err.value = res.error
   } catch (e) {
+    if (mySeq !== refreshReqSeq) return
     err.value = e.message || '文件列表加载失败'
   } finally {
-    loading.value = false
+    if (mySeq === refreshReqSeq) loading.value = false
   }
 }
 
@@ -146,6 +150,7 @@ function onTogglePackages() {
 onMounted(refresh)
 watch(() => props.category, () => {
   channelDetailsOpen.value = false
+  drawerOpen.value = false
   drawerPage.value = 1
   drawerQuery.value = ''
   refresh()

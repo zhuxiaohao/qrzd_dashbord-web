@@ -45,12 +45,26 @@ export const CHART_COLORS = {
   tooltipBg: 'rgba(15, 23, 42, 0.92)',
   tooltipText: '#F8FAFC',
   // 深色大屏专用
+  darkBg: '#0B1220',
+  white: '#FFFFFF',
   darkText: '#94A3B8',
   darkLine: '#1E293B',
   darkPrimary: '#3B82F6',
   darkPrimarySoft: 'rgba(59, 130, 246, 0.14)',
-  darkNeutral: '#475569'
+  darkNeutral: '#475569',
+  darkTooltipBg: 'rgba(15, 23, 42, 0.94)',
+  darkTooltipBorder: '#1E3A5F',
+  darkBarBg: 'rgba(148, 163, 184, 0.08)',
+  cyanBarTop: 'rgba(34, 211, 238, 0.9)',
+  blueBarBot: 'rgba(59, 130, 246, 0.4)',
+  indigoBarTop: 'rgba(129, 140, 248, 0.9)',
+  indigoBarBot: 'rgba(99, 102, 241, 0.35)',
+  channelLlpay: '#06B6D4',
+  darkCyanText: '#67E8F9',
+  darkIndigoLight: '#818CF8'
 }
+
+export const BAR_RADIUS_MD = 4
 
 export const SERIES_PALETTE = [
   '#2563EB', '#0EA5E9', '#6366F1', '#10B981',
@@ -149,7 +163,7 @@ export function lineSeries(name, data, opts = {}) {
   }
 }
 
-/** 柱状系列：默认圆角 [6,6,0,0] + 逐柱入场延迟 */
+/** 柱状系列：默认圆角 [BAR_RADIUS_MD, BAR_RADIUS_MD, 0, 0] + 逐柱入场延迟 */
 export function barSeries(name, data, opts = {}) {
   const {
     color = CHART_COLORS.primary,
@@ -159,7 +173,7 @@ export function barSeries(name, data, opts = {}) {
   } = opts
   return {
     name, type: 'bar', data, barMaxWidth, animationDelay,
-    itemStyle: { color, borderRadius: [6, 6, 0, 0] },
+    itemStyle: { color, borderRadius: [BAR_RADIUS_MD, BAR_RADIUS_MD, 0, 0] },
     ...rest
   }
 }
@@ -259,8 +273,8 @@ export function hbarRankOption(items, opts = {}) {
       name: seriesName, type: 'bar', data: arr.map(x => x.value),
       barWidth: '54%', animationDelay: idx => idx * 30,
       showBackground: true,
-      backgroundStyle: { color: CHART_COLORS.gridLine, borderRadius: [0, 6, 6, 0] },
-      itemStyle: { color, borderRadius: [0, 6, 6, 0] },
+      backgroundStyle: { color: CHART_COLORS.gridLine, borderRadius: [0, BAR_RADIUS_MD, BAR_RADIUS_MD, 0] },
+      itemStyle: { color, borderRadius: [0, BAR_RADIUS_MD, BAR_RADIUS_MD, 0] },
       label: {
         show: true, position: 'right', color: CHART_COLORS.slate,
         fontSize: 10, fontFamily: MONO_FONT, formatter: p => valueFmt(p.value)
@@ -302,7 +316,7 @@ export function columnOption(labels, values, opts = {}) {
     series: [{
       name: seriesName, type: 'bar', data: values, barMaxWidth,
       animationDelay: idx => idx * 30,
-      itemStyle: { color, borderRadius: [6, 6, 0, 0] },
+      itemStyle: { color, borderRadius: [BAR_RADIUS_MD, BAR_RADIUS_MD, 0, 0] },
       labelLayout: { hideOverlap: true },
       ...(showLabel ? {
         label: {

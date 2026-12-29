@@ -44,8 +44,8 @@ const { state, dismissToast } = useStore()
   gap: 9px;
   padding: 10px 12px;
   border-radius: var(--radius-control);
-  background: rgba(15, 23, 42, 0.94);
-  color: #F8FAFC;
+  background: var(--dark-pop-bg);
+  color: var(--dark-text);
   font-size: 12.5px;
   line-height: 1.45;
   box-shadow: var(--shadow-pop);
@@ -53,15 +53,15 @@ const { state, dismissToast } = useStore()
   -webkit-backdrop-filter: blur(8px);
 }
 .toast-item :deep(svg) { flex-shrink: 0; }
-.toast-success :deep(svg) { color: #34D399; }
-.toast-error :deep(svg) { color: #F87171; }
-.toast-warn :deep(svg) { color: #FBBF24; }
-.toast-info :deep(svg) { color: #60A5FA; }
+.toast-success :deep(svg) { color: var(--terminal-ok); }
+.toast-error :deep(svg) { color: var(--terminal-err); }
+.toast-warn :deep(svg) { color: var(--terminal-warn); }
+.toast-info :deep(svg) { color: var(--dark-accent); }
 .toast-close {
   margin-left: auto;
   border: none;
   background: transparent;
-  color: #94A3B8;
+  color: var(--dark-text-muted);
   cursor: pointer;
   padding: 2px;
   display: inline-flex;

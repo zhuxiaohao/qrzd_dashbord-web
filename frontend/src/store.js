@@ -40,7 +40,7 @@ const state = reactive({
   // 任务触发错误提示
   error: '',
 
-  // 配置
+  // 配置（注：finance 财务对账导出复用 detail 输出目录与 fileCache.detail）
   config: null,
   fileCache: { tax: [], detail: [], merged: [] },
   // 任务打包 zip（每个模块单独，供一次下载本次任务全部输出）

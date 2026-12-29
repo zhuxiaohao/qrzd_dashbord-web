@@ -137,6 +137,7 @@ watch(() => state.running, (running, prev) => {
 
     <div class="btn-group finance-btn-group">
       <button
+        type="button"
         class="btn-primary"
         :disabled="state.running || launching"
         :aria-busy="state.running || launching"
@@ -178,7 +179,7 @@ watch(() => state.running, (running, prev) => {
 .finance-compact .info-grid :deep(.k),
 .finance-compact .info-grid :deep(.v) { padding: 8px 0; }
 .finance-compact .info-grid :deep(.k) { font-size: 12.5px; }
-.finance-compact .control-select { height: 34px; font-size: 12.5px; }
+.finance-compact .control-select { height: var(--control-h-md); font-size: 12.5px; }
 .finance-btn-group { margin-top: 6px; }
 .merchant-chips {
   display: grid;
@@ -199,7 +200,7 @@ watch(() => state.running, (running, prev) => {
   color: var(--text-main);
   text-align: left;
   cursor: pointer;
-  transition: border-color 160ms, box-shadow 160ms, transform 180ms var(--ease-out-expo), background 160ms;
+  transition: border-color 160ms var(--ease-out-expo), box-shadow 160ms var(--ease-out-expo), transform 180ms var(--ease-out-expo), background 160ms var(--ease-out-expo);
 }
 .merchant-chip:hover {
   transform: translateY(-1px);
@@ -215,8 +216,8 @@ watch(() => state.running, (running, prev) => {
 .chip-top { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; }
 .chip-dots { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
 .chip-dots i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
-.dot-abc { background: #2563EB; box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.15); }
-.dot-llpay { background: #06B6D4; box-shadow: 0 0 0 2px rgba(6, 182, 212, 0.15); }
+.dot-abc { background: var(--primary); box-shadow: 0 0 0 2px var(--primary-soft); }
+.dot-llpay { background: var(--channel-llpay); box-shadow: 0 0 0 2px var(--channel-llpay-soft); }
 .chip-name {
   font-size: 12px;
   font-weight: 600;

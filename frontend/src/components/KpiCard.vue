@@ -125,7 +125,7 @@ const deltaInfo = computed(() => {
 .kpi-card-pro {
   position: relative;
   box-shadow: var(--shadow-card);
-  transition: transform 220ms var(--ease-out-expo), box-shadow 220ms var(--ease-out-expo), border-color 160ms ease;
+  transition: transform 220ms var(--ease-out-expo), box-shadow 220ms var(--ease-out-expo), border-color 160ms var(--ease-out-expo);
 }
 .kpi-top { white-space: nowrap; }
 .kpi-label-wrap { min-width: 0; white-space: nowrap; }

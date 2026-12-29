@@ -16,20 +16,20 @@ import { useAnalytics } from '../composables/useAnalytics'
 
 const { range, data, loading, exporting, error, refresh, onRangeChange, exportExcel } = useAnalytics(
   'business',
-  (days, start, end) => api.getBusinessAnalytics(days, start, end)
+  (days, start, end, signal) => api.getBusinessAnalytics(days, start, end, signal)
 )
 
 const kpis = computed(() => {
   const d = data.value
   if (!d) return []
-  const s = d.summary
-  const c = d.compare || {}
+  const s = d?.summary || {}
+  const c = d?.compare || {}
   return [
     { label: '订单数', value: s.orders, unit: '笔', growth: c.orders },
     { label: '区间 GMV', value: s.gmv, prefix: '¥', growth: c.gmv },
     { label: '下单用户', value: s.users, unit: '人', growth: c.users },
     { label: '单均金额', value: Number(s.avg_order_value || 0), prefix: '¥', decimals: 2, growth: c.avg_order_value },
-    { label: '人均订单', value: Number(s.orders_per_user || 0), unit: '单', decimals: 2, growth: c.orders_per_user },
+    { label: '人均订单', value: Number(s.orders_per_user || 0), unit: '笔', decimals: 2, growth: c.orders_per_user },
     { label: '退款率', value: Number(s.refund_rate || 0), unit: '%', decimals: 2, growth: c.refund_rate }
   ]
 })
@@ -76,11 +76,11 @@ const HEAT_STEPS = CHART_COLORS.heatSteps
 function heatStyle(y, m) {
   const r = heat.value.map[`${y}-${m}`]
   if (!r) return { background: 'var(--surface-subtle)', color: CHART_COLORS.slateLight }
-  const ratio = r.orders / heat.value.max
+  const ratio = Number(r.orders || 0) / heat.value.max
   const step = ratio > 0.75 ? 4 : ratio > 0.55 ? 3 : ratio > 0.35 ? 2 : ratio > 0.15 ? 1 : 0
   return {
     background: HEAT_STEPS[step],
-    color: step >= 3 ? '#FFFFFF' : CHART_COLORS.heatLowText
+    color: step >= 3 ? CHART_COLORS.white : CHART_COLORS.heatLowText
   }
 }
 function heatVal(y, m) {
@@ -105,7 +105,7 @@ function showHeatTip(e, y, m) {
     heatTip.value = {
       x: clampedX,
       y: Math.max(8, yPos),
-      text: r ? `${y}年${m}月：${fmtNum(r.orders)} 单 / ¥${fmtMoney(r.gmv)}` : `${y}年${m}月：无数据`
+      text: r ? `${y}年${m}月：${fmtNum(r.orders)} 笔 / ¥${fmtMoney(r.gmv)}` : `${y}年${m}月：无数据`
     }
   })
 }
@@ -142,14 +142,17 @@ const hourlyOption = computed(() => {
 
 <template>
   <div class="analytics-page">
-    <div v-if="error" class="error-banner">{{ error }}</div>
+    <div v-if="error" class="error-banner dash-error-banner">
+      <span>{{ error }}</span>
+      <button type="button" class="btn-mini" @click="refresh">重试</button>
+    </div>
 
     <AnalyticsRange
       :initial-days="90" initial-key="90d" :loading="loading" :data-as-of="data?.data_as_of || ''"
       @change="onRangeChange" @refresh="refresh"
     >
       <template #actions>
-        <button class="btn-outline" :disabled="exporting" @click="exportExcel">
+        <button type="button" class="btn-outline" :disabled="exporting" @click="exportExcel">
           <Icon v-if="exporting" name="spin" :size="13" class="spin-icon" />{{ exporting ? '导出中…' : '导出明细 Excel' }}
         </button>
       </template>
@@ -206,7 +209,7 @@ const hourlyOption = computed(() => {
               :style="heatStyle(y, m)"
               tabindex="0"
               role="gridcell"
-              :aria-label="heat.map[`${y}-${m}`] ? `${y}年${m}月 ${fmtNum(heat.map[`${y}-${m}`].orders)}单 GMV ¥${fmtMoney(heat.map[`${y}-${m}`].gmv)}` : `${y}年${m}月 无数据`"
+              :aria-label="heat.map[`${y}-${m}`] ? `${y}年${m}月 ${fmtNum(heat.map[`${y}-${m}`].orders)}笔 GMV ¥${fmtMoney(heat.map[`${y}-${m}`].gmv)}` : `${y}年${m}月 无数据`"
               @click="showHeatTip($event, y, m)"
               @mouseenter="showHeatTip($event, y, m)"
               @mousemove="showHeatTip($event, y, m)"

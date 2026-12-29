@@ -216,7 +216,7 @@ async function submit() {
               <div v-else-if="!history.length" class="fu-empty">暂无历史流转记录</div>
               <ul v-else class="fu-timeline">
                 <li v-for="h in history" :key="h.id">
-                  <span class="fu-tl-node" :style="{ background: STATUS_OPTIONS.find(o => o.value === h.to_status)?.color || '#94A3B8' }"></span>
+                  <span class="fu-tl-node" :style="{ background: STATUS_OPTIONS.find(o => o.value === h.to_status)?.color || 'var(--dark-text-muted)' }"></span>
                   <div class="fu-tl-top">
                     <span class="fu-tl-status">
                       <template v-if="h.from_status">{{ STATUS_LABELS[h.from_status] || h.from_status }} → </template>

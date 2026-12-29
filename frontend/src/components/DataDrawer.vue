@@ -207,7 +207,7 @@ function cellText(col, row) {
         </div>
 
         <footer class="drawer-foot">
-          <span class="mono drawer-total">共 {{ total.toLocaleString('zh-CN') }} 条</span>
+          <span class="mono drawer-total">共 {{ Number(total || 0).toLocaleString('zh-CN') }} 条</span>
           <div class="drawer-pager">
             <select class="btn-mini mono" :value="pageSize" @change="onSizeChange">
               <option :value="20">20 / 页</option>

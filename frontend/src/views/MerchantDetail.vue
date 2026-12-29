@@ -134,6 +134,7 @@ watch(() => state.running, (running, prev) => {
 
     <div class="btn-group detail-btn-group">
       <button
+        type="button"
         class="btn-primary"
         :disabled="state.running || launching"
         :aria-busy="state.running || launching"
@@ -180,15 +181,15 @@ watch(() => state.running, (running, prev) => {
   background: var(--dark-bg);
   border: 1px solid var(--dark-border);
   color: var(--dark-text);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  box-shadow: var(--dark-inset-highlight);
 }
 .formula-tag {
   font-size: 10px;
   letter-spacing: 0.08em;
   padding: 2px 8px;
   border-radius: var(--radius-pill);
-  background: rgba(34, 211, 238, 0.14);
-  color: #67E8F9;
+  background: var(--accent-cyan-soft);
+  color: var(--accent-cyan-text);
   font-weight: 600;
   white-space: nowrap;
   flex-shrink: 0;
@@ -197,11 +198,11 @@ watch(() => state.running, (running, prev) => {
   font-family: var(--font-mono);
   font-size: 12.5px;
   font-weight: 600;
-  color: #67E8F9;
+  color: var(--accent-cyan-text);
   letter-spacing: 0.01em;
   white-space: nowrap;
 }
-.formula-desc { font-size: 11px; color: #94A3B8; margin-left: auto; white-space: nowrap; }
+.formula-desc { font-size: 11px; color: var(--dark-text-muted); margin-left: auto; white-space: nowrap; }
 .form-zone {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-control);

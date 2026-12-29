@@ -156,10 +156,10 @@
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
   background:
-    linear-gradient(to right, var(--card-bg) 30%, rgba(255, 255, 255, 0)),
-    linear-gradient(to left, var(--card-bg) 30%, rgba(255, 255, 255, 0)),
-    radial-gradient(farthest-side at 0 50%, rgba(15, 23, 42, 0.08), transparent),
-    radial-gradient(farthest-side at 100% 50%, rgba(15, 23, 42, 0.08), transparent);
+    linear-gradient(to right, var(--card-bg) 30%, transparent),
+    linear-gradient(to left, var(--card-bg) 30%, transparent),
+    radial-gradient(farthest-side at 0 50%, var(--scroll-edge-shadow), transparent),
+    radial-gradient(farthest-side at 100% 50%, var(--scroll-edge-shadow), transparent);
   background-position: 0 0, 100% 0, 0 50%, 100% 50%;
   background-repeat: no-repeat;
   background-size: 28px 100%, 28px 100%, 10px 100%, 10px 100%;
@@ -172,7 +172,7 @@
 .table-scroll-y .data-table thead th {
   position: sticky;
   top: 0;
-  z-index: 2;
+  z-index: var(--z-sticky);
 }
 .data-table {
   width: 100%;
@@ -277,10 +277,10 @@ select.btn-mini {
   color: var(--dark-text-body);
   border-radius: var(--radius-control);
   padding: 6px 14px;
-  min-height: 34px;
+  min-height: var(--control-h-md);
   font-size: 12px;
   cursor: pointer;
-  transition: border-color 0.15s, color 0.15s;
+  transition: border-color 150ms var(--ease-out-expo), color 150ms var(--ease-out-expo);
 }
 .screen-exit:hover { border-color: var(--dark-border-hover); color: var(--text-on-primary); }
 .screen-kpi-row {
@@ -396,7 +396,7 @@ select.btn-mini {
     font-size: 11px;
     position: sticky;
     left: 0;
-    z-index: 2;
+    z-index: var(--z-sticky);
     background: var(--card-bg);
     padding-right: 4px;
     box-shadow: var(--shadow-sticky-col);
@@ -409,7 +409,7 @@ select.btn-mini {
   .table-sticky-first .data-table td:first-child {
     position: sticky;
     left: 0;
-    z-index: 1;
+    z-index: var(--z-raised);
     max-width: 156px;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -424,7 +424,7 @@ select.btn-mini {
   }
   .table-sticky-first .data-table thead th:first-child {
     top: 0;
-    z-index: 3;
+    z-index: var(--z-sticky-top);
     background: var(--surface-subtle);
   }
   .sub-panel { padding: 12px; }
@@ -493,7 +493,7 @@ select.btn-mini {
 .hm-cell:focus-visible {
   transform: scale(1.04);
   box-shadow: 0 0 0 2px var(--primary), var(--shadow-card-hover);
-  z-index: 2;
+  z-index: var(--z-sticky);
   position: relative;
   outline: none;
 }

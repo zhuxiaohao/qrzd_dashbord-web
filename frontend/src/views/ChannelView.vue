@@ -9,7 +9,7 @@ import SkeletonBlock from '../components/SkeletonBlock.vue'
 import EmptyState from '../components/EmptyState.vue'
 import { fmtNum, fmtMoney, fmtPct, escapeHtml, formatTrendLabels } from '../utils/format'
 import {
-  CHART_COLORS, SERIES_PALETTE, MONO_FONT, BASE_TOOLTIP, categoryAxis, valueAxis, topLegend,
+  CHART_COLORS, SERIES_PALETTE, MONO_FONT, BASE_TOOLTIP, BAR_RADIUS_MD, categoryAxis, valueAxis, topLegend,
   cartesianGrid, lineSeries, barSeries, donutOption, verticalGradient
 } from '../utils/chartTheme'
 import { useAnalytics } from '../composables/useAnalytics'
@@ -18,7 +18,7 @@ const REFUND_ALERT = 2.5
 
 const { data, loading, exporting, error, refresh, onRangeChange, exportExcel } = useAnalytics(
   'channel',
-  (days, start, end) => api.getChannelAnalytics(days, start, end)
+  (days, start, end, signal) => api.getChannelAnalytics(days, start, end, signal)
 )
 
 const summary = computed(() => {
@@ -121,7 +121,7 @@ const channelBarOption = computed(() => {
       type: 'bar',
       data: ch.map((x, i) => ({
         value: x.orders,
-        itemStyle: { color: channelColor(i), borderRadius: [6, 6, 0, 0] }
+        itemStyle: { color: channelColor(i), borderRadius: [BAR_RADIUS_MD, BAR_RADIUS_MD, 0, 0] }
       })),
       barMaxWidth: 38,
       animationDelay: idx => idx * 45,
@@ -137,11 +137,14 @@ const channelBarOption = computed(() => {
 
 <template>
   <div class="analytics-page">
-    <div v-if="error" class="error-banner">{{ error }}</div>
+    <div v-if="error" class="error-banner dash-error-banner">
+      <span>{{ error }}</span>
+      <button type="button" class="btn-mini" @click="refresh">重试</button>
+    </div>
 
     <AnalyticsRange :initial-days="90" initial-key="90d" :loading="loading" :data-as-of="data?.data_as_of || ''" @change="onRangeChange" @refresh="refresh">
       <template #actions>
-        <button class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中…' : '导出明细 Excel' }}</button>
+        <button type="button" class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中…' : '导出明细 Excel' }}</button>
       </template>
     </AnalyticsRange>
 

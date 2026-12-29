@@ -9,14 +9,14 @@ import EChart from '../components/EChart.vue'
 import AnalyticsRange from '../components/AnalyticsRange.vue'
 import { fmtNum, fmtMoney, fmtPct, escapeHtml, formatTrendLabels } from '../utils/format'
 import {
-  CHART_COLORS, BASE_TOOLTIP, SERIES_PALETTE, categoryAxis, valueAxis, topLegend,
+  CHART_COLORS, BASE_TOOLTIP, BAR_RADIUS_MD, SERIES_PALETTE, categoryAxis, valueAxis, topLegend,
   cartesianGrid, lineSeries, barSeries, donutOption
 } from '../utils/chartTheme'
 import { useAnalytics } from '../composables/useAnalytics'
 
 const { range, data, loading, exporting, error, refresh, onRangeChange, exportExcel } = useAnalytics(
   'user',
-  (days, start, end) => api.getUserAnalytics(days, 8, start, end),
+  (days, start, end, signal) => api.getUserAnalytics(days, 8, start, end, signal),
   {
     onLoaded: (_d, r) => {
       if (freqScope.value === 'period') loadFreq(r)
@@ -68,17 +68,21 @@ function refreshAll() {
 const rfm = ref(null)
 const rfmLoading = ref(false)
 const rfmError = ref('')
+let rfmReqSeq = 0
 async function loadRfm() {
+  const mySeq = ++rfmReqSeq
   rfmLoading.value = true
   rfmError.value = ''
   try {
     const res = await api.getRfmAnalysis(365)
+    if (mySeq !== rfmReqSeq) return
     rfm.value = res.data
   } catch (e) {
+    if (mySeq !== rfmReqSeq) return
     rfm.value = null
     rfmError.value = e.message || 'RFM 接口请求失败，请稍后重试'
   } finally {
-    rfmLoading.value = false
+    if (mySeq === rfmReqSeq) rfmLoading.value = false
   }
 }
 onMounted(() => {
@@ -102,7 +106,7 @@ const freqOption = computed(() => {
         return `下单 ${escapeHtml(b.bucket)}<br/>`
           + `用户数：${fmtNum(b.users)} 人（${fmtPct(b.share_users)}）<br/>`
           + `订单数：${fmtNum(b.orders)} 笔（${fmtPct(b.share_orders)}）<br/>`
-          + `实收 GMV：¥${fmtMoney(b.gmv)}（${fmtPct(b.share_gmv)}）<br/>`
+          + `GMV：¥${fmtMoney(b.gmv)}（${fmtPct(b.share_gmv)}）<br/>`
           + `人均消费：¥${fmtMoney(b.avg_gmv_per_user)}`
       }
     },
@@ -166,7 +170,7 @@ const rfmOption = computed(() => {
     series: [
       barSeries('人数占比', segs.map((s, i) => ({
         value: s.share_users,
-        itemStyle: { color: colors[i], borderRadius: [6, 6, 0, 0] }
+        itemStyle: { color: colors[i], borderRadius: [BAR_RADIUS_MD, BAR_RADIUS_MD, 0, 0] }
       })), {
         barMaxWidth: 36, barGap: '18%',
         labelLayout: { hideOverlap: true },
@@ -258,10 +262,10 @@ const semesterRetentionOption = computed(() => {
           + `对比上学期：${escapeHtml(x.prev_semester)}（${fmtNum(x.prev_users)} 人）<br/>`
           + `本学期下单：${fmtNum(x.cur_users)} 人<br/>`
           + `上学期续订：${fmtNum(x.retained_users)} 人<br/>`
-          + `跨学期续订率：${fmtPct(x.retention_rate)}`
+          + `跨学期留存率：${fmtPct(x.retention_rate)}`
       }
     },
-    legend: topLegend(['上学期续订', '本学期新订/回流', '跨学期续订率']),
+    legend: topLegend(['上学期续订', '本学期新订/回流', '跨学期留存率']),
     grid: cartesianGrid(48, 24),
     xAxis: categoryAxis(sr.map(x => x.semester + (x.ongoing ? '*' : '')), {
       rotate: sr.length > 6 ? 25 : 0,
@@ -280,9 +284,9 @@ const semesterRetentionOption = computed(() => {
       {
         name: '本学期新订/回流', type: 'bar', stack: 'u', barMaxWidth: 36,
         data: sr.map(x => x.other_users),
-        itemStyle: { color: CHART_COLORS.slateLight, borderRadius: [6, 6, 0, 0] }
+        itemStyle: { color: CHART_COLORS.slateLight, borderRadius: [BAR_RADIUS_MD, BAR_RADIUS_MD, 0, 0] }
       },
-      lineSeries('跨学期续订率', sr.map(x => x.retention_rate), {
+      lineSeries('跨学期留存率', sr.map(x => x.retention_rate), {
         color: CHART_COLORS.slateDark, yAxisIndex: 1, showSymbol: true, symbol: 'circle', symbolSize: 6,
         labelLayout: { hideOverlap: true },
         label: { show: true, position: 'top', distance: 6, formatter: p => (p.value == null ? '' : `${p.value}%`), fontSize: 10, color: CHART_COLORS.slateDark }
@@ -294,11 +298,14 @@ const semesterRetentionOption = computed(() => {
 
 <template>
   <div class="analytics-page">
-    <div v-if="error" class="error-banner">{{ error }}</div>
+    <div v-if="error" class="error-banner dash-error-banner">
+      <span>{{ error }}</span>
+      <button type="button" class="btn-mini" @click="refreshAll">重试</button>
+    </div>
 
     <AnalyticsRange :initial-days="365" initial-key="365d" :loading="loading" :data-as-of="data?.data_as_of || ''" @change="onUserRangeChange" @refresh="refreshAll">
       <template #actions>
-        <button class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中…' : '导出明细 Excel' }}</button>
+        <button type="button" class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中…' : '导出明细 Excel' }}</button>
       </template>
     </AnalyticsRange>
 
@@ -335,14 +342,14 @@ const semesterRetentionOption = computed(() => {
 
       <div class="card chart-card">
         <div class="chart-head">
-          <div class="card-title"><Icon name="clock" :size="16" />跨学期续订率（上学期 → 本学期）</div>
+          <div class="card-title"><Icon name="clock" :size="16" />跨学期留存率（上学期 → 本学期）</div>
           <span class="meta-right">自然学期：春 2-7 月 / 秋 8-次年1 月 · 标 * 为进行中学期</span>
         </div>
         <div class="retention-note">
-          口径：跨学期续订率 =（上学期下单用户 ∩ 本学期下单用户）÷ 上学期下单用户数。进行中学期随征订推进会持续上升。
+          口径：跨学期留存率 =（上学期下单用户 ∩ 本学期下单用户）÷ 上学期下单用户数。进行中学期随征订推进会持续上升。
         </div>
-        <EChart v-if="(data.semester_retention || []).length" :option="semesterRetentionOption" height="300px" mobile-height="240px" name="用户分析-跨学期续订率" />
-        <div v-else class="chart-empty">暂无数据</div>
+        <EChart v-if="(data.semester_retention || []).length" :option="semesterRetentionOption" height="300px" mobile-height="240px" name="用户分析-跨学期留存率" />
+        <EmptyState v-else compact title="暂无数据" />
       </div>
 
       <div class="card chart-card">
@@ -370,14 +377,14 @@ const semesterRetentionOption = computed(() => {
             <div class="table-scroll table-sticky-first rfm-table-wrap">
               <table class="data-table">
                 <thead>
-                  <tr><th>下单次数</th><th class="num">用户数</th><th class="num">用户占比</th><th class="num">订单数</th><th class="num">订单占比</th><th class="num">实收 GMV</th><th class="num">GMV 占比</th><th class="num num-pad">人均消费</th></tr>
+                  <tr><th>下单次数</th><th class="num">用户数</th><th class="num">用户占比</th><th class="num">订单数</th><th class="num">订单占比</th><th class="num">GMV</th><th class="num">GMV 占比</th><th class="num num-pad">人均消费</th></tr>
                 </thead>
                 <tbody>
                   <tr v-for="b in freq.buckets" :key="b.sort_order">
                     <td><b>{{ b.bucket }}</b></td>
                     <td class="num">{{ fmtNum(b.users) }}</td>
                     <td class="num">
-                      <span class="share-cell"><span class="inline-bar-track"><span class="inline-bar-fill" :style="{ width: Math.min(100, b.share_users) + '%' }"></span></span>{{ fmtPct(b.share_users) }}</span>
+                      <span class="share-cell"><span class="inline-bar-track"><span class="inline-bar-fill" :style="{ transform: 'scaleX(' + Math.max(0, Math.min(1, Number(b.share_users || 0) / 100)) + ')' }"></span></span>{{ fmtPct(b.share_users) }}</span>
                     </td>
                     <td class="num">{{ fmtNum(b.orders) }}</td>
                     <td class="num">{{ fmtPct(b.share_orders) }}</td>

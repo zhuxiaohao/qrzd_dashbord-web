@@ -12,7 +12,7 @@ import EmptyState from '../components/EmptyState.vue'
 import { useStore, showToast, hasPage } from '../store'
 import { fmtNum, fmtMoney, fmtMoneyFull, fmtPct, escapeHtml, formatTrendLabels } from '../utils/format'
 import {
-  CHART_COLORS, MONO_FONT, BASE_TOOLTIP, categoryAxis, valueAxis, topLegend,
+  CHART_COLORS, MONO_FONT, BASE_TOOLTIP, BAR_RADIUS_MD, categoryAxis, valueAxis, topLegend,
   cartesianGrid, lineSeries, barSeries
 } from '../utils/chartTheme'
 import { useAnalytics } from '../composables/useAnalytics'
@@ -127,7 +127,7 @@ function resetPaySecondary(refreshDrawer = false) {
 }
 
 const { range, data, loading, exporting, error, refresh, onRangeChange, exportExcel } = useAnalytics('pay',
-  (days, start, end) => api.getPayAnalytics(days, start, end),
+  (days, start, end, signal) => api.getPayAnalytics(days, start, end, signal),
   { onLoaded: (_d, r) => loadUnpaid(r), onRangeSync: () => resetPaySecondary(true) })
 
 function onPayRangeChange(r) {
@@ -249,8 +249,8 @@ const channelOption = computed(() => {
     series: [{
       name: '支付转化率', type: 'bar', data: ch.map(x => x.conv_rate), barMaxWidth: 20,
       showBackground: true,
-      backgroundStyle: { color: CHART_COLORS.gridLine, borderRadius: [0, 6, 6, 0] },
-      itemStyle: { color: CHART_COLORS.primary, borderRadius: [0, 6, 6, 0] },
+      backgroundStyle: { color: CHART_COLORS.gridLine, borderRadius: [0, BAR_RADIUS_MD, BAR_RADIUS_MD, 0] },
+      itemStyle: { color: CHART_COLORS.primary, borderRadius: [0, BAR_RADIUS_MD, BAR_RADIUS_MD, 0] },
       label: { show: true, position: 'right', color: CHART_COLORS.slateDark, fontSize: 11, fontFamily: MONO_FONT, formatter: p => (p.value == null ? '' : `${p.value}%`) }
     }]
   }
@@ -265,11 +265,14 @@ const filteredUnpaid = computed(() => {
 
 <template>
   <div class="analytics-page">
-    <div v-if="error" class="error-banner">{{ error }}</div>
+    <div v-if="error" class="error-banner dash-error-banner">
+      <span>{{ error }}</span>
+      <button type="button" class="btn-mini" @click="refresh">重试</button>
+    </div>
 
     <AnalyticsRange :initial-days="90" initial-key="90d" :loading="loading" :data-as-of="data?.data_as_of || ''" @change="onPayRangeChange" @refresh="refresh">
       <template #actions>
-        <button class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中…' : '导出明细 Excel' }}</button>
+        <button type="button" class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中…' : '导出明细 Excel' }}</button>
       </template>
     </AnalyticsRange>
 
@@ -336,7 +339,7 @@ const filteredUnpaid = computed(() => {
                   <td class="num">{{ fmtNum(c.orders_unpaid) }}</td>
                   <td class="num">
                     <div class="conv-cell">
-                      <div class="inline-bar-track"><div class="inline-bar-fill" :style="{ width: Math.min(100, Number(c.conv_rate || 0)) + '%' }"></div></div>
+                      <div class="inline-bar-track"><div class="inline-bar-fill" :style="{ transform: 'scaleX(' + Math.max(0, Math.min(1, Number(c.conv_rate || 0) / 100)) + ')' }"></div></div>
                       <b class="mono">{{ fmtPct(c.conv_rate) }}</b>
                     </div>
                   </td>
@@ -354,8 +357,8 @@ const filteredUnpaid = computed(() => {
         <div class="chart-head">
           <div class="card-title"><Icon name="receipt" />未支付订单名单</div>
           <div class="pay-head-actions">
-            <button class="btn-more" @click="openUnpaidDrawer">查看更多 <Icon name="chevron" :size="13" /></button>
-            <button class="btn-outline" :disabled="exportingUnpaid" @click="exportUnpaid">{{ exportingUnpaid ? '导出中…' : '导出明细 Excel' }}</button>
+            <button type="button" class="btn-more" @click="openUnpaidDrawer">查看更多 <Icon name="chevron" :size="13" /></button>
+            <button type="button" class="btn-outline" :disabled="exportingUnpaid" @click="exportUnpaid">{{ exportingUnpaid ? '导出中…' : '导出明细 Excel' }}</button>
           </div>
         </div>
         <div class="kpi-caption sub-note">按时间倒序展示最近 20 条（导出前 2000 条），手机号已脱敏。</div>
@@ -432,7 +435,7 @@ const filteredUnpaid = computed(() => {
       @search="kw => { drawer.q = kw; drawer.page = 1; loadUnpaidDrawer() }"
     >
       <template #tools>
-        <button class="btn-mini" :disabled="exportingUnpaid" @click="exportUnpaid">{{ exportingUnpaid ? '导出中…' : '导出明细 Excel' }}</button>
+        <button type="button" class="btn-mini" :disabled="exportingUnpaid" @click="exportUnpaid">{{ exportingUnpaid ? '导出中…' : '导出明细 Excel' }}</button>
       </template>
     </DataDrawer>
 

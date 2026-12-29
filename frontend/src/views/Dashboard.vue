@@ -8,7 +8,7 @@ import EChart from '../components/EChart.vue'
 import DataDrawer from '../components/DataDrawer.vue'
 import { fmtNum, fmtMoney, escapeHtml, formatTrendLabels } from '../utils/format'
 import {
-  CHART_COLORS, MONO_FONT, BASE_TOOLTIP, SERIES_PALETTE,
+  CHART_COLORS, MONO_FONT, BASE_TOOLTIP, BAR_RADIUS_MD, SERIES_PALETTE,
   lineSeries, barSeries, donutOption, hbarRankOption
 } from '../utils/chartTheme'
 import { useStore, hasPage } from '../store'
@@ -201,12 +201,12 @@ const merchantOption = computed(() => {
             value: m.gmv,
             itemStyle: {
               color: rank <= 3 ? TOP3_COLORS[rank - 1] : CHART_COLORS.primary,
-              borderRadius: [0, 6, 6, 0]
+              borderRadius: [0, BAR_RADIUS_MD, BAR_RADIUS_MD, 0]
             }
           }
         }),
         showBackground: true,
-        backgroundStyle: { color: CHART_COLORS.gridLine, borderRadius: [0, 6, 6, 0] },
+        backgroundStyle: { color: CHART_COLORS.gridLine, borderRadius: [0, BAR_RADIUS_MD, BAR_RADIUS_MD, 0] },
         label: { show: true, position: 'right', color: CHART_COLORS.slate, fontSize: 10, fontFamily: MONO_FONT, formatter: p => '¥' + fmtMoney(p.value) }
       }]
     }
@@ -233,7 +233,7 @@ const hourlyOption = computed(() => ({
       value: h.orders,
       itemStyle: {
         color: peakHour.value && h.hour === peakHour.value.hour ? CHART_COLORS.primary : CHART_COLORS.slateLight,
-        borderRadius: [6, 6, 0, 0]
+        borderRadius: [BAR_RADIUS_MD, BAR_RADIUS_MD, 0, 0]
       }
     }))
   }]
@@ -258,31 +258,31 @@ const hourlyOption = computed(() => ({
       <div v-else-if="overview" key="dash-kpi-body" class="kpi-grid">
       <KpiCard
         label="今日下单用户" icon="users" badge="今日" badge-tone="info"
-        :value="overview.today.active_users" unit="人" :stagger-index="0"
+        :value="overview.today?.active_users || 0" unit="人" :stagger-index="0"
         caption="今日去重下单用户"
       >
-        <div class="kpi-split"><span>订单 {{ fmtNum(overview.today.orders) }}</span><span>GMV ¥{{ fmtMoney(overview.today.gmv) }}</span></div>
+        <div class="kpi-split"><span>订单 {{ fmtNum(overview.today?.orders || 0) }}</span><span>GMV ¥{{ fmtMoney(overview.today?.gmv || 0) }}</span></div>
       </KpiCard>
       <KpiCard
         label="本月下单用户" icon="chart" badge="本月" badge-tone="info"
-        :value="overview.month.active_users" unit="人" :stagger-index="1"
+        :value="overview.month?.active_users || 0" unit="人" :stagger-index="1"
         caption="本月去重下单用户"
       >
-        <div class="kpi-split"><span>订单 {{ fmtNum(overview.month.orders) }}</span><span>GMV ¥{{ fmtMoney(overview.month.gmv) }}</span></div>
+        <div class="kpi-split"><span>订单 {{ fmtNum(overview.month?.orders || 0) }}</span><span>GMV ¥{{ fmtMoney(overview.month?.gmv || 0) }}</span></div>
       </KpiCard>
       <KpiCard
         label="累计订单" icon="receipt" badge="累计" badge-tone="neutral"
-        :value="overview.total.orders" unit="笔" :stagger-index="2"
-        :caption="`农行 ${fmtNum(overview.total.merchants_abc)} 家 · 连连 ${fmtNum(overview.total.merchants_llpay)} 家`"
+        :value="overview.total?.orders || 0" unit="笔" :stagger-index="2"
+        :caption="`农行 ${fmtNum(overview.total?.merchants_abc || 0)} 家 · 连连 ${fmtNum(overview.total?.merchants_llpay || 0)} 家`"
       >
-        <div class="kpi-split"><span>商户 {{ fmtNum(overview.total.merchants) }}</span><span>退款 {{ fmtNum(overview.refund.orders) }}</span></div>
+        <div class="kpi-split"><span>商户 {{ fmtNum(overview.total?.merchants || 0) }}</span><span>退款 {{ fmtNum(overview.refund?.orders || 0) }}</span></div>
       </KpiCard>
       <KpiCard
         label="累计 GMV" icon="wallet" badge="GMV" badge-tone="info"
         :value="gmvWan" prefix="¥" unit="万" :decimals="1" :stagger-index="3"
         caption="历史成功交易总额"
       >
-        <div class="kpi-split"><span>用户 {{ fmtNum(overview.total.users) }}</span><span>退款 ¥{{ fmtMoney(overview.refund.amount) }}</span></div>
+        <div class="kpi-split"><span>用户 {{ fmtNum(overview.total?.users || 0) }}</span><span>退款 ¥{{ fmtMoney(overview.refund?.amount || 0) }}</span></div>
       </KpiCard>
     </div>
     </Transition>
@@ -293,7 +293,10 @@ const hourlyOption = computed(() => ({
         <SkeletonBlock preset="charts2" height="320px" />
       </div>
       <div v-else key="dash-chart-body" class="page-stack">
-      <div v-if="trendError" class="error-banner">{{ trendError }}</div>
+      <div v-if="trendError" class="error-banner dash-error-banner">
+        <span>{{ trendError }}</span>
+        <button type="button" class="btn-mini" @click="loadTrend">重试</button>
+      </div>
       <div class="bento-grid">
         <div class="card chart-card span-8">
           <div class="chart-head">

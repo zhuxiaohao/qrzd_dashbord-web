@@ -17,7 +17,7 @@ import { useAnalytics } from '../composables/useAnalytics'
 
 const { range, data, loading, exporting, error, refresh, onRangeChange, exportExcel } = useAnalytics(
   'own_magazines',
-  (days, start, end) => api.getOwnMagazinesAnalytics(days, start, end)
+  (days, start, end, signal) => api.getOwnMagazinesAnalytics(days, start, end, signal)
 )
 
 const ordersRankOption = computed(() => hbarRankOption(
@@ -32,7 +32,7 @@ const gmvDonutOption = computed(() => donutOption(
     colors: SERIES_PALETTE,
     radius: ['52%', '72%'],
     center: ['50%', '44%'],
-    centerTitle: '总销售额',
+    centerTitle: '总 GMV',
     centerValue: '¥' + fmtMoney(data.value?.total?.gmv || 0)
   }
 ))
@@ -64,9 +64,9 @@ const GROUP_LABELS = computed(() => {
 const COLS = [
   { key: 'label', label: '自研杂志系列' },
   { key: 'quantity', label: '销量（册）', align: 'right', mono: true, format: fmtNum },
-  { key: 'gmv', label: '销售额', align: 'right', mono: true, format: v => '¥' + fmtMoney(v) },
+  { key: 'gmv', label: 'GMV', align: 'right', mono: true, format: v => '¥' + fmtMoney(v) },
   { key: 'order_share', label: '销量占比', align: 'right', mono: true, format: v => fmtPct(v) },
-  { key: 'gmv_share', label: '销售额占比', align: 'right', mono: true, format: v => fmtPct(v) },
+  { key: 'gmv_share', label: 'GMV 占比', align: 'right', mono: true, format: v => fmtPct(v) },
   { key: 'name_count', label: '商品名数', align: 'right', mono: true, format: fmtNum }
 ]
 
@@ -81,7 +81,7 @@ const drawerCols = [
   { key: 'name', label: '订单明细商品名称' },
   { key: 'quantity', label: '销量（册）', align: 'right', mono: true, format: fmtNum },
   { key: 'orders', label: '明细行数', align: 'right', mono: true, format: fmtNum },
-  { key: 'gmv', label: '销售额', align: 'right', mono: true, format: v => '¥' + fmtMoney(v) }
+  { key: 'gmv', label: 'GMV', align: 'right', mono: true, format: v => '¥' + fmtMoney(v) }
 ]
 const drawerTitle = computed(() => `${GROUP_LABELS.value[drawer.value.group] || ''} · 商品名明细`)
 
@@ -113,11 +113,14 @@ watch(data, (d) => {
 
 <template>
   <div class="analytics-page">
-    <div v-if="error" class="error-banner">{{ error }}</div>
+    <div v-if="error" class="error-banner dash-error-banner">
+      <span>{{ error }}</span>
+      <button type="button" class="btn-mini" @click="refresh">重试</button>
+    </div>
 
     <AnalyticsRange :initial-days="90" initial-key="90d" :loading="loading" :data-as-of="data?.data_as_of || ''" @change="onRangeChange" @refresh="refresh">
       <template #actions>
-        <button class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中…' : '导出明细 Excel' }}</button>
+        <button type="button" class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中…' : '导出明细 Excel' }}</button>
       </template>
     </AnalyticsRange>
 
@@ -130,13 +133,13 @@ watch(data, (d) => {
       </div>
       <div v-else-if="data" key="own-body" class="analytics-body" :class="{ 'is-refetching': loading }">
       <div class="kpi-grid">
-        <KpiCard label="自研杂志总销量" icon="book" :value="data.total.quantity" unit="册"
-          :caption="`${fmtNum(data.total.orders)} 条明细 · ${data.total.group_count} 个系列`" :stagger-index="0" />
-        <KpiCard label="自研杂志销售额" icon="wallet" :value="data.total.gmv" prefix="¥"
+        <KpiCard label="自研杂志总销量" icon="book" :value="data.total?.quantity || 0" unit="册"
+          :caption="`${fmtNum(data.total?.orders || 0)} 条明细 · ${data.total?.group_count || 0} 个系列`" :stagger-index="0" />
+        <KpiCard label="自研杂志 GMV" icon="wallet" :value="data.total?.gmv || 0" prefix="¥"
           caption="订单明细口径" :stagger-index="1" />
-        <KpiCard label="覆盖系列" icon="layers" :value="data.total.group_count" unit="个"
+        <KpiCard label="覆盖系列" icon="layers" :value="data.total?.group_count || 0" unit="个"
           caption="公司自研杂志" :stagger-index="2" />
-        <KpiCard label="库内商品名" icon="box" :value="data.total.name_count" unit="种"
+        <KpiCard label="库内商品名" icon="box" :value="data.total?.name_count || 0" unit="种"
           caption="含各期号与版本" :stagger-index="3" />
       </div>
 
@@ -146,8 +149,8 @@ watch(data, (d) => {
           <EChart :option="ordersRankOption" :empty="!(data.items || []).length" height="320px" mobile-height="260px" name="自研杂志-订单排行" />
         </div>
         <div class="card chart-card">
-          <div class="chart-head"><div class="card-title"><Icon name="file" :size="16" />各系列销售额占比</div></div>
-          <EChart :option="gmvDonutOption" :empty="!(data.items || []).filter(x => x.gmv > 0).length" height="320px" mobile-height="230px" name="自研杂志-销售额占比" />
+          <div class="chart-head"><div class="card-title"><Icon name="file" :size="16" />各系列 GMV 占比</div></div>
+          <EChart :option="gmvDonutOption" :empty="!(data.items || []).filter(x => x.gmv > 0).length" height="320px" mobile-height="230px" name="自研杂志-GMV占比" />
         </div>
       </div>
 
@@ -158,7 +161,7 @@ watch(data, (d) => {
 
       <div class="card chart-card">
         <div class="chart-head">
-          <div class="card-title"><Icon name="receipt" :size="16" />自研杂志销量明细 <span class="meta">{{ data.range.start }} ~ {{ data.range.end }}</span></div>
+          <div class="card-title"><Icon name="receipt" :size="16" />自研杂志销量明细 <span class="meta">{{ data.range?.start }} ~ {{ data.range?.end }}</span></div>
         </div>
         <div class="table-scroll table-sticky-first">
           <table class="data-table">
@@ -174,10 +177,10 @@ watch(data, (d) => {
                 <td class="num">{{ fmtNum(r.quantity) }}</td>
                 <td class="num">¥{{ fmtMoney(r.gmv) }}</td>
                 <td class="num">
-                  <span class="share-cell"><span class="inline-bar-track"><span class="inline-bar-fill" :style="{ width: Math.min(100, Number(r.order_share || 0)) + '%', background: r.color }"></span></span>{{ fmtPct(r.order_share) }}</span>
+                  <span class="share-cell"><span class="inline-bar-track"><span class="inline-bar-fill" :style="{ transform: 'scaleX(' + Math.max(0, Math.min(1, Number(r.order_share || 0) / 100)) + ')', background: r.color }"></span></span>{{ fmtPct(r.order_share) }}</span>
                 </td>
                 <td class="num">
-                  <span class="share-cell"><span class="inline-bar-track"><span class="inline-bar-fill" :style="{ width: Math.min(100, Number(r.gmv_share || 0)) + '%', background: r.color }"></span></span>{{ fmtPct(r.gmv_share) }}</span>
+                  <span class="share-cell"><span class="inline-bar-track"><span class="inline-bar-fill" :style="{ transform: 'scaleX(' + Math.max(0, Math.min(1, Number(r.gmv_share || 0) / 100)) + ')', background: r.color }"></span></span>{{ fmtPct(r.gmv_share) }}</span>
                 </td>
                 <td class="num num-pad">{{ r.name_count }}</td>
                 <td class="num"><button class="btn-mini" type="button" @click.stop="openNames(r.key)">查看明细</button></td>

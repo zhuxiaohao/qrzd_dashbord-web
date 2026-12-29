@@ -10,7 +10,7 @@ import SkeletonBlock from '../components/SkeletonBlock.vue'
 import EmptyState from '../components/EmptyState.vue'
 import { fmtNum, fmtMoney, fmtPct, escapeHtml, formatTrendLabels } from '../utils/format'
 import {
-  CHART_COLORS, MONO_FONT, BASE_TOOLTIP, categoryAxis, valueAxis, topLegend,
+  CHART_COLORS, MONO_FONT, BASE_TOOLTIP, BAR_RADIUS_MD, categoryAxis, valueAxis, topLegend,
   cartesianGrid, lineSeries, barSeries
 } from '../utils/chartTheme'
 import { useAnalytics } from '../composables/useAnalytics'
@@ -64,7 +64,7 @@ function openSchoolDrawer() {
 
 const { range, data, loading, exporting, error, load, refresh, exportExcel } = useAnalytics(
   'school',
-  (days, start, end) => api.getSchoolAnalytics(days, 20, start, end),
+  (days, start, end, signal) => api.getSchoolAnalytics(days, 20, start, end, signal),
   { autoLoad: false, onRangeSync: () => clearSchoolDetail() }
 )
 
@@ -179,7 +179,7 @@ const rankOption = computed(() => {
       type: 'bar',
       barMaxWidth: 16,
       showBackground: true,
-      backgroundStyle: { color: CHART_COLORS.gridLine, borderRadius: [0, 6, 6, 0] },
+      backgroundStyle: { color: CHART_COLORS.gridLine, borderRadius: [0, BAR_RADIUS_MD, BAR_RADIUS_MD, 0] },
       data: list.map(s => ({
         value: s.gmv,
         school_id: s.school_id,
@@ -188,7 +188,7 @@ const rankOption = computed(() => {
             ? (s.school_id === activeSchoolId.value ? CHART_COLORS.primary : CHART_COLORS.primaryMuted)
             : CHART_COLORS.primary,
           opacity: activeSchoolId.value && s.school_id !== activeSchoolId.value ? 0.5 : 1,
-          borderRadius: [0, 6, 6, 0]
+          borderRadius: [0, BAR_RADIUS_MD, BAR_RADIUS_MD, 0]
         }
       })),
       label: { show: true, position: 'right', fontSize: 10, fontFamily: MONO_FONT, color: CHART_COLORS.slate, formatter: p => '¥' + fmtMoney(p.value) }
@@ -247,8 +247,8 @@ const detailGradeOption = computed(() => {
     series: [{
       type: 'bar', data: gs.map(g => g.orders), barMaxWidth: 16,
       showBackground: true,
-      backgroundStyle: { color: CHART_COLORS.gridLine, borderRadius: [0, 6, 6, 0] },
-      itemStyle: { color: CHART_COLORS.primary, borderRadius: [0, 6, 6, 0] },
+      backgroundStyle: { color: CHART_COLORS.gridLine, borderRadius: [0, BAR_RADIUS_MD, BAR_RADIUS_MD, 0] },
+      itemStyle: { color: CHART_COLORS.primary, borderRadius: [0, BAR_RADIUS_MD, BAR_RADIUS_MD, 0] },
       label: { show: true, position: 'right', fontSize: 10, fontFamily: MONO_FONT, color: CHART_COLORS.slate }
     }]
   }
@@ -272,7 +272,7 @@ function rankClass(n) {
 
     <AnalyticsRange :initial-days="90" initial-key="90d" :loading="loading" :data-as-of="data?.data_as_of || ''" @change="onSchoolRangeChange" @refresh="refresh">
       <template #actions>
-        <button class="btn-outline" :disabled="exporting" @click="exportExcel">
+        <button type="button" class="btn-outline" :disabled="exporting" @click="exportExcel">
           <Icon v-if="exporting" name="spin" :size="13" class="spin-icon" />{{ exporting ? '导出中…' : '导出明细 Excel' }}
         </button>
       </template>
@@ -321,7 +321,7 @@ function rankClass(n) {
         <div class="card chart-card span-7">
           <div class="chart-head">
             <div class="card-title"><Icon name="building" />学校排行 TOP 20 <span class="meta">点击行查看档案</span></div>
-            <button class="btn-more" @click="openSchoolDrawer">查看更多 <Icon name="chevron" :size="13" /></button>
+            <button type="button" class="btn-more" @click="openSchoolDrawer">查看更多 <Icon name="chevron" :size="13" /></button>
           </div>
           <div class="table-scroll table-scroll-y table-sticky-first school-table">
             <table class="data-table">
@@ -371,10 +371,10 @@ function rankClass(n) {
             <div class="card-title detail-head">
               <Icon name="building" :size="17" />
               <div class="detail-head-text">
-                <span>{{ detail.school.school_name }}</span>
-                <span class="meta">{{ detail.school.province_name }} {{ detail.school.city_name }} {{ detail.school.region_name }}</span>
+                <span>{{ detail.school?.school_name }}</span>
+                <span class="meta">{{ detail.school?.province_name }} {{ detail.school?.city_name }} {{ detail.school?.region_name }}</span>
               </div>
-              <button class="btn-mini detail-close-btn" @click="closeDetail">关闭</button>
+              <button type="button" class="btn-mini detail-close-btn" @click="closeDetail">关闭</button>
             </div>
 
             <div class="kpi-grid six">

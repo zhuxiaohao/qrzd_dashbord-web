@@ -129,6 +129,7 @@ export function stopAutoRefresh() {
 
 function statusFallback(status) {
   const map = {
+    400: '请求参数有误，请检查后重试',
     401: '未登录或登录已过期',
     403: '无权限访问该功能',
     404: '请求的资源不存在',
@@ -297,6 +298,7 @@ export function getStatsOverview() {
   return request('/api/stats/overview')
 }
 
+/** 趋势查询（days 范围：1..90；unit：day | week | month） */
 export function getStatsTrend(days = 30, unit = 'day') {
   return request(`/api/stats/trend?days=${days}&unit=${encodeURIComponent(unit)}`)
 }
@@ -581,7 +583,7 @@ export function getDqLatest() {
 
 export function runDqChecks(day = null) {
   const qs = day ? `?day=${encodeURIComponent(day)}` : ''
-  return request(`/api/dq/run${qs}`, { method: 'POST' })
+  return request(`/api/dq/run${qs}`, { method: 'POST', timeoutMs: 120000 })
 }
 
 export function getReportsList() {
@@ -589,7 +591,7 @@ export function getReportsList() {
 }
 
 export function generateReport(kind = 'weekly') {
-  return request('/api/reports/generate', { method: 'POST', body: JSON.stringify({ kind }) })
+  return request('/api/reports/generate', { method: 'POST', body: JSON.stringify({ kind }), timeoutMs: 120000 })
 }
 
 export function downloadReport(file) {
@@ -675,6 +677,7 @@ export function getForecast(months = 3) {
   return request(`/api/analytics/forecast?months=${months}`)
 }
 
+/** RFM 客户分层（days 范围：30..1095） */
 export function getRfmAnalysis(days = 365) {
   return request(`/api/analytics/rfm?days=${days}`)
 }

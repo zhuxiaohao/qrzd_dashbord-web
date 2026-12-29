@@ -12,7 +12,7 @@ import EmptyState from '../components/EmptyState.vue'
 import { useStore, showToast, hasPage } from '../store'
 import { fmtNum, fmtPct, escapeHtml } from '../utils/format'
 import {
-  CHART_COLORS, MONO_FONT, BASE_TOOLTIP, categoryAxis, valueAxis, topLegend,
+  CHART_COLORS, MONO_FONT, BASE_TOOLTIP, BAR_RADIUS_MD, categoryAxis, valueAxis, topLegend,
   cartesianGrid, lineSeries
 } from '../utils/chartTheme'
 import { useAnalytics } from '../composables/useAnalytics'
@@ -264,7 +264,7 @@ const monthlyOption = computed(() => {
         name: '未续订', type: 'bar', stack: 'u', barMaxWidth: 24,
         data: ms.map(m => ({
           value: Math.max(0, m.expired_users - m.renewed_users),
-          itemStyle: { color: m.mature ? CHART_COLORS.slateLight : CHART_COLORS.axisLine, borderRadius: [3, 3, 0, 0] }
+          itemStyle: { color: m.mature ? CHART_COLORS.slateLight : CHART_COLORS.axisLine, borderRadius: [BAR_RADIUS_MD, BAR_RADIUS_MD, 0, 0] }
         }))
       },
       lineSeries('续订率', ms.map(m => m.renewal_rate), {
@@ -301,8 +301,8 @@ const timingOption = computed(() => {
     series: [{
       type: 'bar', data: ts.map(t => t.users), barMaxWidth: 16,
       showBackground: true,
-      backgroundStyle: { color: CHART_COLORS.gridLine, borderRadius: [0, 6, 6, 0] },
-      itemStyle: { color: CHART_COLORS.primary, borderRadius: [0, 6, 6, 0] },
+      backgroundStyle: { color: CHART_COLORS.gridLine, borderRadius: [0, BAR_RADIUS_MD, BAR_RADIUS_MD, 0] },
+      itemStyle: { color: CHART_COLORS.primary, borderRadius: [0, BAR_RADIUS_MD, BAR_RADIUS_MD, 0] },
       label: { show: true, position: 'right', fontSize: 10, fontFamily: MONO_FONT, color: CHART_COLORS.slate, formatter: (p) => `${fmtNum(p.value)}（${ts[p.dataIndex]?.share ?? 0}%）` }
     }]
   }
@@ -332,8 +332,8 @@ const gradeOption = computed(() => {
     series: [{
       type: 'bar', data: gs.map(g => g.renewal_rate), barMaxWidth: 16,
       showBackground: true,
-      backgroundStyle: { color: CHART_COLORS.gridLine, borderRadius: [0, 6, 6, 0] },
-      itemStyle: { color: CHART_COLORS.primary, borderRadius: [0, 6, 6, 0] },
+      backgroundStyle: { color: CHART_COLORS.gridLine, borderRadius: [0, BAR_RADIUS_MD, BAR_RADIUS_MD, 0] },
+      itemStyle: { color: CHART_COLORS.primary, borderRadius: [0, BAR_RADIUS_MD, BAR_RADIUS_MD, 0] },
       label: { show: true, position: 'right', formatter: p => (p.value == null ? '' : `${p.value}%`), fontSize: 10, fontFamily: MONO_FONT, color: CHART_COLORS.slate }
     }]
   }
@@ -348,11 +348,14 @@ const filteredUnrenewed = computed(() => {
 
 <template>
   <div class="analytics-page">
-    <div v-if="error" class="error-banner">{{ error }}</div>
+    <div v-if="error" class="error-banner dash-error-banner">
+      <span>{{ error }}</span>
+      <button type="button" class="btn-mini" @click="refresh">重试</button>
+    </div>
 
     <AnalyticsRange :initial-days="365" initial-key="365d" :loading="loading" :data-as-of="data?.data_as_of || ''" @change="onRangeChange" @refresh="refresh">
       <template #actions>
-        <button class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中…' : '导出明细 Excel' }}</button>
+        <button type="button" class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中…' : '导出明细 Excel' }}</button>
       </template>
     </AnalyticsRange>
 
@@ -427,7 +430,7 @@ const filteredUnrenewed = computed(() => {
                   <td class="num">{{ fmtNum(s.renewed_users) }}</td>
                   <td class="num"><span class="rate-pill" :class="s.renewal_rate >= 30 ? 'rate-above' : 'rate-below'">{{ Number(s.renewal_rate || 0).toFixed(2) }}%</span></td>
                 </tr>
-                <tr v-if="!data.by_school || !data.by_school.length"><td colspan="5" class="table-empty">暂无数据</td></tr>
+                <tr v-if="!data.by_school || !data.by_school.length"><td colspan="5" class="table-empty"><EmptyState compact title="暂无数据" /></td></tr>
               </tbody>
             </table>
           </div>
@@ -444,7 +447,7 @@ const filteredUnrenewed = computed(() => {
               </option>
             </select>
             <button class="btn-more" type="button" :disabled="!selectedMonth" @click="openUnrenewedDrawer">查看更多 <Icon name="chevron" :size="13" /></button>
-            <button class="btn-outline" :disabled="!selectedMonth || exportingUnrenewed" @click="exportUnrenewed">{{ exportingUnrenewed ? '导出中…' : '导出明细 Excel' }}</button>
+            <button type="button" class="btn-outline" :disabled="!selectedMonth || exportingUnrenewed" @click="exportUnrenewed">{{ exportingUnrenewed ? '导出中…' : '导出明细 Excel' }}</button>
           </div>
         </div>
         <div class="kpi-caption sub-note">展示按期满日排序的前 200 条（导出前 2000 条），手机号已脱敏。</div>
@@ -546,7 +549,7 @@ const filteredUnrenewed = computed(() => {
       @search="kw => { unrenewedDrawer.q = kw; unrenewedDrawer.page = 1; loadUnrenewedDrawer() }"
     >
       <template #tools>
-        <button class="btn-mini" :disabled="!selectedMonth || exportingUnrenewed" @click="exportUnrenewed">{{ exportingUnrenewed ? '导出中…' : '导出明细 Excel' }}</button>
+        <button type="button" class="btn-mini" :disabled="!selectedMonth || exportingUnrenewed" @click="exportUnrenewed">{{ exportingUnrenewed ? '导出中…' : '导出明细 Excel' }}</button>
       </template>
     </DataDrawer>
 

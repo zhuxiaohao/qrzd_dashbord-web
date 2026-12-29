@@ -116,7 +116,7 @@ watch(() => state.lastLogId, async () => {
 .console-body { background: var(--dark-bg); padding-bottom: 32px; }
 .jump-bottom-btn {
   position: absolute;
-  z-index: 2;
+  z-index: var(--z-sticky);
   right: 14px;
   bottom: 14px;
   border: 1px solid var(--dark-border-strong);

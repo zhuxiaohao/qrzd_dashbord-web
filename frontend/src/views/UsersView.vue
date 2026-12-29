@@ -334,6 +334,10 @@ async function submitForm() {
     formError.value = '初始密码长度须在 8-64 位之间'
     return
   }
+  if (formMode.value === 'create' && (!/[A-Za-z]/.test(form.value.password) || !/\d/.test(form.value.password))) {
+    formError.value = '密码须同时包含字母和数字'
+    return
+  }
   formSaving.value = true
   try {
     if (formMode.value === 'create') {
@@ -438,6 +442,10 @@ async function submitResetPassword() {
     resetError.value = '新密码长度须在 8-64 位之间'
     return
   }
+  if (!/[A-Za-z]/.test(resetPasswordVal.value) || !/\d/.test(resetPasswordVal.value)) {
+    resetError.value = '密码须同时包含字母和数字'
+    return
+  }
   resetSaving.value = true
   try {
     await api.resetUserPassword(resetTarget.value.id, resetPasswordVal.value)
@@ -523,8 +531,9 @@ onUnmounted(() => {
 
       <Transition name="panel-reveal" mode="out-in">
         <SkeletonBlock v-if="loading && !items.length" key="users-skel" preset="table" height="220px" />
+        <EmptyState v-else-if="error" key="users-err" tone="error" title="账号列表加载失败" :description="error" retry @retry="loadUsers" />
         <EmptyState v-else-if="!items.length" key="users-empty" compact title="暂无匹配账号" description="可调整筛选条件或点击右上角开通新账号" />
-        <div v-else key="users-table" class="table-scroll" :class="{ 'is-refetching': loading }">
+        <div v-else key="users-table" class="table-scroll table-sticky-first" :class="{ 'is-refetching': loading }">
         <table class="data-table users-table">
           <thead>
             <tr>

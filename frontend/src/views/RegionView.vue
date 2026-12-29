@@ -10,7 +10,7 @@ import KpiCard from '../components/KpiCard.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 import EmptyState from '../components/EmptyState.vue'
 import { fmtNum, fmtMoney, fmtPct, normalizeProvince, escapeHtml } from '../utils/format'
-import { CHART_COLORS, BASE_TOOLTIP, hbarRankOption } from '../utils/chartTheme'
+import { CHART_COLORS, BASE_TOOLTIP, BAR_RADIUS_MD, hbarRankOption } from '../utils/chartTheme'
 import { useAnalytics } from '../composables/useAnalytics'
 import { useRouteState } from '../composables/useRouteState'
 
@@ -99,13 +99,15 @@ async function ensureMap() {
 
 const { range, data, loading, exporting, error, load, refresh, onRangeChange, exportExcel } = useAnalytics(
   'region',
-  (days, start, end) => api.getRegionAnalytics(days, start, end),
+  (days, start, end, signal) => api.getRegionAnalytics(days, start, end, signal),
   { autoLoad: false, onRangeSync: () => clearRegionDrill() }
 )
 
+let cityCtrl = null
 // 仅清理组件内存态（浏览器前进/后退同步区间时调用，不改写历史记录）
 function clearRegionDrill() {
   ++cityReqSeq
+  if (cityCtrl) { try { cityCtrl.abort() } catch (_) {} cityCtrl = null }
   cityLoading.value = false
   selectedProvince.value = null
   cityRows.value = []
@@ -129,18 +131,24 @@ async function selectProvince(p, syncUrl = true) {
   selectedProvince.value = p
   if (syncUrl) patchQuery({ province_id: p.province_id })
   const mySeq = ++cityReqSeq
+  if (cityCtrl) { try { cityCtrl.abort() } catch (_) {} }
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null
+  cityCtrl = ctrl
   cityLoading.value = true
   cityError.value = ''
   try {
-    const res = await api.getRegionCities(p.province_id, range.value.days, range.value.start, range.value.end)
+    const res = await api.getRegionCities(p.province_id, range.value.days, range.value.start, range.value.end, ctrl?.signal)
     if (mySeq !== cityReqSeq) return
     cityRows.value = res.data || []
   } catch (e) {
-    if (mySeq !== cityReqSeq) return
+    if (mySeq !== cityReqSeq || e?.name === 'AbortError') return
     cityRows.value = []
     cityError.value = '城市下钻失败：' + (e.message || '未知错误')
   } finally {
-    if (mySeq === cityReqSeq) cityLoading.value = false
+    if (mySeq === cityReqSeq) {
+      if (cityCtrl === ctrl) cityCtrl = null
+      cityLoading.value = false
+    }
   }
 }
 
@@ -178,6 +186,7 @@ onMounted(async () => {
 })
 onUnmounted(() => {
   unmounted = true
+  if (cityCtrl) { try { cityCtrl.abort() } catch (_) {} cityCtrl = null }
   if (resizeTimer) clearTimeout(resizeTimer)
   window.removeEventListener('resize', onViewportResize)
 })
@@ -200,7 +209,7 @@ const kpis = computed(() => {
   const s = summary.value
   return [
     { label: '覆盖省份', value: s.provinceCount, unit: '个', icon: 'mapPin', caption: '全国省级行政区覆盖', decimals: 0 },
-    { label: '全国 GMV', value: s.gmv, prefix: '¥', icon: 'wallet', caption: '按省份汇总成交额', decimals: 0 },
+    { label: '全国 GMV', value: s.gmv, prefix: '¥', icon: 'wallet', caption: '按省份汇总 GMV', decimals: 0 },
     { label: 'TOP 1 省份占比', value: s.topShare, unit: '%', icon: 'target', caption: `领先省份：${s.topName}`, decimals: 1 },
     { label: '覆盖订单', value: s.orders, unit: '笔', icon: 'receipt', caption: '点击地图或排行下钻城市', decimals: 0 }
   ]
@@ -251,11 +260,11 @@ const mapOption = computed(() => {
       bottom: 10,
       selectedMode: 'single',
       label: { show: false },
-      itemStyle: { borderColor: '#fff', borderWidth: 0.6, areaColor: CHART_COLORS.mapArea },
+      itemStyle: { borderColor: CHART_COLORS.white, borderWidth: 0.6, areaColor: CHART_COLORS.mapArea },
       emphasis: { label: { show: true, fontSize: 10 }, itemStyle: { areaColor: CHART_COLORS.primaryMuted } },
       select: {
         itemStyle: { areaColor: CHART_COLORS.primary, borderColor: CHART_COLORS.primaryDark, borderWidth: 1.4 },
-        label: { show: true, color: '#FFFFFF', fontSize: 10 }
+        label: { show: true, color: CHART_COLORS.white, fontSize: 10 }
       },
       data: mapData
     }]
@@ -274,7 +283,7 @@ const provinceBarOption = computed(() => {
     value: p.gmv,
     itemStyle: {
       color: selectedName ? (p.province_name === selectedName ? CHART_COLORS.primary : CHART_COLORS.primaryMuted) : CHART_COLORS.primary,
-      borderRadius: [0, 6, 6, 0],
+      borderRadius: [0, BAR_RADIUS_MD, BAR_RADIUS_MD, 0],
       opacity: selectedName && p.province_name !== selectedName ? 0.45 : 1
     }
   }))
@@ -317,7 +326,7 @@ function onProvinceBarClick(params) {
 
     <AnalyticsRange :initial-days="90" initial-key="90d" :loading="loading" :data-as-of="data?.data_as_of || ''" @change="onRegionRangeChange" @refresh="refresh">
       <template #actions>
-        <button class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中…' : '导出明细 Excel' }}</button>
+        <button type="button" class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中…' : '导出明细 Excel' }}</button>
       </template>
     </AnalyticsRange>
 
@@ -380,7 +389,7 @@ function onProvinceBarClick(params) {
         <div class="card chart-card span-5">
           <div class="chart-head">
             <div class="card-title"><Icon name="chart" />省份 GMV 排行 TOP 15</div>
-            <button class="btn-more" @click="openRegionDrawer('province')">查看更多 <Icon name="chevron" :size="13" /></button>
+            <button type="button" class="btn-more" @click="openRegionDrawer('province')">查看更多 <Icon name="chevron" :size="13" /></button>
           </div>
           <EChart
             :option="provinceBarOption"
@@ -408,8 +417,8 @@ function onProvinceBarClick(params) {
             </span>
           </div>
           <div class="city-actions">
-            <button v-if="selectedProvince" class="chip chip-back" @click="clearProvince">返回全国</button>
-            <button class="btn-more" @click="openRegionDrawer('city')">查看更多 <Icon name="chevron" :size="13" /></button>
+            <button v-if="selectedProvince" type="button" class="chip chip-back" @click="clearProvince">返回全国</button>
+            <button type="button" class="btn-more" @click="openRegionDrawer('city')">查看更多 <Icon name="chevron" :size="13" /></button>
           </div>
         </div>
         <Transition name="view-fade" mode="out-in">

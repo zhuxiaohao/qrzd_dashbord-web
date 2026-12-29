@@ -46,7 +46,7 @@ const iconName = computed(() => {
         class="progress-fill"
         style="display: block"
         :class="{ indeterminate: state.indeterminate && state.running }"
-        :style="{ width: Math.min(100, Math.max(0, state.progress * 100)) + '%' }"
+        :style="{ transform: 'scaleX(' + Math.max(0, Math.min(1, Number(state.progress || 0))) + ')' }"
       ></span>
     </span>
     <span v-if="open || state.running" class="status-pct">
@@ -72,7 +72,7 @@ const iconName = computed(() => {
       <div
         class="progress-fill"
         :class="{ indeterminate: state.indeterminate && state.running }"
-        :style="{ width: Math.min(100, Math.max(0, state.progress * 100)) + '%' }"
+        :style="{ transform: 'scaleX(' + Math.max(0, Math.min(1, Number(state.progress || 0))) + ')' }"
       ></div>
     </div>
     <span class="status-pct">

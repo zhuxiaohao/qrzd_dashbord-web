@@ -214,7 +214,10 @@ onMounted(() => {
 
 <template>
   <div class="analytics-page">
-    <div v-if="error" class="error-banner">{{ error }}</div>
+    <div v-if="error" class="error-banner dash-error-banner">
+      <span>{{ error }}</span>
+      <button type="button" class="btn-mini" @click="load">重试</button>
+    </div>
 
     <div class="card">
       <div class="chart-head silent-head">
@@ -226,12 +229,16 @@ onMounted(() => {
             <Icon name="chevron" :size="12" :class="{ 'chevron-open': seasonTipOpen }" />
           </button>
         </div>
-        <button class="btn-outline export-btn" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中…' : (hasFilter ? '导出筛选明细 Excel' : '导出明细 Excel') }}</button>
+        <button type="button" class="btn-outline export-btn" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中…' : (hasFilter ? '导出筛选明细 Excel' : '导出明细 Excel') }}</button>
       </div>
-      <p v-if="seasonTipOpen" class="desc season-desc">
-        商户长期无订单可能被渠道暂停交易。按最后有订单日期分级：提醒 30-59 天、重点关注 60-89 天、高风险 ≥90 天。
-        杂志按学期征订，寒暑假及非征订季（1–2 月、7–8 月）订单自然回落，建议优先关注「高风险 ≥90 天」或「跨学期 ≥180 天」无订单商户。
-      </p>
+      <div class="season-collapse" :class="{ open: seasonTipOpen }" :inert="!seasonTipOpen">
+        <div class="season-collapse-inner">
+          <p class="desc season-desc">
+            商户长期无订单可能被渠道暂停交易。按最后有订单日期分级：提醒 30-59 天、重点关注 60-89 天、高风险 ≥90 天。
+            杂志按学期征订，寒暑假及非征订季（1–2 月、7–8 月）订单自然回落，建议优先关注「高风险 ≥90 天」或「跨学期 ≥180 天」无订单商户。
+          </p>
+        </div>
+      </div>
       <div class="filters">
         <div class="ipt-clear-wrap">
           <input v-model="q" class="ipt" placeholder="搜索商户名称 / 商户号" @keyup.enter="onFilter" />
@@ -249,7 +256,7 @@ onMounted(() => {
           <option :value="90">≥ 90 天无订单</option>
           <option :value="180">≥ 180 天（跨学期）无订单</option>
         </select>
-        <button class="btn-primary" @click="onFilter">筛选</button>
+        <button type="button" class="btn-primary" @click="onFilter">筛选</button>
       </div>
     </div>
 
@@ -338,13 +345,13 @@ onMounted(() => {
             </select> 条
           </span>
           <div class="pager-btns">
-            <button class="btn-mini" :disabled="page <= 1" @click="onPage(page - 1)">上一页</button>
+            <button type="button" class="btn-mini" :disabled="page <= 1" @click="onPage(page - 1)">上一页</button>
             <template v-for="(p, idx) in pages" :key="typeof p === 'number' ? p : `dots-${idx}`">
               <span v-if="p === '…'" class="pager-dots">…</span>
-              <button v-else class="btn-mini pager-num" :class="{ active: p === page }" @click="onPage(p)">{{ p }}</button>
+              <button v-else type="button" class="btn-mini pager-num" :class="{ active: p === page }" @click="onPage(p)">{{ p }}</button>
             </template>
             <span class="pager-compact mono">{{ page }} / {{ totalPages }}</span>
-            <button class="btn-mini" :disabled="page >= totalPages" @click="onPage(page + 1)">下一页</button>
+            <button type="button" class="btn-mini" :disabled="page >= totalPages" @click="onPage(page + 1)">下一页</button>
           </div>
         </div>
         </div>
@@ -381,10 +388,22 @@ onMounted(() => {
   font-size: 11px;
   cursor: pointer;
   white-space: nowrap;
-  transition: border-color 150ms, color 150ms;
+  transition: border-color 150ms var(--ease-out-expo), color 150ms var(--ease-out-expo);
 }
 .season-pill:hover { border-color: var(--primary-border); color: var(--primary); }
+.season-pill svg:last-child { transition: transform 180ms var(--ease-out-expo); }
 .chevron-open { transform: rotate(90deg); }
+.season-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 220ms var(--ease-out-expo), opacity 180ms var(--ease-out-expo);
+}
+.season-collapse.open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.season-collapse-inner { min-height: 0; overflow: hidden; }
 .season-desc { margin: 0 0 12px; padding: 8px 12px; background: var(--surface-subtle); border-radius: var(--radius-control); border: 1px solid var(--border-subtle); }
 .desc { font-size: 12px; color: var(--text-muted); line-height: 1.6; }
 .filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }

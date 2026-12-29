@@ -143,9 +143,9 @@ function render() {
     textStyle: { fontFamily: SANS_FONT },
     animation: true,
     animationDuration: 850,
-    animationEasing: 'cubicOut',
+    animationEasing: 'exponentialOut',
     animationDurationUpdate: 420,
-    animationEasingUpdate: 'cubicOut',
+    animationEasingUpdate: 'exponentialOut',
     ...props.option,
     ...(rawTooltip && !Array.isArray(rawTooltip)
       ? { tooltip: { confine: true, ...rawTooltip } }
@@ -157,12 +157,12 @@ function render() {
       right: 0,
       top: 0,
       itemSize: isNarrow ? 14 : 12,
-      iconStyle: { borderColor: props.dark ? '#94A3B8' : CHART_COLORS.slateMid },
+      iconStyle: { borderColor: props.dark ? CHART_COLORS.darkText : CHART_COLORS.slateMid },
       emphasis: { iconStyle: { borderColor: CHART_COLORS.primary } },
       feature: {
         saveAsImage: {
           pixelRatio: 2,
-          backgroundColor: props.dark ? '#0B1220' : '#FFFFFF',
+          backgroundColor: props.dark ? CHART_COLORS.darkBg : CHART_COLORS.white,
           title: '保存为图片',
           name: props.name
         }
@@ -192,7 +192,7 @@ function render() {
   if (props.notMerge) {
     chart.setOption(opt, true)
   } else if (useReplaceMerge) {
-    chart.setOption(opt, { notMerge: false, replaceMerge: ['series', 'xAxis', 'yAxis', 'grid', 'dataZoom', 'graphic', 'title', 'visualMap', 'legend'] })
+    chart.setOption({ ...opt, animationDurationUpdate: 520 }, { notMerge: false, replaceMerge: ['series', 'xAxis', 'yAxis', 'grid', 'dataZoom', 'graphic', 'title', 'visualMap', 'legend'] })
   } else {
     chart.setOption(opt, false)
   }
@@ -267,7 +267,7 @@ onMounted(() => {
       })
     }
     clearTimeout(resizeSettleTimer)
-    resizeSettleTimer = setTimeout(handleResize, 180)
+    resizeSettleTimer = setTimeout(handleResize, 280)
   })
   resizeObserver.observe(el.value)
 })
@@ -332,10 +332,10 @@ onUnmounted(() => {
   flex-direction: column;
   gap: 12px;
   padding: 16px;
-  z-index: 2;
+  z-index: var(--z-sticky);
 }
 .echart-wrap.is-dark .echart-overlay {
-  background: rgba(11, 18, 32, 0.88);
+  background: var(--dark-overlay-bg);
 }
 .echart-skeleton-head { width: 32%; height: 14px; flex-shrink: 0; }
 .echart-skeleton-body { flex: 1; min-height: 0; }
@@ -343,7 +343,7 @@ onUnmounted(() => {
   transition: opacity 160ms var(--ease-out-expo);
 }
 .echart-fade-leave-active {
-  transition: opacity 120ms var(--ease-out-expo);
+  transition: opacity 100ms var(--ease-out-expo);
   pointer-events: none;
 }
 .echart-fade-enter-from,

@@ -14,7 +14,7 @@ import { useAnalytics } from '../composables/useAnalytics'
 
 const { range, data, loading, exporting, error, refresh, onRangeChange, exportExcel } = useAnalytics(
   'product',
-  (days, start, end) => api.getProductAnalytics(days, 10, start, end)
+  (days, start, end, signal) => api.getProductAnalytics(days, 10, start, end, signal)
 )
 
 const summary = computed(() => {
@@ -97,11 +97,14 @@ function openRankDrawer(dim) {
 
 <template>
   <div class="analytics-page">
-    <div v-if="error" class="error-banner">{{ error }}</div>
+    <div v-if="error" class="error-banner dash-error-banner">
+      <span>{{ error }}</span>
+      <button type="button" class="btn-mini" @click="refresh">重试</button>
+    </div>
 
     <AnalyticsRange :initial-days="90" initial-key="90d" :loading="loading" :data-as-of="data?.data_as_of || ''" @change="onRangeChange" @refresh="refresh">
       <template #actions>
-        <button class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中…' : '导出明细 Excel' }}</button>
+        <button type="button" class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中…' : '导出明细 Excel' }}</button>
       </template>
     </AnalyticsRange>
 

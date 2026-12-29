@@ -4,7 +4,7 @@ import * as api from '../api'
 import Icon from '../components/Icon.vue'
 import EChart from '../components/EChart.vue'
 import { fmtNum, fmtMoney, escapeHtml, formatTrendLabels } from '../utils/format'
-import { CHART_COLORS, MONO_FONT, BASE_TOOLTIP, verticalGradient } from '../utils/chartTheme'
+import { CHART_COLORS, MONO_FONT, BASE_TOOLTIP, BAR_RADIUS_MD, verticalGradient } from '../utils/chartTheme'
 import { useCountUp } from '../composables/useCountUp'
 import { registerEscHandler } from '../composables/useScrollLock'
 
@@ -55,16 +55,16 @@ async function load(manual = false) {
   }
 }
 
-const CYAN = '#22D3EE'
-const INDIGO = '#6366F1'
+const CYAN = CHART_COLORS.cyan
+const INDIGO = CHART_COLORS.indigo
 const darkText = CHART_COLORS.darkText
 const darkLine = CHART_COLORS.darkLine
 const DARK_TOOLTIP = {
   ...BASE_TOOLTIP,
-  backgroundColor: 'rgba(15, 23, 42, 0.94)',
-  borderColor: '#1E3A5F',
+  backgroundColor: CHART_COLORS.darkTooltipBg,
+  borderColor: CHART_COLORS.darkTooltipBorder,
   borderWidth: 1,
-  textStyle: { color: '#F8FAFC', fontSize: 12 }
+  textStyle: { color: CHART_COLORS.tooltipText, fontSize: 12 }
 }
 
 const trendOption = computed(() => {
@@ -104,13 +104,13 @@ const trendOption = computed(() => {
     series: [
       {
         name: '订单量', type: 'line', smooth: 0.32, showSymbol: false, data: t.map(x => x.orders),
-        lineStyle: { width: 2.4, color: CYAN, shadowColor: 'rgba(34,211,238,0.55)', shadowBlur: 10 },
+        lineStyle: { width: 2.4, color: CYAN, shadowColor: CHART_COLORS.cyanGlow, shadowBlur: 10 },
         itemStyle: { color: CYAN },
-        areaStyle: { color: verticalGradient('rgba(34,211,238,0.24)', 'rgba(34,211,238,0.01)') }
+        areaStyle: { color: verticalGradient(CHART_COLORS.cyanAreaTop, CHART_COLORS.cyanAreaBot) }
       },
       {
         name: 'GMV', type: 'bar', yAxisIndex: 1, data: t.map(x => x.gmv), barMaxWidth: 12,
-        itemStyle: { color: verticalGradient(CHART_COLORS.indigoTop, CHART_COLORS.indigoBot), borderRadius: [6, 6, 0, 0] }
+        itemStyle: { color: verticalGradient(CHART_COLORS.indigoTop, CHART_COLORS.indigoBot), borderRadius: [BAR_RADIUS_MD, BAR_RADIUS_MD, 0, 0] }
       }
     ]
   }
@@ -142,7 +142,7 @@ const channelOption = computed(() => {
       type: 'pie', radius: ['52%', '72%'], center: ['50%', '44%'],
       padAngle: 2,
       label: { show: false },
-      itemStyle: { borderColor: 'var(--dark-bg)', borderWidth: 2, borderRadius: 6 },
+      itemStyle: { borderColor: CHART_COLORS.darkBg, borderWidth: 2, borderRadius: 6 },
       emphasis: { scale: true, scaleSize: 5 },
       data: ch.map(x => ({ name: x.name, value: x.orders }))
     }]
@@ -169,7 +169,7 @@ const hourlyOption = computed(() => {
         value: x.orders,
         itemStyle: {
           color: max && x.orders === max ? CYAN : verticalGradient(CHART_COLORS.indigoMidTop, CHART_COLORS.indigoMidBot),
-          borderRadius: [6, 6, 0, 0],
+          borderRadius: [BAR_RADIUS_MD, BAR_RADIUS_MD, 0, 0],
           shadowColor: max && x.orders === max ? CHART_COLORS.cyanGlow : 'transparent',
           shadowBlur: max && x.orders === max ? 10 : 0
         }
@@ -206,8 +206,8 @@ function miniBarOption(list, nameKey, valueKey, color, fmt) {
     series: [{
       name: '数值', type: 'bar', data: arr.map(x => x[valueKey]), barWidth: '54%',
       showBackground: true,
-      backgroundStyle: { color: 'rgba(148,163,184,0.08)', borderRadius: [0, 6, 6, 0] },
-      itemStyle: { color, borderRadius: [0, 6, 6, 0] },
+      backgroundStyle: { color: CHART_COLORS.darkBarBg, borderRadius: [0, BAR_RADIUS_MD, BAR_RADIUS_MD, 0] },
+      itemStyle: { color, borderRadius: [0, BAR_RADIUS_MD, BAR_RADIUS_MD, 0] },
       label: { show: true, position: 'right', color: darkText, fontSize: 10, fontFamily: MONO_FONT, formatter: p => fmt(p.value) }
     }]
   }
@@ -219,12 +219,12 @@ const merchantsOption = computed(() => {
     channel_label: x.channel_label,
     value: x.gmv
   }))
-  return miniBarOption(list, 'name', 'value', verticalGradient('rgba(34,211,238,0.9)', 'rgba(59,130,246,0.4)'), v => '¥' + fmtMoney(v))
+  return miniBarOption(list, 'name', 'value', verticalGradient(CHART_COLORS.cyanBarTop, CHART_COLORS.blueBarBot), v => '¥' + fmtMoney(v))
 })
 
 const packsOption = computed(() => {
   const list = (data.value?.top_packs || []).map(x => ({ name: x.title, value: x.orders }))
-  return miniBarOption(list, 'name', 'value', verticalGradient('rgba(129,140,248,0.9)', 'rgba(99,102,241,0.35)'), v => fmtNum(v))
+  return miniBarOption(list, 'name', 'value', verticalGradient(CHART_COLORS.indigoBarTop, CHART_COLORS.indigoBarBot), v => fmtNum(v))
 })
 
 const activeUsers = useCountUp(() => Number(data.value?.overview?.today?.active_users || 0))
@@ -546,7 +546,7 @@ onUnmounted(() => {
 .sk-dark-label,
 .sk-dark-value,
 .sk-dark-chart {
-  background: linear-gradient(90deg, rgba(30, 41, 59, 0.72) 25%, rgba(51, 65, 85, 0.92) 50%, rgba(30, 41, 59, 0.72) 75%);
+  background: linear-gradient(90deg, var(--dark-skeleton-base) 25%, var(--dark-skeleton-shine) 50%, var(--dark-skeleton-base) 75%);
   background-size: 200% 100%;
 }
 .sk-dark-label { width: 46%; height: 10px; margin-bottom: 10px; }

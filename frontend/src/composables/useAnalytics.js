@@ -160,14 +160,7 @@ export function useAnalytics(topic, fetcher, options = {}) {
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null
     activeCtrl = ctrl
     try {
-      const reqPromise = fetcher(range.value.days, range.value.start, range.value.end, ctrl?.signal)
-      if (!ctrl?.signal) inflightRequests.set(key, reqPromise)
-      let res
-      try {
-        res = await reqPromise
-      } finally {
-        if (!ctrl?.signal && inflightRequests.get(key) === reqPromise) inflightRequests.delete(key)
-      }
+      const res = await fetcher(range.value.days, range.value.start, range.value.end, ctrl?.signal)
       if (mySeq !== reqSeq) return
       if (epoch === cacheEpoch && res && res.data !== undefined) {
         if (analyticsCache.has(key)) analyticsCache.delete(key)
@@ -216,6 +209,7 @@ export function useAnalytics(topic, fetcher, options = {}) {
 
   if (autoLoad) onMounted(() => load())
   onUnmounted(() => {
+    reqSeq += 1
     if (activeCtrl) {
       try { activeCtrl.abort() } catch (_) {}
       activeCtrl = null

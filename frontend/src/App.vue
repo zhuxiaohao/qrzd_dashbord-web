@@ -156,6 +156,7 @@ const ALL_NAV_GROUPS = [
       { key: 'pay', label: '支付转化', icon: 'wallet' },
       { key: 'school', label: '学校分析', icon: 'building' },
       { key: 'targets', label: '目标与预警', icon: 'target' },
+      { key: 'silent_merchants', label: '沉默商户', icon: 'alert' },
       { key: 'screen', label: '监控大屏', icon: 'monitor' }
     ]
   },
@@ -164,7 +165,6 @@ const ALL_NAV_GROUPS = [
     title: '平台运维',
     items: [
       { key: 'platform', label: '运维与审计', icon: 'server' },
-      { key: 'silent_merchants', label: '沉默商户', icon: 'alert' },
       { key: 'users', label: '账号与权限', icon: 'shield' }
     ]
   },
@@ -571,6 +571,7 @@ async function submitChangePassword() {
           >
             <div class="nav-section-items-inner">
               <button
+                type="button"
                 v-for="n in g.items" :key="n.key"
                 class="nav-item" :class="{ active: current === n.key }"
                 @click="navigate(n.key)"

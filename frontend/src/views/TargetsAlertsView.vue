@@ -6,7 +6,7 @@ import EChart from '../components/EChart.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 import EmptyState from '../components/EmptyState.vue'
 import { fmtNum, fmtMoney, fmtGrowth, fmtPct, escapeHtml } from '../utils/format'
-import { CHART_COLORS, MONO_FONT, BASE_TOOLTIP, categoryAxis, valueAxis, topLegend, cartesianGrid, lineSeries, barSeries } from '../utils/chartTheme'
+import { CHART_COLORS, MONO_FONT, BASE_TOOLTIP, BAR_RADIUS_MD, categoryAxis, valueAxis, topLegend, cartesianGrid, lineSeries, barSeries } from '../utils/chartTheme'
 import { useStore, showToast, hasPage } from '../store'
 import { useRouteState } from '../composables/useRouteState'
 import { useCountUp } from '../composables/useCountUp'
@@ -170,6 +170,14 @@ async function saveTarget() {
     modalError.value = '订单数目标必须为正整数'
     return
   }
+  if (ordersRaw !== null && ordersRaw > 1_000_000_000) {
+    modalError.value = '订单数目标不能超过 10 亿'
+    return
+  }
+  if (gmvRaw !== null && gmvRaw > 1_000_000_000_000) {
+    modalError.value = 'GMV 目标不能超过 1 万亿'
+    return
+  }
   if (ordersRaw === null && gmvRaw === null) {
     modalError.value = '请至少填写订单数或 GMV 目标'
     return
@@ -263,7 +271,7 @@ const forecastOption = computed(() => {
           parts.push(`${p.marker}${escapeHtml(p.seriesName)} ${unit}`)
         }
         const fb = fc.find(x => x.month === months[i])
-        if (fb) parts.push(`<span style="color:#94A3B8">${escapeHtml(fb.basis)}</span>`)
+        if (fb) parts.push(`<span style="color:${CHART_COLORS.darkText}">${escapeHtml(fb.basis)}</span>`)
         return parts.join('<br/>')
       }
     },
@@ -275,15 +283,15 @@ const forecastOption = computed(() => {
       valueAxis({ name: 'GMV', nameGap: 10, nameTextStyle: { color: CHART_COLORS.slate, fontSize: 10 }, formatter: v => v >= 10000 ? (v / 10000) + '万' : v, splitLine: false })
     ],
     series: [
-      barSeries('订单数（实际）', orders, { color: CHART_COLORS.primary, barMaxWidth: 20, itemStyle: { borderRadius: [6, 6, 0, 0] } }),
+      barSeries('订单数（实际）', orders, { color: CHART_COLORS.primary, barMaxWidth: 20, itemStyle: { borderRadius: [BAR_RADIUS_MD, BAR_RADIUS_MD, 0, 0] } }),
       lineSeries('GMV（实际）', gmv, { yAxisIndex: 1, smooth: false, showSymbol: true, symbolSize: 5, color: CHART_COLORS.slateDark }),
-      barSeries('订单数（预测）', fcOrders, { color: CHART_COLORS.primaryMuted, barMaxWidth: 20, itemStyle: { borderRadius: [6, 6, 0, 0] } }),
+      barSeries('订单数（预测）', fcOrders, { color: CHART_COLORS.primaryMuted, barMaxWidth: 20, itemStyle: { borderRadius: [BAR_RADIUS_MD, BAR_RADIUS_MD, 0, 0] } }),
       lineSeries('GMV（预测）', fcGmv, {
         yAxisIndex: 1, smooth: false, showSymbol: true, symbolSize: 5, dashed: true, color: CHART_COLORS.slateMid,
         ...(fc.length >= 2 ? {
           markArea: {
             silent: true,
-            itemStyle: { color: 'rgba(37, 99, 235, 0.05)' },
+            itemStyle: { color: CHART_COLORS.primarySoft },
             label: { show: true, position: 'insideTop', color: CHART_COLORS.slate, fontSize: 10, formatter: '预测区间' },
             data: [[{ xAxis: months[splitIndex] }, { xAxis: months[months.length - 1] }]]
           }
@@ -356,7 +364,10 @@ function jumpToAlert(alert) {
 
 <template>
   <div class="analytics-page">
-    <div v-if="error" class="error-banner">{{ error }}</div>
+    <div v-if="error" class="error-banner dash-error-banner">
+      <span>{{ error }}</span>
+      <button type="button" class="btn-mini" @click="loadAll">重试</button>
+    </div>
     <div v-if="notice" class="ok-banner">{{ notice }}</div>
 
     <Transition name="panel-reveal" mode="out-in">
@@ -370,7 +381,7 @@ function jumpToAlert(alert) {
             </div>
             <div class="target-head-right">
               <span class="meta-right mono">时间进度 {{ pct(target.time_progress) }}（{{ target.elapsed_days }}/{{ target.days_in_month }} 天）</span>
-              <button v-if="isOps" class="btn-outline" @click="openEditModal">调整目标</button>
+              <button v-if="isOps" type="button" class="btn-outline" @click="openEditModal">调整目标</button>
             </div>
           </div>
           <div class="two-col">
@@ -394,7 +405,7 @@ function jumpToAlert(alert) {
               <div v-if="it.has_target" class="target-track">
                 <div
                   class="target-fill"
-                  :style="{ width: barReady ? Math.min(100, it.completion || 0) + '%' : '0%', background: isAhead(it, target.time_progress) ? 'var(--primary)' : 'var(--status-warn)' }"
+                  :style="{ transform: 'scaleX(' + (barReady ? Math.max(0, Math.min(1, Number(it.completion || 0) / 100)) : 0) + ')', background: isAhead(it, target.time_progress) ? 'var(--primary)' : 'var(--status-warn)' }"
                 ></div>
                 <div class="target-mark" :style="{ left: `clamp(0px, calc(${Math.min(100, Math.max(0, target.time_progress || 0))}% - 1px), calc(100% - 2px))` }" :title="`时间进度 ${fmtPct(target.time_progress)}`"></div>
               </div>
@@ -506,7 +517,7 @@ function jumpToAlert(alert) {
 .badge-neutral { background: var(--surface-hover); color: var(--text-sub); }
 .projected { margin-top: 2px; }
 .target-track { position: relative; height: 8px; background: var(--border); border-radius: var(--radius-pill); margin-top: 12px; overflow: visible; }
-.target-fill { height: 100%; border-radius: var(--radius-pill); transition: width 900ms var(--ease-out-expo); }
+.target-fill { width: 100%; height: 100%; border-radius: var(--radius-pill); transform-origin: left center; transition: transform 380ms var(--ease-out-expo); }
 .target-mark { position: absolute; top: -3px; width: 2px; height: 14px; background: var(--text-main); border-radius: var(--radius-pill); }
 .target-scale { display: flex; justify-content: space-between; font-size: 10px; color: var(--text-muted); margin-top: 5px; font-family: var(--font-mono); }
 .target-meta { font-size: 12px; color: var(--text-muted); margin-top: 12px; }

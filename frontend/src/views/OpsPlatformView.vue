@@ -192,9 +192,19 @@ async function genReport(kind) {
   }
 }
 
+const busyFiles = ref(new Set())
 async function dlReport(file) {
+  if (!file || busyFiles.value.has(file)) return
+  const next = new Set(busyFiles.value)
+  next.add(file)
+  busyFiles.value = next
   try { await api.downloadReport(file) }
   catch (e) { showToast(e.message || '下载失败', 'error') }
+  finally {
+    const done = new Set(busyFiles.value)
+    done.delete(file)
+    busyFiles.value = done
+  }
 }
 
 function parseLocalTs(ts) {
@@ -335,7 +345,7 @@ onMounted(loadAll)
 
     <div class="ops-top">
       <div class="ops-top-title"><Icon name="server" :size="17" />系统健康总览</div>
-      <button class="btn-outline" :disabled="refreshing" @click="loadAll">
+      <button type="button" class="btn-outline" :disabled="refreshing" @click="loadAll">
         <Icon name="refresh" :size="14" :class="{ 'spin-icon': refreshing }" />
         {{ refreshing ? '刷新中…' : '全局刷新' }}
       </button>
@@ -376,7 +386,7 @@ onMounted(loadAll)
           <div class="dq-head">
             <span class="pill" :class="dq.all_ok ? 'ok' : 'bad'">{{ dq.all_ok ? '全部通过' : '存在差异' }}</span>
             <span class="muted mono">数据日：{{ dq.check_date }}</span>
-            <button v-if="isAdmin" class="btn-outline" :disabled="reportBusy === 'dq'" @click="runDq">
+            <button v-if="isAdmin" type="button" class="btn-outline" :disabled="reportBusy === 'dq'" @click="runDq">
               <Icon v-if="reportBusy === 'dq'" name="spin" :size="13" class="spin-icon" />
               {{ reportBusy === 'dq' ? '校验中…' : '手动校验' }}
             </button>
@@ -417,11 +427,11 @@ onMounted(loadAll)
         />
         <template v-else>
           <div v-if="isOps" class="gen-row">
-            <button class="btn-primary" :disabled="!!reportBusy" @click="genReport('weekly')">
+            <button type="button" class="btn-primary" :disabled="!!reportBusy" @click="genReport('weekly')">
               <Icon v-if="reportBusy === 'weekly'" name="spin" :size="13" class="spin-icon" />
               {{ reportBusy === 'weekly' ? '生成中…' : '生成经营周报' }}
             </button>
-            <button class="btn-outline" :disabled="!!reportBusy" @click="genReport('monthly')">
+            <button type="button" class="btn-outline" :disabled="!!reportBusy" @click="genReport('monthly')">
               <Icon v-if="reportBusy === 'monthly'" name="spin" :size="13" class="spin-icon" />
               {{ reportBusy === 'monthly' ? '生成中…' : '生成经营月报' }}
             </button>
@@ -437,7 +447,7 @@ onMounted(loadAll)
                   <td>{{ r.kind === 'monthly' ? '月报' : '周报' }}</td>
                   <td class="num">{{ fmtBytes(r.size) }}</td>
                   <td class="muted mono">{{ r.mtime }}</td>
-                  <td class="num"><button class="btn-mini" @click="dlReport(r.file)">下载</button></td>
+                  <td class="num"><button type="button" class="btn-mini" :disabled="busyFiles.has(r.file)" @click="dlReport(r.file)">{{ busyFiles.has(r.file) ? '下载中…' : '下载' }}</button></td>
                 </tr>
               </tbody>
             </table>

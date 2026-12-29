@@ -1,3 +1,6 @@
+<script>
+let instanceSeq = 0
+</script>
 <script setup>
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import Icon from './Icon.vue'
@@ -12,6 +15,8 @@ const props = defineProps({
 })
 const emit = defineEmits(['update:modelValue'])
 
+const uid = `ss-${++instanceSeq}`
+const listboxId = `${uid}-listbox`
 const rootRef = ref(null)
 const triggerRef = ref(null)
 const inputRef = ref(null)
@@ -136,16 +141,18 @@ onUnmounted(() => {
       role="combobox"
       aria-autocomplete="list"
       aria-haspopup="listbox"
-      aria-controls="ss-listbox-popup"
+      :aria-controls="listboxId"
       :aria-expanded="open"
-      :aria-activedescendant="open && filtered[activeIdx] ? `ss-opt-${activeIdx}` : undefined"
+      :aria-activedescendant="open && filtered[activeIdx] ? `${uid}-opt-${activeIdx}` : undefined"
       @click="toggle"
       @keydown="onTriggerKeydown"
     >
       <span class="ss-text" :title="displayText">{{ displayText }}</span>
       <Icon name="chevron" :size="14" class="ss-arrow" :class="{ open }" />
     </button>
-    <button v-if="modelValue" type="button" class="ss-clear" title="恢复全部商户" aria-label="恢复全部商户" @click="select('')">×</button>
+    <Transition name="fade">
+      <button v-if="modelValue" type="button" class="ss-clear" title="恢复全部商户" aria-label="恢复全部商户" @click="select('')">×</button>
+    </Transition>
 
     <Transition name="ss-pop">
       <div v-if="open" class="ss-panel" :class="{ 'open-up': openUp }">
@@ -157,8 +164,8 @@ onUnmounted(() => {
             role="combobox"
             aria-autocomplete="list"
             :aria-expanded="open"
-            aria-controls="ss-listbox-popup"
-            :aria-activedescendant="filtered[activeIdx] ? `ss-opt-${activeIdx}` : undefined"
+            :aria-controls="listboxId"
+            :aria-activedescendant="filtered[activeIdx] ? `${uid}-opt-${activeIdx}` : undefined"
             :placeholder="placeholder"
             :aria-label="placeholder"
             @keydown="onKeydown"
@@ -166,10 +173,10 @@ onUnmounted(() => {
           <span class="ss-count mono">{{ filtered.length - 1 }}</span>
         </div>
 
-        <div id="ss-listbox-popup" ref="listRef" class="ss-list" role="listbox" aria-label="商户选项">
+        <div :id="listboxId" ref="listRef" class="ss-list" role="listbox" aria-label="商户选项">
           <div
             v-for="(item, idx) in filtered"
-            :id="`ss-opt-${idx}`"
+            :id="`${uid}-opt-${idx}`"
             :key="item.value || '__all__'"
             class="ss-item"
             role="option"
@@ -214,7 +221,7 @@ onUnmounted(() => {
   gap: 6px;
   cursor: pointer;
   text-align: left;
-  transition: border-color 0.15s;
+  transition: border-color 150ms var(--ease-out-expo);
 }
 .ss-trigger:hover,
 .ss-trigger.open {
@@ -249,11 +256,15 @@ onUnmounted(() => {
   flex-shrink: 0;
   cursor: pointer;
   padding: 0;
-  z-index: 2;
+  z-index: var(--z-sticky);
+  transition: background 140ms var(--ease-out-expo), color 140ms var(--ease-out-expo), transform 120ms var(--ease-out-expo);
 }
 .ss-clear:hover {
   background: var(--border-subtle);
   color: var(--text-main);
+}
+.ss-clear:active {
+  transform: translateY(-50%) scale(0.92);
 }
 .ss-arrow {
   position: absolute;
@@ -262,7 +273,7 @@ onUnmounted(() => {
   margin-top: -7px;
   color: var(--text-muted);
   transform: rotate(90deg);
-  transition: transform 0.15s;
+  transition: transform 150ms var(--ease-out-expo);
   flex-shrink: 0;
   pointer-events: none;
 }

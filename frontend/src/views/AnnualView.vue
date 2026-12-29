@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import * as api from '../api'
+import { showToast } from '../store'
 import Icon from '../components/Icon.vue'
 import KpiCard from '../components/KpiCard.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
@@ -8,7 +9,7 @@ import EmptyState from '../components/EmptyState.vue'
 import EChart from '../components/EChart.vue'
 import { fmtNum, fmtMoney, fmtGrowth, growthClass, fmtPct, escapeHtml } from '../utils/format'
 import {
-  CHART_COLORS, BASE_TOOLTIP, categoryAxis, valueAxis, topLegend,
+  CHART_COLORS, BASE_TOOLTIP, BAR_RADIUS_MD, categoryAxis, valueAxis, topLegend,
   cartesianGrid, barSeries, lineSeries
 } from '../utils/chartTheme'
 
@@ -39,7 +40,7 @@ async function exportExcel() {
   try {
     await api.downloadExport('annual')
   } catch (e) {
-    error.value = e.message || '导出失败'
+    showToast(e.message || '导出失败', 'error')
   } finally {
     exporting.value = false
   }
@@ -49,7 +50,7 @@ onMounted(load)
 const years = computed(() => data.value?.years || [])
 const yearRows = computed(() => years.value.map(r => ({
   ...r,
-  period_short: r.period.replace(/^\d{4}-/, '').replace(/ ~ \d{4}-/, ' ~ '),
+  period_short: String(r.period || '').replace(/^\d{4}-/, '').replace(/ ~ \d{4}-/, ' ~ '),
 })))
 
 const kpis = computed(() => {
@@ -180,7 +181,7 @@ const growthOption = computed(() => {
     series: [
       barSeries('GMV 同比', ms.map(m => ({
         value: m.gmv_yoy,
-        itemStyle: { color: (m.gmv_yoy || 0) >= 0 ? CHART_COLORS.success : CHART_COLORS.danger, borderRadius: [6, 6, 0, 0] }
+        itemStyle: { color: (m.gmv_yoy || 0) >= 0 ? CHART_COLORS.success : CHART_COLORS.danger, borderRadius: [BAR_RADIUS_MD, BAR_RADIUS_MD, 0, 0] }
       })), {
         barMaxWidth: 16,
         markLine: {
@@ -232,7 +233,10 @@ const monthlyRows = computed(() => {
 
 <template>
   <div class="analytics-page">
-    <div v-if="error" class="error-banner">{{ error }}</div>
+    <div v-if="error" class="error-banner dash-error-banner">
+      <span>{{ error }}</span>
+      <button type="button" class="btn-mini" @click="load">重试</button>
+    </div>
 
     <div v-if="data" class="card range-bar">
       <span class="rl">年度对比</span>
@@ -240,10 +244,10 @@ const monthlyRows = computed(() => {
         数据区间 {{ data.data_start }} ~ {{ data.as_of }} · 同比：往年比上一年全年，当年比去年同期 · 环比：较上月
       </span>
       <div class="range-actions">
-        <button class="btn-outline" :disabled="loading" @click="load">
+        <button type="button" class="btn-outline" :disabled="loading" @click="load">
           <Icon name="refresh" :size="13" :class="{ 'spin-icon': loading }" />{{ loading ? '刷新中…' : '刷新' }}
         </button>
-        <button class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中…' : '导出明细 Excel' }}</button>
+        <button type="button" class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中…' : '导出明细 Excel' }}</button>
       </div>
     </div>
 
@@ -283,7 +287,7 @@ const monthlyRows = computed(() => {
           <EChart :option="monthOption" :empty="!(data.monthly || []).length" :not-merge="true" height="280px" mobile-height="220px" name="年度对比-逐月GMV" />
         </div>
         <div class="card chart-card">
-          <div class="card-title"><Icon name="chart" :size="16" />{{ data.ytd.year }}年各月 GMV / 订单同比</div>
+          <div class="card-title"><Icon name="chart" :size="16" />{{ data.ytd?.year }}年各月 GMV / 订单同比</div>
           <EChart :option="growthOption" :empty="!monthlyRows.length" height="280px" mobile-height="220px" name="年度对比-同比环比" />
         </div>
       </div>
@@ -307,7 +311,7 @@ const monthlyRows = computed(() => {
               </tr>
             </thead>
             <tbody>
-              <tr v-for="r in yearRows" :key="r.year" :class="{ 'row-current': r.year === data.ytd.year }">
+              <tr v-for="r in yearRows" :key="r.year" :class="{ 'row-current': r.year === data.ytd?.year }">
                 <td>
                   <b>{{ r.year }}年</b>
                   <span v-if="!r.complete" class="kpi-tag annual-tag">截至今日</span>
@@ -334,17 +338,17 @@ const monthlyRows = computed(() => {
 
       <div class="card">
         <div class="card-title">
-          <Icon name="calendar" :size="16" />{{ data.ytd.year }}年逐月明细（对比 {{ data.ytd.year - 1 }} 年同月）
+          <Icon name="calendar" :size="16" />{{ data.ytd?.year }}年逐月明细（对比 {{ data.ytd?.year ? data.ytd.year - 1 : '' }} 年同月）
         </div>
         <div class="table-scroll table-sticky-first">
           <table class="data-table">
             <thead>
               <tr>
                 <th>月份</th>
-                <th class="num">{{ data.ytd.year }} 年订单</th>
-                <th class="num">{{ data.ytd.year }} 年 GMV</th>
-                <th class="num">{{ data.ytd.year - 1 }} 年订单</th>
-                <th class="num">{{ data.ytd.year - 1 }} 年 GMV</th>
+                <th class="num">{{ data.ytd?.year }} 年订单</th>
+                <th class="num">{{ data.ytd?.year }} 年 GMV</th>
+                <th class="num">{{ data.ytd?.year ? data.ytd.year - 1 : '' }} 年订单</th>
+                <th class="num">{{ data.ytd?.year ? data.ytd.year - 1 : '' }} 年 GMV</th>
                 <th class="num">订单同比</th>
                 <th class="num">GMV 同比</th>
                 <th class="num">GMV 环比</th>

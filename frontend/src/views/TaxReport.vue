@@ -144,6 +144,7 @@ watch(() => state.running, (running, prev) => {
     <div class="btn-group tax-actions">
       <div class="tax-actions-primary">
         <button
+          type="button"
           class="btn-primary"
           :disabled="state.running || launching"
           :aria-busy="state.running || launching"
@@ -155,9 +156,9 @@ watch(() => state.running, (running, prev) => {
         </button>
       </div>
       <div class="tax-actions-secondary">
-        <button class="btn-outline" :disabled="state.running || launching" @click="requestRun('abc')">仅生成农行税表</button>
-        <button class="btn-outline" :disabled="state.running || launching" @click="requestRun('ll')">仅生成连连税表</button>
-        <button class="btn-outline" :disabled="state.running || launching" @click="requestRun('merge')">仅合并现有表格</button>
+        <button type="button" class="btn-outline" :disabled="state.running || launching" @click="requestRun('abc')">仅生成农行税表</button>
+        <button type="button" class="btn-outline" :disabled="state.running || launching" @click="requestRun('ll')">仅生成连连税表</button>
+        <button type="button" class="btn-outline" :disabled="state.running || launching" @click="requestRun('merge')">仅合并现有表格</button>
       </div>
     </div>
 
@@ -171,8 +172,8 @@ watch(() => state.running, (running, prev) => {
               若已存在报送终稿文件，本次操作会<b>覆盖同名文件</b>，请确认已备份或无需保留旧版本。
             </p>
             <div class="confirm-actions">
-              <button ref="cancelBtnRef" class="btn-outline" @click="closeConfirm">取消</button>
-              <button class="btn-primary" @click="confirmRun">确认执行</button>
+              <button ref="cancelBtnRef" type="button" class="btn-outline" @click="closeConfirm">取消</button>
+              <button type="button" class="btn-primary" @click="confirmRun">确认执行</button>
             </div>
           </div>
         </div>
@@ -203,7 +204,7 @@ watch(() => state.running, (running, prev) => {
   border-radius: var(--radius-control);
   border: 1px solid var(--border);
   background: var(--card-bg);
-  transition: border-color 180ms, box-shadow 180ms, opacity 180ms;
+  transition: border-color 180ms var(--ease-out-expo), box-shadow 180ms var(--ease-out-expo), opacity 180ms var(--ease-out-expo);
 }
 .pipeline-step.is-active { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-soft); }
 .pipeline-step.is-done { border-color: var(--status-ok-border); background: var(--status-ok-bg); }

@@ -1,4 +1,4 @@
-# QRZD 运营数据中心（dashbord-web）
+# 征订运营数据中心（`qrzd_dashbord-web`）
 
 面向运营数据分析的 Web 看板，前端为 Vue 3 + Vite + ECharts，后端为 FastAPI + MySQL，支持 Docker Compose 一键部署（Web + Worker 双服务）。
 
