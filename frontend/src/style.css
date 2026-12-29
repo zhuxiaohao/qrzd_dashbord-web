@@ -364,7 +364,7 @@ button, input, select { font-family: inherit; }
   color: var(--primary);
   font-weight: 500;
 }
-.nav-item.active::before {
+.nav-item::before {
   content: '';
   position: absolute;
   left: -8px;
@@ -373,6 +373,13 @@ button, input, select { font-family: inherit; }
   width: 3px;
   border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
   background: var(--primary);
+  transform: scaleY(0);
+  opacity: 0;
+  transition: transform 200ms var(--ease-out-expo), opacity 160ms ease;
+}
+.nav-item.active::before {
+  transform: scaleY(1);
+  opacity: 1;
 }
 .nav-item svg { width: 16px; height: 16px; flex-shrink: 0; color: var(--text-faint); transition: color 0.14s; }
 .nav-item:hover svg { color: var(--text-sub); }
@@ -1562,6 +1569,7 @@ select.ipt {
 .chart-card {
   padding: var(--pad-card);
   min-width: 0;
+  animation: fadeSlideUp 280ms var(--ease-out-expo) both;
 }
 .chart-head {
   display: flex;
@@ -2110,11 +2118,17 @@ select.ipt {
   display: inline-block;
   vertical-align: middle;
 }
+@keyframes barGrow {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
 .inline-bar-fill {
   display: block;
   height: 100%;
   border-radius: var(--radius-pill);
   background: var(--primary);
+  transform-origin: left center;
+  animation: barGrow 520ms var(--ease-out-expo) both;
   transition: width 420ms var(--ease-out-expo);
 }
 

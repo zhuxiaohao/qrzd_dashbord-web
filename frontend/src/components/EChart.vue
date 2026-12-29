@@ -27,6 +27,8 @@ let resizeObserver = null
 let resizeTimer = null
 let lastNarrow = null
 let lastShort = null
+let lastW = 0
+let lastH = 0
 let unmounted = false
 
 function cloneAxis(axis) {
@@ -112,7 +114,7 @@ function applyShortPieTweaks(opt) {
 }
 
 function render() {
-  if (!el.value || unmounted) return
+  if (!el.value || unmounted || props.loading || props.empty) return
   const w = el.value.clientWidth || 0
   const h = el.value.clientHeight || 0
   if (w === 0 || h === 0) return
@@ -128,9 +130,11 @@ function render() {
   const rawTooltip = props.option?.tooltip
   const opt = {
     textStyle: { fontFamily: SANS_FONT },
-    animationDuration: 580,
+    animation: true,
+    animationDuration: 850,
     animationEasing: 'cubicOut',
-    animationDurationUpdate: 360,
+    animationDurationUpdate: 420,
+    animationEasingUpdate: 'cubicOut',
     ...props.option,
     ...(rawTooltip && !Array.isArray(rawTooltip)
       ? { tooltip: { confine: true, ...rawTooltip } }
@@ -172,6 +176,8 @@ function render() {
   chart.setOption(opt, props.notMerge
     ? true
     : { notMerge: false, replaceMerge: ['series', 'xAxis', 'yAxis', 'title', 'visualMap', 'legend'] })
+  lastW = w
+  lastH = h
 }
 
 function handleResize() {
@@ -180,16 +186,19 @@ function handleResize() {
   const h = el.value.clientHeight || 0
   if (w <= 0) return
   if (!chart) {
-    if (h > 0) render()
+    if (h > 0 && !props.loading && !props.empty) render()
     return
   }
   const isNarrow = w < 520
   const isShort = h > 0 && h <= 215
   const narrowChanged = lastNarrow === null || isNarrow !== lastNarrow
   const shortChanged = h > 0 && (lastShort === null || isShort !== lastShort)
+  if (w === lastW && h === lastH && !narrowChanged && !shortChanged) return
   if (narrowChanged || shortChanged) {
     render()
   } else {
+    lastW = w
+    lastH = h
     chart.resize()
   }
 }
@@ -210,10 +219,20 @@ onMounted(() => {
   if (unmounted || !el.value) return
   render()
   resizeObserver = new ResizeObserver(() => {
+    if (unmounted || !el.value) return
+    const w = el.value.clientWidth || 0
+    const h = el.value.clientHeight || 0
+    if (w === lastW && h === lastH) return
     if (!resizeRafId) {
       resizeRafId = requestAnimationFrame(() => {
         resizeRafId = 0
-        if (!unmounted && chart) chart.resize()
+        if (unmounted || !el.value || !chart) return
+        const cw = el.value.clientWidth || 0
+        const ch = el.value.clientHeight || 0
+        if (cw <= 0 || ch <= 0 || (cw === lastW && ch === lastH)) return
+        lastW = cw
+        lastH = ch
+        chart.resize()
       })
     }
     clearTimeout(resizeSettleTimer)
@@ -243,7 +262,7 @@ onUnmounted(() => {
     :style="{ '--chart-h': height, '--chart-h-sm': mobileHeight || height }"
   >
     <div ref="el" class="echart-box"></div>
-    <Transition name="fade">
+    <Transition name="echart-fade">
       <div v-if="loading" key="loading" class="echart-overlay" aria-hidden="true">
         <div class="skeleton-shimmer echart-skeleton-head"></div>
         <div class="skeleton-shimmer echart-skeleton-body"></div>
@@ -289,6 +308,17 @@ onUnmounted(() => {
 }
 .echart-skeleton-head { width: 32%; height: 14px; flex-shrink: 0; }
 .echart-skeleton-body { flex: 1; min-height: 0; }
+.echart-fade-enter-active {
+  transition: opacity 160ms var(--ease-out-expo);
+}
+.echart-fade-leave-active {
+  transition: opacity 120ms var(--ease-out-expo);
+  pointer-events: none;
+}
+.echart-fade-enter-from,
+.echart-fade-leave-to {
+  opacity: 0;
+}
 @media (max-width: 768px) {
   .echart-wrap {
     height: var(--chart-h-sm, var(--chart-h, 240px));

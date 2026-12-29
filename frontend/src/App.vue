@@ -653,9 +653,11 @@ async function submitChangePassword() {
                       :log-count="state.logs.length"
                       @toggle="runPanelOpen = !runPanelOpen"
                     />
-                    <Transition name="slide-down">
-                      <LogConsole v-if="runPanelOpen" embedded />
-                    </Transition>
+                    <div class="log-collapse" :class="{ open: runPanelOpen }" :aria-hidden="!runPanelOpen" :inert="!runPanelOpen || undefined">
+                      <div class="log-collapse-inner">
+                        <LogConsole embedded />
+                      </div>
+                    </div>
                   </div>
                 </div>
                 <div class="report-side">
@@ -775,6 +777,26 @@ async function submitChangePassword() {
   cursor: pointer;
 }
 .sidebar-mobile-pwd-btn:active { transform: scale(0.985); }
+.log-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  pointer-events: none;
+  transition: grid-template-rows 220ms var(--ease-out-expo), opacity 180ms var(--ease-out-expo);
+}
+.log-collapse.open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  pointer-events: auto;
+  flex: 1;
+  min-height: 0;
+}
+.log-collapse-inner {
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
 @media (max-width: 768px) {
   .crumb-group, .crumb-sep, .btn-pwd-entry { display: none; }
   .pwd-mask { align-items: flex-end; padding: 0; }

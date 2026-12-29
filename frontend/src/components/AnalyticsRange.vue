@@ -239,20 +239,40 @@ watch(routeQuery, (q) => {
     </div>
   </div>
 
-  <Transition name="slide-down">
-    <div v-if="showCustom" class="card range-custom-bar">
-      <span class="rl">自定义范围</span>
-      <input type="date" v-model="customStart" min="2020-01-01" max="2035-12-31" />
-      <span class="range-sep">至</span>
-      <input type="date" v-model="customEnd" min="2020-01-01" max="2035-12-31" />
-      <button class="btn-mini primary" type="button" @click="applyCustom">应用</button>
-      <button class="btn-mini" type="button" @click="cancelCustom">取消</button>
-      <div v-if="customError" class="range-custom-error" role="alert">{{ customError }}</div>
+  <div class="range-custom-collapse" :class="{ open: showCustom }" :aria-hidden="!showCustom" :inert="!showCustom || undefined">
+    <div class="range-custom-collapse-inner">
+      <div class="card range-custom-bar">
+        <span class="rl">自定义范围</span>
+        <input type="date" v-model="customStart" min="2020-01-01" max="2035-12-31" />
+        <span class="range-sep">至</span>
+        <input type="date" v-model="customEnd" min="2020-01-01" max="2035-12-31" />
+        <button class="btn-mini primary" type="button" @click="applyCustom">应用</button>
+        <button class="btn-mini" type="button" @click="cancelCustom">取消</button>
+        <div v-if="customError" class="range-custom-error" role="alert">{{ customError }}</div>
+      </div>
     </div>
-  </Transition>
+  </div>
 </template>
 
 <style scoped>
+.range-custom-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  margin-top: calc(var(--gap-md, 16px) * -1);
+  pointer-events: none;
+  transition: grid-template-rows 220ms var(--ease-out-expo), opacity 180ms var(--ease-out-expo), margin-top 220ms var(--ease-out-expo);
+}
+.range-custom-collapse.open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  margin-top: -8px;
+  pointer-events: auto;
+}
+.range-custom-collapse-inner {
+  min-height: 0;
+  overflow: hidden;
+}
 .range-sep { color: var(--text-muted); font-size: 12px; }
 .freshness-pill {
   font-size: 11px;
