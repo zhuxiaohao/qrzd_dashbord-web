@@ -64,7 +64,7 @@ async function main() {
     const loginPage = await loginCtx.newPage()
     await loginPage.route('**/api/**', async (route) => {
       const url = new URL(route.request().url())
-      const payload = buildApiMock(url.pathname, route.request().method())
+      const payload = buildApiMock(url.pathname, route.request().method(), route.request().postData())
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payload) })
     })
     for (const vp of VIEWPORTS) {
@@ -109,7 +109,7 @@ async function main() {
     const page = await ctx.newPage()
     await page.route('**/api/**', async (route) => {
       const url = new URL(route.request().url())
-      const payload = buildApiMock(url.pathname, route.request().method())
+      const payload = buildApiMock(url.pathname, route.request().method(), route.request().postData())
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payload) })
     })
 

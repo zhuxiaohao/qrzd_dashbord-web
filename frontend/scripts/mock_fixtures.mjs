@@ -201,7 +201,7 @@ export function buildApiMock(pathname, method = 'GET', body = null) {
     }
   }
   if (pathname === '/api/task/status') {
-    return { running: false, status_text: '系统就绪', progress: 0, indeterminate: true, success: null, logs: [] }
+    return { running: false, status_text: '系统就绪', progress: 0, indeterminate: true, success: null, logs: [], log_count: 0 }
   }
   if (pathname === '/api/files') {
     return {
@@ -322,8 +322,9 @@ export function buildApiMock(pathname, method = 'GET', body = null) {
         range: { start: '2026-09-26', end: '2026-12-25' },
         total: { quantity: 48200, orders: 29400, gmv: 2310000, group_count: 8, name_count: 132 },
         items: Array.from({ length: 8 }, (_, i) => ({ key: `g${i}`, label: `自研系列${i + 1}`, quantity: 8000 - i * 700, gmv: 380000 - i * 30000, order_share: 12.5, gmv_share: 12.5, names: ['期号A'] })),
-        trend: sampleTrend.map(x => ({ date: x.date, quantity: x.orders })),
+        trend: sampleTrend.map(x => ({ date: x.date, quantity: x.orders, orders: x.orders, gmv: x.gmv })),
         breakdown: [],
+        data_as_of: '2026-12-25',
         note: '统计口径说明'
       }
     }
@@ -721,6 +722,36 @@ export function buildApiMock(pathname, method = 'GET', body = null) {
     }
     return { ok: true, data: {} }
   }
+  if (pathname === '/api/auth/login' && method === 'POST') {
+    return { ok: true, token: 'ci-mock-token', expires_in: 43200, exp: Math.floor(Date.now() / 1000) + 43200, user: MOCK_ADMIN_USER }
+  }
+  if (pathname === '/api/auth/refresh' && method === 'POST') {
+    return { ok: true, token: 'ci-mock-token', expires_in: 43200, exp: Math.floor(Date.now() / 1000) + 43200, user: MOCK_ADMIN_USER }
+  }
+  if (/^\/api\/users\/\d+$/.test(pathname) && method === 'PUT') {
+    const reqBody = typeof body === 'string'
+      ? (() => { try { return JSON.parse(body) } catch (_) { return {} } })()
+      : (body && typeof body === 'object' ? body : {})
+    return { ok: true, user: { ...MOCK_ADMIN_USER, ...reqBody } }
+  }
+  if (/^\/api\/users\/\d+\/reset-password$/.test(pathname) && method === 'POST') {
+    return { ok: true }
+  }
+  if (/^\/api\/users\/\d+$/.test(pathname) && method === 'DELETE') {
+    return { ok: true }
+  }
+  if (pathname === '/api/task/clear-logs' && method === 'POST') {
+    return { ok: true }
+  }
+  if (pathname === '/api/task/tax' && method === 'POST') {
+    return { ok: true, task: 'tax' }
+  }
+  if (pathname === '/api/task/detail' && method === 'POST') {
+    return { ok: true, task: 'detail' }
+  }
+  if (pathname === '/api/task/finance' && method === 'POST') {
+    return { ok: true, task: 'finance' }
+  }
   if (pathname === '/api/ops/followups/history') {
     return {
       ok: true,
@@ -739,5 +770,6 @@ export function buildApiMock(pathname, method = 'GET', body = null) {
       ]
     }
   }
+  console.warn('[mock_fixtures] 未显式 mock 路由:', method, pathname)
   return { ok: true, data: {} }
 }
