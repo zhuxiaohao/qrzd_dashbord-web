@@ -383,7 +383,7 @@ def change_own_password(actor: dict, old_password: str, new_password: str) -> di
         with conn.cursor() as cur:
             cur.execute(
                 f"SELECT id, username, display_name, password_salt, password_hash, is_superadmin, status, menu_permissions "
-                f"FROM {USER_TABLE} WHERE username = %s LIMIT 1",
+                f"FROM {USER_TABLE} WHERE username = %s LIMIT 1 FOR UPDATE",
                 (username,),
             )
             row = cur.fetchone()

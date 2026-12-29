@@ -16,7 +16,7 @@
 import json
 import os
 from datetime import datetime
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 
 import pandas as pd
 
@@ -38,6 +38,16 @@ def _safe_json_loads(raw, label="", log=print):
         if log:
             log(f"[WARN] JSON 解析失败({label}): {ex}")
         return {}
+
+
+def _dec_sum(series):
+    """Decimal 精确求和并四舍五入到分，避免二进制浮点累计尾差。"""
+    total = Decimal("0.00")
+    for v in series:
+        if v is None or pd.isna(v):
+            continue
+        total += Decimal(str(v))
+    return total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
 # ==============================================================================
@@ -68,17 +78,19 @@ def write_detail_sheets(writer, df, time_col, split_by_month=True, sheet_title="
             summary_rows.append({
                 labels["month"]: month,
                 labels["orders"]: len(m_df),
-                labels["amount"]: round(m_df["订单金额"].sum(), 2),
-                labels["refund"]: round(m_df["退款金额"].sum(), 2),
-                labels["merchant"]: round(m_df["商户金额"].sum(), 2),
-                labels["fee"]: round(m_df["平台服务费"].sum(), 2),
+                labels["amount"]: float(_dec_sum(m_df["订单金额"])),
+                labels["refund"]: float(_dec_sum(m_df["退款金额"])),
+                labels["merchant"]: float(_dec_sum(m_df["商户金额"])),
+                labels["fee"]: float(_dec_sum(m_df["平台服务费"])),
             })
         sum_df = pd.DataFrame(summary_rows)
         if summary_total and not sum_df.empty:
             total_row = {labels["month"]: "总计"}
             for key in ("orders", "amount", "refund", "merchant", "fee"):
-                v = float(sum_df[labels[key]].sum())
-                total_row[labels[key]] = int(v) if key == "orders" else round(v, 2)
+                if key == "orders":
+                    total_row[labels[key]] = int(sum_df[labels[key]].sum())
+                else:
+                    total_row[labels[key]] = float(_dec_sum(sum_df[labels[key]]))
             sum_df = pd.concat([sum_df, pd.DataFrame([total_row])], ignore_index=True)
         sum_df.to_excel(writer, sheet_name="月度汇总", index=False)
     else:
@@ -89,8 +101,9 @@ def write_detail_sheets(writer, df, time_col, split_by_month=True, sheet_title="
 
 
 def _sanitize_df_cells(df):
-    """中和 DataFrame 字符串列中的公式注入前缀（V2-BE-05）。"""
+    """中和 DataFrame 表头与字符串列中的公式注入前缀（V2-BE-05）。"""
     out = df.copy()
+    out.columns = [core.sanitize_spreadsheet_cell(c) for c in out.columns]
     for col in out.columns:
         if out[col].dtype == object:
             out[col] = out[col].map(core.sanitize_spreadsheet_cell)

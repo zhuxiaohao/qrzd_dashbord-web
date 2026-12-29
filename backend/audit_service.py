@@ -26,6 +26,7 @@ AUDIT_EXACT = {
     "/api/auth/change-password",
     "/api/audit/recent",
     "/api/audit/page",
+    "/api/users",
     "/api/task/clear-logs",
     "/api/targets",
     "/api/ops/followups",
@@ -124,6 +125,8 @@ def page(page_num=1, page_size=20, q="", method="", status_min=None, start=None,
     elif m in ("GET", "POST", "PUT", "PATCH", "DELETE"):
         clauses.append("method = %s")
         params.append(m)
+    elif m:
+        raise ValueError("不支持的请求方法筛选")
     if status_min is not None and str(status_min).strip() != "":
         try:
             sm = int(status_min)

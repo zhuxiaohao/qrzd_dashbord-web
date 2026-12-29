@@ -6,9 +6,10 @@
 -- 兼容: MySQL 5.6.16
 -- ============================================================================
 
-SET @cutoff = DATE_SUB(CURDATE(), INTERVAL 7 DAY);
+SET @today = CURDATE();
+SET @cutoff = DATE_SUB(@today, INTERVAL 7 DAY);
 
-DELETE FROM qrzd_stats_item_sales_daily WHERE stat_date >= @cutoff AND stat_date < CURDATE();
+DELETE FROM qrzd_stats_item_sales_daily WHERE stat_date >= @cutoff AND stat_date < @today;
 
 INSERT INTO qrzd_stats_item_sales_daily
   (stat_date, name, press, orders, quantity, gmv, updated_at)
@@ -30,5 +31,5 @@ LEFT JOIN (
 WHERE d.status = 0
   AND d.trade_status IN (2, 3, 4, 5, 9, 14)
   AND d.created_at >= @cutoff
-  AND d.created_at < CURDATE()
+  AND d.created_at < @today
 GROUP BY DATE(d.created_at), LEFT(d.name, 180), p.press;

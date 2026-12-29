@@ -2,7 +2,9 @@
 """
 运营数据中心 · 明细 Excel 导出（openpyxl 生成内存 xlsx）
 
-topic: business / product / user / region / channel
+topic (13): business / product / user / region / channel / subscription / pay /
+            unpaid / school / unrenewed / silent_merchants / own_magazines / annual
+（注：连字符与下划线等价，统一归一化为下划线键名，由 _EXPORT_TOPIC_PAGES 与 PT-R02 兼容保障）
 """
 import io
 import os
@@ -57,7 +59,7 @@ def _build_business(days, start=None, end=None):
         ["订单数", s["orders"], "环比(%)", c.get("orders")],
         ["GMV(元)", s["gmv"], "环比(%)", c.get("gmv")],
         ["下单用户数", s["users"], "环比(%)", c.get("users")],
-        ["客单价(元)", s["avg_order_value"], "环比(%)", c.get("avg_order_value")],
+        ["单均金额(元)", s["avg_order_value"], "环比(%)", c.get("avg_order_value")],
         ["人均订单数", s["orders_per_user"], "环比(%)", c.get("orders_per_user")],
         ["退款率(%)", s["refund_rate"], "环比(%)", c.get("refund_rate")],
         ["退款订单数", s["refund_orders"], "", ""],
@@ -147,7 +149,7 @@ def _build_user(days, start=None, end=None):
         ["订单数", s["orders"], "", ""],
         ["GMV(元)", s["gmv"], "", ""],
         ["人均订单数", s["orders_per_user"], "", ""],
-        ["客单价(元)", s["avg_order_value"], "环比(%)", c.get("avg_order_value")],
+        ["单均金额(元)", s["avg_order_value"], "环比(%)", c.get("avg_order_value")],
     ]
     _style_sheet(ws, ["指标", "数值", "说明", "环比"], rows)
 
@@ -168,12 +170,12 @@ def _build_user(days, start=None, end=None):
     ws4 = wb.create_sheet("下单次数分布")
     _style_sheet(
         ws4,
-        ["下单次数", "用户数", "用户占比(%)", "订单数", "订单占比(%)", "实收GMV(元)", "GMV占比(%)", "人均消费(元)"],
+        ["下单次数", "用户数", "用户占比(%)", "订单数", "订单占比(%)", "GMV(元)", "GMV占比(%)", "人均消费(元)"],
         [[b["bucket"], b["users"], b["share_users"], b["orders"], b["share_orders"],
           b["gmv"], b["share_gmv"], b["avg_gmv_per_user"]]
          for b in freq.get("buckets") or []],
     )
-    return _save(wb), f"用户分析_{_today_str()}.xlsx"
+    return _save(wb), f"订阅用户_{_today_str()}.xlsx"
 
 
 def _build_region(days, start=None, end=None):
@@ -204,7 +206,7 @@ def _build_channel(days, start=None, end=None):
     ws.title = "渠道对比"
     _style_sheet(
         ws,
-        ["渠道", "订单数", "GMV", "订单占比(%)", "GMV占比(%)", "客单价(元)"],
+        ["渠道", "订单数", "GMV", "订单占比(%)", "GMV占比(%)", "单均金额(元)"],
         [[r["name"], r["orders"], r["gmv"], r["share_orders"], r["share_gmv"], r["aov"]] for r in d["channels"]],
     )
     rs = d["refund_summary"]
@@ -222,7 +224,7 @@ def _build_channel(days, start=None, end=None):
         [[r["date"], r["orders"], r["refund_orders"], r["refund_amount"], r["refund_rate"]]
          for r in d["refund_trend"]],
     )
-    return _save(wb), f"渠道与质量_{_today_str()}.xlsx"
+    return _save(wb), f"渠道与退款_{_today_str()}.xlsx"
 
 
 def _build_subscription(days, start=None, end=None):
@@ -469,7 +471,7 @@ def _build_own_magazines(days=90, start=None, end=None):
         [[label_map.get(r["group"], r["group"]), r["name"], r["quantity"], r["orders"], r["gmv"]]
          for r in d.get("breakdown") or []],
     )
-    return _save(wb), f"自研杂志销量分析_{_today_str()}.xlsx"
+    return _save(wb), f"自研杂志_{_today_str()}.xlsx"
 
 
 _BUILDERS["own_magazines"] = _build_own_magazines
@@ -481,7 +483,7 @@ def _build_annual(days=90, start=None, end=None):
     wb = Workbook()
     ws = wb.active
     ws.title = "年度汇总"
-    headers = ["年份", "统计区间", "订单数", "GMV(元)", "客单价(元)", "退款率(%)",
+    headers = ["年份", "统计区间", "订单数", "GMV(元)", "单均金额(元)", "退款率(%)",
                "订单同比(%)", "GMV同比(%)", "同比口径", "备注"]
     rows = []
     for r in d["years"]:

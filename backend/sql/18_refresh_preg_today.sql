@@ -7,9 +7,10 @@
 -- 兼容: MySQL 5.6.16
 -- ============================================================================
 
-SET @m_start = DATE_FORMAT(CURDATE(), '%Y-%m-01');
-SET @m_end   = DATE_ADD(CURDATE(), INTERVAL 1 DAY);
-SET @m_key   = DATE_FORMAT(CURDATE(), '%Y-%m');
+SET @today   = CURDATE();
+SET @m_start = DATE_FORMAT(@today, '%Y-%m-01');
+SET @m_end   = DATE_ADD(@today, INTERVAL 1 DAY);
+SET @m_key   = DATE_FORMAT(@today, '%Y-%m');
 
 DELETE FROM qrzd_stats_user_month WHERE period_month = @m_key;
 

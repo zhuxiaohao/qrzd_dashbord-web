@@ -844,7 +844,7 @@ def _avg_order_value(gmv, orders):
 
 
 def get_annual_analytics():
-    """历年对比：每年订单/GMV/客单价/退款率 + 同比（当年为同期、往年比全年）
+    """历年对比：每年订单/GMV/单均金额/退款率 + 同比（当年为同期、往年比全年）
     + 各年逐月 GMV/订单 + 当月环比/同比。"""
     today = date.today()
     ty, tm, td = today.year, today.month, today.day
@@ -1079,7 +1079,7 @@ def _item_press_map():
         """)
         return {r["name"]: r["press"] for r in rows if r.get("name")}
 
-    return _cache("item_press_map", TTL_PRESS_MAP, _load)
+    return _cache("item_press_map", lambda v: TTL_PRESS_MAP if v else 0, _load)
 
 
 def _item_sales_agg(start, end):
@@ -1487,7 +1487,8 @@ def get_product_analytics(days=90, limit=10, start=None, end=None, max_limit=50)
                 return snap
         return _compute_product_analytics_live(start_d, end_d, span, limit, exact_grade_users=False)
 
-    res = _cache(f"product_analytics_v2:{start_d}:{end_d}:{limit}", TTL_HEAVY, _load)
+    ttl = TTL_TODAY if end_d >= date.today() else TTL_HEAVY
+    res = _cache(f"product_analytics_v2:{'preset' if is_preset else 'live'}:{start_d}:{end_d}:{limit}", ttl, _load)
     if isinstance(res, dict):
         res.setdefault("data_as_of", (date.today() - timedelta(days=1)).isoformat())
     return res
@@ -2464,8 +2465,8 @@ def get_screen_data():
             "channels": get_channel_distribution(),
             "heatmap": _cache("monthly_heatmap", TTL_HISTORY, _monthly_heatmap),
             "top_merchants": get_top_merchants(6),
-            "top_packs": _cache(f"packs:{start90}:{today}:6", TTL_HISTORY, lambda: _pack_ranking(start90, today, 6)),
-            "provinces": _cache(f"province_rank:{start90}:{today}", TTL_HISTORY, lambda: _province_ranking(start90, today))[:8],
+            "top_packs": _cache(f"packs:{start90}:{today}:6", TTL_SCREEN, lambda: _pack_ranking(start90, today, 6)),
+            "provinces": _cache(f"province_rank:{start90}:{today}", TTL_SCREEN, lambda: _province_ranking(start90, today))[:8],
             "hourly": get_hourly_distribution(),
             "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         }
@@ -3904,6 +3905,8 @@ def get_own_magazines_analytics(days=90, start=None, end=None):
 
 def get_region_page(level="province", province_id=None, days=90, start=None, end=None, page=1, page_size=20, q=""):
     """区域全量排行分页（province | city）。"""
+    if level not in ("province", "city"):
+        raise ValueError("level 仅支持 province 或 city")
     days = max(1, min(int(days), 1095))
     start, end = _resolve_range(days, start, end)
 

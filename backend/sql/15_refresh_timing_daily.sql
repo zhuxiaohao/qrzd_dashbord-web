@@ -5,8 +5,9 @@
 -- 兼容: MySQL 5.6.16
 -- ============================================================================
 
-SET @sub_cutoff = DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL 6 MONTH), '%Y-%m-01');
-SET @sub_month  = DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL 6 MONTH), '%Y-%m');
+SET @today      = CURDATE();
+SET @sub_cutoff = DATE_FORMAT(DATE_SUB(@today, INTERVAL 6 MONTH), '%Y-%m-01');
+SET @sub_month  = DATE_FORMAT(DATE_SUB(@today, INTERVAL 6 MONTH), '%Y-%m');
 
 DELETE FROM qrzd_stats_subscription_timing WHERE expire_month >= @sub_month;
 

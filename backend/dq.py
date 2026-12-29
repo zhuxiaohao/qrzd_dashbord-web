@@ -125,12 +125,12 @@ def run_checks(day=None):
             res = []
             insert_rows = []
             for name, wv, lv in checks:
-                w = float(wv if wv is not None else 0)
-                l = float(lv if lv is not None else 0)
+                w_dec = Decimal(str(wv if wv is not None else 0))
+                l_dec = Decimal(str(lv if lv is not None else 0))
                 diff = _decimal_diff(wv, lv)
                 ok = abs(diff) <= Decimal("0.01") if "GMV" in name else diff == 0
-                insert_rows.append((ds, name, w, l, float(diff), 1 if ok else 0, now))
-                res.append({"check_name": name, "wide_value": w, "live_value": l, "diff_value": float(diff), "ok": bool(ok)})
+                insert_rows.append((ds, name, w_dec, l_dec, diff, 1 if ok else 0, now))
+                res.append({"check_name": name, "wide_value": float(w_dec), "live_value": float(l_dec), "diff_value": float(diff), "ok": bool(ok)})
             cur.executemany(
                 "INSERT INTO qrzd_stats_dq_log (check_date, check_name, wide_value, live_value, diff_value, ok, checked_at) "
                 "VALUES (%s, %s, %s, %s, %s, %s, %s)",

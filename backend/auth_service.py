@@ -75,9 +75,9 @@ MENU_CATALOG = [
     {"key": "pay", "label": "支付转化", "group": "analytics", "group_label": "数据分析"},
     {"key": "school", "label": "学校分析", "group": "analytics", "group_label": "数据分析"},
     {"key": "targets", "label": "目标与预警", "group": "analytics", "group_label": "数据分析"},
+    {"key": "silent_merchants", "label": "沉默商户", "group": "analytics", "group_label": "数据分析"},
     {"key": "screen", "label": "监控大屏", "group": "analytics", "group_label": "数据分析"},
     {"key": "platform", "label": "运维与审计", "group": "ops", "group_label": "平台运维"},
-    {"key": "silent_merchants", "label": "沉默商户", "group": "ops", "group_label": "平台运维"},
     {"key": "users", "label": "账号与权限", "group": "ops", "group_label": "平台运维"},
     {"key": "tax", "label": "税局报送", "group": "reports", "group_label": "报表与导出"},
     {"key": "detail", "label": "商户明细对账", "group": "reports", "group_label": "报表与导出"},
@@ -168,6 +168,8 @@ def hash_password(plain: str, salt: str = None):
 def verify_password(plain: str, salt: str, expected_hash: str) -> bool:
     """恒定时间校验 PBKDF2-HMAC-SHA256 密码哈希。"""
     if not plain or not salt or not expected_hash:
+        return False
+    if len(str(plain)) > MAX_PASSWORD_LEN:
         return False
     try:
         _s, calc = hash_password(plain, salt)
@@ -409,6 +411,18 @@ def _persist_revoked_jti(jti: str, expires_at: int):
         print(f"[WARN] auth_service: 持久化吊销 JTI 失败（已写入内存）: {ex}", file=sys.stderr, flush=True)
 
 
+def _remember_revoked_jti(jti: str, exp_ts: float, now: float):
+    """写入内存 JTI 黑名单并执行过期清理与 LRU 上界淘汰（调用方须持有 _REVOKED_LOCK）。"""
+    _REVOKED_JTIS[jti] = exp_ts
+    _REVOKED_JTIS.move_to_end(jti)
+    _REVOKED_NEG_CACHE.pop(jti, None)
+    if len(_REVOKED_JTIS) > REVOKED_MAX_KEYS:
+        for k in [k for k, v in _REVOKED_JTIS.items() if v < now]:
+            _REVOKED_JTIS.pop(k, None)
+        while len(_REVOKED_JTIS) > REVOKED_MAX_KEYS:
+            _REVOKED_JTIS.popitem(last=False)
+
+
 def _check_revoked_jti_db(jti: str, raise_on_db_error: bool = False) -> bool:
     if _IS_DEV_OR_TEST:
         return False
@@ -442,8 +456,7 @@ def _check_revoked_jti_db(jti: str, raise_on_db_error: bool = False) -> bool:
         exp_ts = int(row["expires_at"]) if isinstance(row, dict) else int(row[0])
         if exp_ts >= now:
             with _REVOKED_LOCK:
-                _REVOKED_JTIS[jti] = exp_ts
-                _REVOKED_JTIS.move_to_end(jti)
+                _remember_revoked_jti(jti, exp_ts, now)
             return True
     with _REVOKED_LOCK:
         _REVOKED_NEG_CACHE[jti] = now + REVOKED_NEG_TTL
@@ -465,14 +478,7 @@ def revoke_token_jti(token: str):
     expires_at = exp + TOKEN_REFRESH_GRACE_SECONDS
     now = time.time()
     with _REVOKED_LOCK:
-        _REVOKED_JTIS[jti] = expires_at
-        _REVOKED_JTIS.move_to_end(jti)
-        _REVOKED_NEG_CACHE.pop(jti, None)
-        if len(_REVOKED_JTIS) > REVOKED_MAX_KEYS:
-            for k in [k for k, v in _REVOKED_JTIS.items() if v < now]:
-                _REVOKED_JTIS.pop(k, None)
-            while len(_REVOKED_JTIS) > REVOKED_MAX_KEYS:
-                _REVOKED_JTIS.popitem(last=False)
+        _remember_revoked_jti(jti, expires_at, now)
     _persist_revoked_jti(jti, expires_at)
 
 
@@ -614,9 +620,9 @@ def _decode_payload(token: str, verify_exp: bool = True, raise_on_db_error: bool
         return None
     if not isinstance(payload, dict):
         return None
-    if is_jti_revoked(str(payload.get("jti") or ""), raise_on_db_error=raise_on_db_error):
-        return None
     if verify_exp and int(payload.get("exp", 0)) < time.time():
+        return None
+    if is_jti_revoked(str(payload.get("jti") or ""), raise_on_db_error=raise_on_db_error):
         return None
     return payload
 

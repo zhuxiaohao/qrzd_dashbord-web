@@ -8,7 +8,8 @@
 -- 兼容: MySQL 5.6.16
 -- ============================================================================
 
-SET @m_cutoff = DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL 1 MONTH), '%Y-%m-01');
+SET @today = CURDATE();
+SET @m_cutoff = DATE_FORMAT(DATE_SUB(@today, INTERVAL 1 MONTH), '%Y-%m-01');
 
 DELETE FROM qrzd_stats_user_month
 WHERE period_month >= DATE_FORMAT(@m_cutoff, '%Y-%m');
@@ -24,7 +25,7 @@ WHERE status = 0
   AND created_at >= @m_cutoff
 GROUP BY DATE_FORMAT(created_at, '%Y-%m');
 
-SET @this_mon = DATE_SUB(DATE(CURDATE()), INTERVAL WEEKDAY(CURDATE()) DAY);
+SET @this_mon = DATE_SUB(@today, INTERVAL WEEKDAY(@today) DAY);
 SET @w_cutoff = DATE_SUB(@this_mon, INTERVAL 2 WEEK);
 
 DELETE FROM qrzd_stats_retention_weekly WHERE week_start >= @w_cutoff;

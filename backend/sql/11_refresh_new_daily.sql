@@ -9,8 +9,11 @@
 -- 兼容: MySQL 5.6.16
 -- ============================================================================
 
-SET @sub_cutoff = DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL 6 MONTH), '%Y-%m-01');
-SET @sub_month  = DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL 6 MONTH), '%Y-%m');
+SET @today = CURDATE();
+SET @sub_cutoff = DATE_FORMAT(DATE_SUB(@today, INTERVAL 6 MONTH), '%Y-%m-01');
+SET @sub_month  = DATE_FORMAT(DATE_SUB(@today, INTERVAL 6 MONTH), '%Y-%m');
+SET @day_start = DATE_SUB(@today, INTERVAL 1 DAY);
+SET @day_end   = @today;
 
 DELETE FROM qrzd_stats_subscription WHERE expire_month >= @sub_month;
 
@@ -59,9 +62,6 @@ LEFT JOIN qrzd_trade r
  AND r.created_at > e.last_created
  AND r.created_at <= DATE_ADD(e.expire_end, INTERVAL 90 DAY)
 GROUP BY e.expire_month, e.school_id, e.grade_name;
-
-SET @day_start = DATE_SUB(CURDATE(), INTERVAL 1 DAY);
-SET @day_end   = CURDATE();
 
 DELETE FROM qrzd_stats_pay_funnel WHERE stat_date = @day_start;
 

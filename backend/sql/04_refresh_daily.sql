@@ -7,9 +7,10 @@
 -- ============================================================================
 
 -- 变量：统计日期 = 昨天
-SET @stat_date = DATE_SUB(CURDATE(), INTERVAL 1 DAY);
-SET @day_start = DATE_SUB(CURDATE(), INTERVAL 1 DAY);
-SET @day_end   = CURDATE();
+SET @today     = CURDATE();
+SET @stat_date = DATE_SUB(@today, INTERVAL 1 DAY);
+SET @day_start = DATE_SUB(@today, INTERVAL 1 DAY);
+SET @day_end   = @today;
 
 -- ----------------------------------------------------------------------------
 -- 1) 日宽表（渠道 1/2 + 全渠道汇总 channel = 0）：先 DELETE 再 INSERT 消除退款幽灵行

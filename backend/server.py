@@ -358,6 +358,17 @@ class TaskState:
             self.indeterminate = False
             self.success = success
 
+    def finish_if_running(self, status_text: str, success: bool):
+        """任务线程退出兜底：若仍处于 running 状态则原子释放锁，避免永久卡死。"""
+        with self._lock:
+            if not self.running:
+                return
+            self.running = False
+            self.status_text = status_text
+            self.progress = 1.0 if success else 0.0
+            self.indeterminate = False
+            self.success = success
+
     def log(self, msg, level="INFO"):
         with self._lock:
             self._log_seq += 1
@@ -1617,6 +1628,8 @@ def _start_task(status_text, target_fn, indeterminate=True):
         except Exception:
             _log_task_exception("任务执行异常")
             TASK.finish("执行失败，请查看运行日志", False)
+        finally:
+            TASK.finish_if_running("任务已结束", True)
 
     try:
         threading.Thread(target=runner, daemon=True).start()

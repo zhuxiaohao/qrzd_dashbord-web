@@ -50,8 +50,10 @@ CREATE TABLE IF NOT EXISTS qrzd_stats_product_snapshot (
   PRIMARY KEY (period_days, limit_n)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='商品分析预设周期预计算快照';
 
+SET @today = CURDATE();
+
 -- 5) 全量回填 qrzd_stats_item_refund_daily（历史完整日 < CURDATE()）
-DELETE FROM qrzd_stats_item_refund_daily WHERE stat_date < CURDATE();
+DELETE FROM qrzd_stats_item_refund_daily WHERE stat_date < @today;
 
 INSERT INTO qrzd_stats_item_refund_daily
   (stat_date, name, refund_orders, refund_amount, updated_at)
@@ -66,13 +68,13 @@ JOIN qrzd_trade_detail d ON d.id = rd.tradedetailid
 WHERE rd.status = 0
   AND d.status = 0
   AND d.trade_status IN (2, 3, 4, 5, 9, 14)
-  AND d.created_at < CURDATE()
+  AND d.created_at < @today
   AND d.name IS NOT NULL
   AND d.name <> ''
 GROUP BY DATE(d.created_at), LEFT(d.name, 180);
 
 -- 6) 全量回填 qrzd_stats_grade_daily（历史完整日 < CURDATE()）
-DELETE FROM qrzd_stats_grade_daily WHERE stat_date < CURDATE();
+DELETE FROM qrzd_stats_grade_daily WHERE stat_date < @today;
 
 INSERT INTO qrzd_stats_grade_daily
   (stat_date, grade_name, orders, users, gmv, updated_at)
@@ -86,7 +88,7 @@ SELECT
 FROM qrzd_trade t
 WHERE t.status = 0
   AND t.trade_status IN (2, 3, 4, 5, 9, 14)
-  AND t.created_at < CURDATE()
+  AND t.created_at < @today
   AND t.grade_name IS NOT NULL
   AND t.grade_name <> ''
 GROUP BY DATE(t.created_at), LEFT(t.grade_name, 128);

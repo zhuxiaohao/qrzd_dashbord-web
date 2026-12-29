@@ -9,8 +9,9 @@
 -- 兼容: MySQL 5.6.16
 -- ============================================================================
 
-SET @today_start    = CURDATE();
-SET @tomorrow_start = DATE_ADD(CURDATE(), INTERVAL 1 DAY);
+SET @today          = CURDATE();
+SET @today_start    = @today;
+SET @tomorrow_start = DATE_ADD(@today, INTERVAL 1 DAY);
 SET @stat_date      = @today_start;
 
 DELETE FROM qrzd_stats_pay_funnel WHERE stat_date = @stat_date;
