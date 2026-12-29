@@ -11,15 +11,53 @@ const grades = [
 export const MOCK_ADMIN_USER = {
   id: 1,
   username: 'ci_admin',
-  display: '巡检管理员',
+  name: '超级管理员',
+  display: '超级管理员',
+  is_superadmin: true,
   role: 'admin',
-  role_label: '管理员',
+  role_label: '超级管理员',
+  status: 1,
   pages: [
     'dashboard', 'business', 'annual', 'product', 'own_magazines', 'user', 'region', 'channel',
-    'subscription', 'pay', 'school', 'targets', 'screen', 'platform', 'silent_merchants',
+    'subscription', 'pay', 'school', 'targets', 'screen', 'platform', 'silent_merchants', 'users',
     'tax', 'detail', 'finance'
   ]
 }
+
+const MENU_CATALOG = [
+  { key: 'dashboard', label: '运营概览', group: 'analytics', group_label: '数据分析' },
+  { key: 'business', label: '经营分析', group: 'analytics', group_label: '数据分析' },
+  { key: 'annual', label: '年度对比', group: 'analytics', group_label: '数据分析' },
+  { key: 'product', label: '商品分析', group: 'analytics', group_label: '数据分析' },
+  { key: 'own_magazines', label: '自研杂志', group: 'analytics', group_label: '数据分析' },
+  { key: 'user', label: '订阅用户', group: 'analytics', group_label: '数据分析' },
+  { key: 'region', label: '区域分析', group: 'analytics', group_label: '数据分析' },
+  { key: 'channel', label: '渠道与退款', group: 'analytics', group_label: '数据分析' },
+  { key: 'subscription', label: '期满续订', group: 'analytics', group_label: '数据分析' },
+  { key: 'pay', label: '支付转化', group: 'analytics', group_label: '数据分析' },
+  { key: 'school', label: '学校分析', group: 'analytics', group_label: '数据分析' },
+  { key: 'targets', label: '目标与预警', group: 'analytics', group_label: '数据分析' },
+  { key: 'screen', label: '监控大屏', group: 'analytics', group_label: '数据分析' },
+  { key: 'platform', label: '运维与审计', group: 'ops', group_label: '平台运维' },
+  { key: 'silent_merchants', label: '沉默商户', group: 'ops', group_label: '平台运维' },
+  { key: 'users', label: '账号与权限', group: 'ops', group_label: '平台运维' },
+  { key: 'tax', label: '税局报送', group: 'reports', group_label: '报表与导出' },
+  { key: 'detail', label: '商户明细对账', group: 'reports', group_label: '报表与导出' },
+  { key: 'finance', label: '财务对账导出', group: 'reports', group_label: '报表与导出' }
+]
+
+const MENU_PRESETS = [
+  {
+    key: 'ops',
+    label: '运营预设',
+    pages: [
+      'dashboard', 'business', 'annual', 'product', 'own_magazines', 'user', 'region', 'channel',
+      'subscription', 'pay', 'school', 'targets', 'screen', 'platform', 'silent_merchants'
+    ]
+  },
+  { key: 'finance', label: '财务预设', pages: ['tax', 'detail', 'finance'] },
+  { key: 'readonly', label: '管理层看板', pages: ['dashboard', 'business', 'annual', 'screen'] }
+]
 
 const sampleTrend = dailyDates.map((d, i) => ({
   label: d,
@@ -88,9 +126,53 @@ export function buildApiMock(pathname, method = 'GET') {
   if (pathname === '/api/health') return { ok: true, time: '2026-12-25T10:00:00' }
   if (pathname === '/api/auth/me') return { ok: true, user: MOCK_ADMIN_USER }
   if (pathname === '/api/auth/logout') return { ok: true }
-  if (pathname === '/api/periods') {
+  if (pathname === '/api/auth/change-password' && method === 'POST') {
+    return { ok: true, token: 'ci-mock-token', user: MOCK_ADMIN_USER }
+  }
+  if (pathname === '/api/users') {
     return {
       ok: true,
+      items: [
+        {
+          id: 1,
+          username: 'ci_admin',
+          display_name: '超级管理员',
+          is_superadmin: true,
+          status: 1,
+          menu_permissions: MOCK_ADMIN_USER.pages,
+          remark: '系统内置巡检超管',
+          last_login_at: '2026-12-25 09:30:00',
+          created_by: 'cli',
+          updated_by: 'cli',
+          created_at: '2026-01-01 00:00:00',
+          updated_at: '2026-12-25 09:30:00'
+        },
+        {
+          id: 2,
+          username: 'ops_user',
+          display_name: '运营专员',
+          is_superadmin: false,
+          status: 1,
+          menu_permissions: MENU_PRESETS[0].pages,
+          remark: '运营部',
+          last_login_at: '2026-12-24 18:10:00',
+          created_by: 'ci_admin',
+          updated_by: 'ci_admin',
+          created_at: '2026-06-01 10:00:00',
+          updated_at: '2026-12-24 18:10:00'
+        }
+      ],
+      total: 2,
+      page: 1,
+      page_size: 20,
+      summary: { total: 2, active: 2, disabled: 0, superadmin: 1, active_superadmin: 1 },
+      menu_catalog: MENU_CATALOG,
+      menu_presets: MENU_PRESETS,
+      presets: MENU_PRESETS
+    }
+  }
+  if (pathname === '/api/periods') {
+    return {
       periods: [
         { label: '2026年 11月 (11-01 ~ 11-30)', start: '2026-11-01 00:00:00', end: '2026-11-30 23:59:59', default: true },
         { label: '自定义时间范围', start: null, end: null }
@@ -208,6 +290,22 @@ export function buildApiMock(pathname, method = 'GET') {
       }
     }
   }
+  if (pathname === '/api/analytics/product/rank') {
+    return {
+      ok: true,
+      data: {
+        rows: Array.from({ length: 10 }, (_, i) => ({
+          rank: i + 1,
+          name: `畅销套餐组合第${i + 1}期`,
+          orders: 3200 - i * 210,
+          gmv: 468000 - i * 31000
+        })),
+        total: 10,
+        page: 1,
+        page_size: 20
+      }
+    }
+  }
   if (pathname === '/api/analytics/own-magazines') {
     return {
       ok: true,
@@ -231,6 +329,32 @@ export function buildApiMock(pathname, method = 'GET') {
         semester_retention: ['2024春', '2024秋', '2025春', '2025秋', '2026春', '2026秋', '2027春'].map((s, i) => ({
           semester: s, prev_semester: '上学期', ongoing: i === 6, prev_users: 28000, cur_users: 31000, retained_users: 12400 + i * 300, other_users: 18600, retention_rate: 44.2 + i
         }))
+      }
+    }
+  }
+  if (pathname === '/api/analytics/user/frequency') {
+    return {
+      ok: true,
+      data: {
+        scope: 'period',
+        period: { days: 90, start: '2026-09-26', end: '2026-12-25' },
+        total_users: 198000,
+        active_users: 42000,
+        repeat_users: 13200,
+        repeat_rate: 31.43,
+        total_orders: 67950,
+        total_gmv: 9954675,
+        buckets: [
+          { sort_order: 1, bucket: '1次', users: 28800, share_users: 68.57, orders: 28800, share_orders: 42.38, gmv: 4219200, share_gmv: 42.38, avg_gmv_per_user: 146.5 },
+          { sort_order: 2, bucket: '2次', users: 7200, share_users: 17.14, orders: 14400, share_orders: 21.19, gmv: 2109600, share_gmv: 21.19, avg_gmv_per_user: 293.0 },
+          { sort_order: 3, bucket: '3次', users: 3100, share_users: 7.38, orders: 9300, share_orders: 13.69, gmv: 1362450, share_gmv: 13.69, avg_gmv_per_user: 439.5 },
+          { sort_order: 4, bucket: '4次', users: 1400, share_users: 3.33, orders: 5600, share_orders: 8.24, gmv: 820400, share_gmv: 8.24, avg_gmv_per_user: 586.0 },
+          { sort_order: 5, bucket: '5次', users: 700, share_users: 1.67, orders: 3500, share_orders: 5.15, gmv: 512750, share_gmv: 5.15, avg_gmv_per_user: 732.5 },
+          { sort_order: 6, bucket: '6-10次', users: 650, share_users: 1.55, orders: 4550, share_orders: 6.7, gmv: 666575, share_gmv: 6.7, avg_gmv_per_user: 1025.5 },
+          { sort_order: 7, bucket: '10次以上', users: 150, share_users: 0.36, orders: 1800, share_orders: 2.65, gmv: 263700, share_gmv: 2.65, avg_gmv_per_user: 1758.0 }
+        ],
+        updated_at: '2026-12-25 02:05:00',
+        source: 'snapshot'
       }
     }
   }
@@ -264,6 +388,25 @@ export function buildApiMock(pathname, method = 'GET') {
   }
   if (pathname === '/api/analytics/region/cities') {
     return { ok: true, data: [{ city_name: '杭州市', gmv: 420000, orders: 2400 }, { city_name: '宁波市', gmv: 310000, orders: 1850 }] }
+  }
+  if (pathname === '/api/analytics/region/rank') {
+    const names = ['浙江省', '江苏省', '广东省', '山东省', '四川省', '河南省', '湖北省', '福建省', '安徽省', '湖南省']
+    return {
+      ok: true,
+      data: {
+        rows: names.map((pname, i) => ({
+          rank: i + 1,
+          province_id: i + 1,
+          province_name: pname,
+          orders: 9000 - i * 420,
+          gmv: 1450000 - i * 68000,
+          share: Number((18.5 - i * 1.1).toFixed(1))
+        })),
+        total: names.length,
+        page: 1,
+        page_size: 20
+      }
+    }
   }
   if (pathname === '/api/analytics/channel') {
     return { ok: true, data: { channels: sampleChannels, refund_summary: { orders: 20000, refund_orders: 45, refund_amount: 6420, refund_rate: 0.23 }, refund_trend: sampleTrend } }
@@ -305,6 +448,22 @@ export function buildApiMock(pathname, method = 'GET') {
       }
     }
   }
+  if (pathname === '/api/analytics/subscription/schools') {
+    return { ok: true, data: { rows: sampleSchools, total: sampleSchools.length, page: 1, page_size: 20 } }
+  }
+  if (pathname === '/api/analytics/unrenewed/page') {
+    const rows = Array.from({ length: 5 }, (_, i) => ({
+      uid: 9000 + i,
+      school_id: 100 + i,
+      school_name: i === 0 ? LONG_SCHOOL : `续订学校_${i}`,
+      province_name: '浙江省',
+      city_name: '杭州市',
+      grade_name: '三年级',
+      expire_end: '2026-09-30',
+      mobile: `138****000${i}`
+    }))
+    return { ok: true, data: { month: '2026-09', rows, total: rows.length, page: 1, page_size: 20 } }
+  }
   if (pathname === '/api/analytics/pay') {
     return {
       ok: true,
@@ -332,6 +491,19 @@ export function buildApiMock(pathname, method = 'GET') {
       }
     }
   }
+  if (pathname === '/api/analytics/unpaid/page') {
+    const rows = Array.from({ length: 6 }, (_, i) => ({
+      order_no: `ORD2026122500000000000${i}`,
+      created_at: '2026-12-25 08:30:00',
+      amount: 158,
+      channel: i % 2 === 0 ? '农行' : '连连',
+      school_name: i === 0 ? LONG_SCHOOL : `学校_${i + 1}`,
+      grade_name: '五年级',
+      pack_title: '2026秋季全学科订阅超长套餐标题示例',
+      mobile: `139****100${i}`
+    }))
+    return { ok: true, data: { rows, total: rows.length, page: 1, page_size: 20 } }
+  }
   if (pathname === '/api/analytics/school') {
     return {
       ok: true,
@@ -340,6 +512,9 @@ export function buildApiMock(pathname, method = 'GET') {
         schools: sampleSchools
       }
     }
+  }
+  if (pathname === '/api/analytics/schools') {
+    return { ok: true, data: { rows: sampleSchools, total: sampleSchools.length, page: 1, page_size: 20 } }
   }
   if (pathname === '/api/analytics/school/detail') {
     return {
@@ -353,17 +528,16 @@ export function buildApiMock(pathname, method = 'GET') {
     }
   }
   if (pathname === '/api/targets') {
-    return {
-      ok: true,
-      data: {
-        month: '2026-12',
-        time_progress: 80.6,
-        elapsed_days: 25,
-        days_in_month: 31,
-        orders: { key: 'orders', label: '月度订单数', has_target: true, actual: 22400, target: 28000, completion: 80.0, gap: 5600, projected: 27776, updated_by: 'admin', updated_at: '2026-12-01' },
-        gmv: { key: 'gmv', label: '月度 GMV', has_target: true, actual: 3420000, target: 4000000, completion: 85.5, gap: 580000, projected: 4240800, updated_by: 'admin', updated_at: '2026-12-01' }
-      }
+    const targetData = {
+      month: '2026-12',
+      time_progress: 80.6,
+      elapsed_days: 25,
+      days_in_month: 31,
+      orders: { key: 'orders', label: '月度订单数', has_target: true, actual: 22400, target: 28000, completion: 80.0, gap: 5600, projected: 27776, updated_by: 'admin', updated_at: '2026-12-01' },
+      gmv: { key: 'gmv', label: '月度 GMV', has_target: true, actual: 3420000, target: 4000000, completion: 85.5, gap: 580000, projected: 4240800, updated_by: 'admin', updated_at: '2026-12-01' }
     }
+    if (method === 'POST') return { ok: true, data: targetData }
+    return { ok: true, data: targetData }
   }
   if (pathname === '/api/analytics/alerts') {
     return {
@@ -395,14 +569,40 @@ export function buildApiMock(pathname, method = 'GET') {
     return {
       ok: true,
       data: {
-        all_ok: true,
         check_date: '2026-12-24',
+        checked: 1,
+        passed: 1,
+        all_ok: true,
         checks: [{ check_name: '订单总量对账', wide_value: 1480, live_value: 1480, diff_value: 0, ok: true, checked_at: '2026-12-25 02:05:00' }]
+      }
+    }
+  }
+  if (pathname === '/api/dq/run' && method === 'POST') {
+    return {
+      ok: true,
+      data: {
+        check_date: '2026-12-24',
+        checked: 1,
+        passed: 1,
+        checks: [{ check_name: '订单总量对账', wide_value: 1480, live_value: 1480, diff_value: 0, ok: true }]
       }
     }
   }
   if (pathname === '/api/reports/list') {
     return { ok: true, reports: [{ file: 'qrzd_weekly_report_20261221_长文件名校验.xlsx', kind: 'weekly', size: 245760, mtime: '2026-12-21 08:00:00' }] }
+  }
+  if (pathname === '/api/reports/generate' && method === 'POST') {
+    return {
+      ok: true,
+      data: {
+        kind: 'weekly',
+        file: '经营周报_20261224.xlsx',
+        size: 245760,
+        start: '2026-12-18',
+        end: '2026-12-24',
+        generated_at: '2026-12-25 09:35:00'
+      }
+    }
   }
   if (pathname === '/api/scheduler/status') {
     return {
@@ -422,6 +622,17 @@ export function buildApiMock(pathname, method = 'GET') {
     return {
       ok: true,
       logs: [{ id: 1, created_at: '2026-12-25 09:00:00', username: 'ci_admin', role: 'admin', method: 'POST', path: '/api/ops/followups', query: 'entity_type=silent_merchant&entity_key=SM2026001', status_code: 200, ip: '127.0.0.1' }]
+    }
+  }
+  if (pathname === '/api/audit/page') {
+    return {
+      ok: true,
+      data: {
+        rows: [{ id: 1, created_at: '2026-12-25 09:00:00', username: 'ci_admin', role: 'admin', method: 'POST', path: '/api/ops/followups', query: 'entity_type=silent_merchant&entity_key=SM2026001', status_code: 200, ip: '127.0.0.1' }],
+        total: 1,
+        page: 1,
+        page_size: 20
+      }
     }
   }
   if (pathname === '/api/ops/followups') {

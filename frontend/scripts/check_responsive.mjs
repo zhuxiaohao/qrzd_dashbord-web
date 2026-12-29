@@ -21,7 +21,7 @@ const VIEWPORTS = [
 const AUTH_ROUTES = [
   'dashboard', 'business', 'annual', 'product', 'own_magazines',
   'user', 'region', 'channel', 'subscription', 'pay', 'school',
-  'targets', 'screen', 'platform', 'silent_merchants',
+  'targets', 'screen', 'platform', 'silent_merchants', 'users',
   'tax', 'detail', 'finance'
 ]
 
@@ -38,8 +38,8 @@ async function waitForServer(url, timeoutMs = 15000) {
 }
 
 function startPreviewServer() {
-  const bin = process.platform === 'win32' ? 'npx.cmd' : 'npx'
-  return spawn(bin, ['vite', 'preview', '--host', '127.0.0.1', '--port', String(PREVIEW_PORT), '--strictPort'], {
+  const viteBin = path.resolve(process.cwd(), 'node_modules', 'vite', 'bin', 'vite.js')
+  return spawn(process.execPath, [viteBin, 'preview', '--host', '127.0.0.1', '--port', String(PREVIEW_PORT), '--strictPort'], {
     stdio: 'pipe',
     env: process.env
   })
@@ -163,7 +163,7 @@ async function main() {
     console.error(`\n共发现 ${failures.length} 处巡检失败！截图已输出至 ${SCREENSHOT_DIR}`)
     process.exit(1)
   }
-  console.log('\n全站 19 路由 × 6 档视口巡检全部通过！')
+  console.log(`\n全站 ${AUTH_ROUTES.length} 路由 × ${VIEWPORTS.length} 档视口巡检全部通过！`)
 }
 
 main().catch((err) => {
