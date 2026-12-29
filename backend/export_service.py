@@ -420,7 +420,7 @@ def _build_silent_merchants(days, start=None, end=None, q="", channel="", level=
     ws = wb.active
     ws.title = "沉默商户"
     headers = ["商户号", "商户名称", "渠道", "最后下单日期", "沉默天数", "风险等级",
-               "近90天订单", "近90天GMV", "累计订单", "累计GMV"]
+               "近90天订单数", "近90天GMV(元)", "累计订单数", "累计GMV(元)"]
     rows = []
     for r in d["rows"]:
         rows.append([

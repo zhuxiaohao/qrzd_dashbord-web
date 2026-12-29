@@ -213,6 +213,19 @@ class TestPolishE2c3ead9(unittest.TestCase):
             ("排名", "学校ID", "学校", "省", "市", "订单数", "GMV(元)", "GMV占比(%)", "退款订单数", "退款率(%)"),
         )
 
+        fake_silent = {
+            "summary": {"total": 0, "warn": 0, "high": 0, "danger": 0, "max_days": 0},
+            "rows": [],
+        }
+        with patch.object(stats_service, "get_silent_merchants_all", return_value=fake_silent):
+            buf_sm, _ = export_service._build_silent_merchants(90)
+        wb_sm = load_workbook(io.BytesIO(buf_sm))
+        self.assertEqual(
+            list(wb_sm["沉默商户"].iter_rows(values_only=True))[0],
+            ("商户号", "商户名称", "渠道", "最后下单日期", "沉默天数", "风险等级",
+             "近90天订单数", "近90天GMV(元)", "累计订单数", "累计GMV(元)"),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
