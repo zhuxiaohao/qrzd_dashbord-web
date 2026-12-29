@@ -2475,7 +2475,7 @@ def get_screen_data():
 
 
 # ==============================================================================
-# 六、订阅到期续订（账号 uid 口径）
+# 六、订阅期满续订（账号 uid 口径）
 #   - 到期批次 = 有效订单中存在 provide_end_time 的账号，按 到期月 归批
 #   - 续订     = 该账号在本批最后下单之后、且不晚于 到期日 + 90 天内又有有效订单
 #   - 说明: child_id 在 2025 年后基本每单唯一，不作为续订标识，统一用 uid
@@ -2586,7 +2586,7 @@ def get_subscription_analytics(days=365, start=None, end=None):
         """, (s_m, e_m))
         by_school = [{
             "school_id": r["school_id"],
-            "school_name": r["school_name"] or f"学校#{r['school_id']}",
+            "school_name": r["school_name"] or (f"学校#{r['school_id']}" if r.get("school_id") else "未知学校"),
             "province_name": r["province_name"] or "",
             "city_name": r["city_name"] or "",
             "expired_users": _num(r["expired_users"]),
@@ -2677,7 +2677,7 @@ def get_unrenewed_accounts(month, limit=200):
             out.append({
                 "uid": r["uid"],
                 "school_id": r["school_id"],
-                "school_name": r["school_name"] or f"学校#{r['school_id']}",
+                "school_name": r["school_name"] or (f"学校#{r['school_id']}" if r.get("school_id") else "未知学校"),
                 "province_name": r["province_name"] or "",
                 "city_name": r["city_name"] or "",
                 "grade_name": r["grade_name"] or "",
@@ -2861,7 +2861,7 @@ def get_school_analytics(days=90, start=None, end=None, limit=20):
             schools.append({
                 "rank": i + 1,
                 "school_id": r["school_id"],
-                "school_name": r["school_name"] or f"学校#{r['school_id']}",
+                "school_name": r["school_name"] or (f"学校#{r['school_id']}" if r.get("school_id") else "未知学校"),
                 "province_name": r["province_name"] or "",
                 "city_name": r["city_name"] or "",
                 "orders": o,
@@ -2983,7 +2983,7 @@ def get_school_detail(school_id, days=90, start=None, end=None):
             "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         }
 
-    return _cache(f"school_detail:{school_id}:{start}:{end}", TTL_HISTORY, compute)
+    return _cache(f"school_detail:{school_id}:{start}:{end}", TTL_TODAY if end >= date.today() else TTL_HISTORY, compute)
 
 
 # ==============================================================================
@@ -3019,10 +3019,10 @@ def get_forecast(months=3):
             if all(prev):
                 po = sum(x["orders"] for x in prev)
                 pg = sum(x["gmv"] for x in prev)
-                if po:
-                    factor_o = sum(x["orders"] for x in last3) / po
-                if pg:
-                    factor_g = sum(x["gmv"] for x in last3) / pg
+                if po and po >= 10:
+                    factor_o = max(0.2, min(5.0, sum(x["orders"] for x in last3) / po))
+                if pg and pg >= 100:
+                    factor_g = max(0.2, min(5.0, sum(x["gmv"] for x in last3) / pg))
 
         forecasts = []
         y, m = today.year, today.month
@@ -3036,7 +3036,7 @@ def get_forecast(months=3):
             if base:
                 fo = int(round(base["orders"] * factor_o))
                 fg = round(base["gmv"] * factor_g, 2)
-                basis = f"去年同期({prev_year_month(fm)}) × 同比系数 {factor_o:.2f}"
+                basis = f"去年同期({prev_year_month(fm)}) × 同比系数(订单 {factor_o:.2f} / GMV {factor_g:.2f})"
             else:
                 r3 = full[-3:] if full else []
                 fo = int(round(sum(x["orders"] for x in r3) / len(r3))) if r3 else 0
@@ -3163,7 +3163,7 @@ def get_target_progress(month=None):
             "elapsed_days": elapsed,
             "time_progress": round(elapsed / days_in_month * 100, 2) if days_in_month else 0.0,
             "orders": item("orders", act["orders"], "订单数"),
-            "gmv": item("gmv", act["gmv"], "销售额 (GMV)"),
+            "gmv": item("gmv", act["gmv"], "GMV"),
             "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         }
 
@@ -3249,10 +3249,10 @@ def get_alerts():
             "SELECT SUM(orders_total) t, SUM(orders_paid) p FROM qrzd_stats_pay_funnel WHERE channel = 0 AND stat_date BETWEEN %s AND %s",
             (y - timedelta(days=36), y - timedelta(days=7)),
         )
-        t7, t30 = _num(r7.get("t")), _num(r30.get("t"))
+        t7, t30 = float(_num(r7.get("t"))), float(_num(r30.get("t")))
         if t7 and t30:
-            c7 = _num(r7.get("p")) / t7 * 100
-            c30 = _num(r30.get("p")) / t30 * 100
+            c7 = float(_num(r7.get("p"))) / t7 * 100
+            c30 = float(_num(r30.get("p"))) / t30 * 100
             if c7 < c30 - 1.5:
                 alerts.append({
                     "level": "warn", "category": "支付",
@@ -3270,10 +3270,10 @@ def get_alerts():
             "SELECT SUM(orders) o, SUM(refund_orders) ro FROM qrzd_stats_daily WHERE channel = 0 AND stat_date BETWEEN %s AND %s",
             (y - timedelta(days=96), y - timedelta(days=7)),
         )
-        o7, o90 = _num(rr7.get("o")), _num(rr90.get("o"))
+        o7, o90 = float(_num(rr7.get("o"))), float(_num(rr90.get("o")))
         if o7 and o90:
-            rate7 = _num(rr7.get("ro")) / o7 * 100
-            rate90 = _num(rr90.get("ro")) / o90 * 100
+            rate7 = float(_num(rr7.get("ro"))) / o7 * 100
+            rate90 = float(_num(rr90.get("ro"))) / o90 * 100
             if rate7 > max(0.5, rate90 * 1.5):
                 alerts.append({
                     "level": "warn", "category": "退款",
@@ -3320,7 +3320,7 @@ def get_alerts():
         )
         lm = next((r for r in mrows if _num(r["ex"]) >= 1000 and _sub_mature(r["expire_month"])), None)
         if lm:
-            rate = _num(lm["rn"]) / _num(lm["ex"]) * 100
+            rate = float(_num(lm["rn"])) / float(_num(lm["ex"])) * 100
             if rate < 25:
                 alerts.append({
                     "level": "warn", "category": "续订",
@@ -3516,7 +3516,7 @@ def get_rfm_analysis(days=RFM_DEFAULT_DAYS):
                 return snap
         return _rfm_compute_live(days)
 
-    return _cache(f"rfm:{days}", TTL_HEAVY, compute)
+    return _cache(f"rfm:{days}", lambda v: TTL_HEAVY if (v and v.get("users")) else 0, compute)
 
 
 def write_rfm_snapshot(days_list=(RFM_DEFAULT_DAYS,)):
@@ -3650,7 +3650,7 @@ def get_schools_page(days=90, start=None, end=None, page=1, page_size=20, q=""):
             out.append({
                 "rank": idx,
                 "school_id": r["school_id"],
-                "school_name": r["school_name"] or f"学校#{r['school_id']}",
+                "school_name": r["school_name"] or (f"学校#{r['school_id']}" if r.get("school_id") else "未知学校"),
                 "province_name": r["province_name"] or "",
                 "city_name": r["city_name"] or "",
                 "orders": o,
@@ -3773,7 +3773,7 @@ def _own_magazine_group(name):
 
 
 def get_own_magazines_analytics(days=90, start=None, end=None):
-    """公司自研 8 个杂志系列的真实销量 / 销售额 / 占比 / 每日趋势 / 商品名明细。
+    """公司自研 8 个杂志系列的真实销量 / GMV / 占比 / 每日趋势 / 商品名明细。
 
     数据源：订单明细 qrzd_trade_detail（每行=订单内一个商品），口径与全站一致
     （status=0 AND trade_status IN (2,3,4,5,9,14)）。历史读预聚合日宽表
@@ -3897,7 +3897,7 @@ def get_own_magazines_analytics(days=90, start=None, end=None):
             "breakdown": names,
             # 当日实时明细混入后数据已含今天，口径日期需标为今天；历史区间保持 T-1
             "data_as_of": (today if s <= today <= e else today - timedelta(days=1)).isoformat(),
-            "note": "口径：订单明细（每个商品单独计销量/销售额），与全站有效交易状态一致；库内「漫话国学」归入漫画国学、「看图说画」归入看图说话（含注音版与组合包）。",
+            "note": "口径：订单明细（每个商品单独计销量/GMV），与全站有效交易状态一致；库内「漫话国学」归入漫画国学、「看图说画」归入看图说话（含注音版与组合包）。",
         }
 
     return _cache(cache_key, TTL_TODAY, load)
@@ -3975,7 +3975,7 @@ def get_subscription_schools_page(days=365, start=None, end=None, page=1, page_s
             out.append({
                 "rank": idx,
                 "school_id": r["school_id"],
-                "school_name": r["school_name"] or f"学校#{r['school_id']}",
+                "school_name": r["school_name"] or (f"学校#{r['school_id']}" if r.get("school_id") else "未知学校"),
                 "province_name": r["province_name"] or "",
                 "city_name": r["city_name"] or "",
                 "expired_users": ex,
@@ -4093,7 +4093,7 @@ def get_unrenewed_accounts_page(month, page=1, page_size=20, q=""):
         return [{
             "uid": r["uid"],
             "school_id": r["school_id"],
-            "school_name": r["school_name"] or f"学校#{r['school_id']}",
+            "school_name": r["school_name"] or (f"学校#{r['school_id']}" if r.get("school_id") else "未知学校"),
             "province_name": r["province_name"] or "",
             "city_name": r["city_name"] or "",
             "grade_name": r["grade_name"] or "",
@@ -4194,7 +4194,7 @@ def _load_silent_merchants_filtered(q="", channel="", level="", min_days=30):
         out.sort(key=lambda x: (-x["silent_days"], -x["gmv90"]))
         return out
 
-    rows = _cache(f"silent_merchants:{min_days}", TTL_HISTORY, load_all)
+    rows = _cache(f"silent_merchants:{date.today()}:{min_days}", TTL_HISTORY, load_all)
     ch_f = (channel or "").strip().lower()
     if ch_f:
         if ch_f not in ("abc", "llpay"):

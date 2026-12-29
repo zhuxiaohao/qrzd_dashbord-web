@@ -142,10 +142,10 @@ def _build_user(days, start=None, end=None):
     rows = [
         ["历史累计总用户数", s.get("total_users", 0), "全历史首单去重", ""],
         ["下单用户数", s["period_users"], "环比(%)", c.get("period_users")],
-        ["新客数", s["new_users"], "环比(%)", c.get("new_users")],
-        ["老客数", s["old_users"], "环比(%)", c.get("old_users")],
+        ["新订用户数", s["new_users"], "环比(%)", c.get("new_users")],
+        ["历史用户数", s["old_users"], "环比(%)", c.get("old_users")],
         ["复购用户数", s["repeat_users"], "", ""],
-        ["复购率(%)", s["repurchase_rate"], "环比(%)", c.get("repurchase_rate")],
+        ["周期内多单率(%)", s["repurchase_rate"], "环比(%)", c.get("repurchase_rate")],
         ["订单数", s["orders"], "", ""],
         ["GMV(元)", s["gmv"], "", ""],
         ["人均订单数", s["orders_per_user"], "", ""],
@@ -153,11 +153,11 @@ def _build_user(days, start=None, end=None):
     ]
     _style_sheet(ws, ["指标", "数值", "说明", "环比"], rows)
 
-    ws2 = wb.create_sheet("新增用户趋势")
-    _style_sheet(ws2, ["日期", "新增用户数"],
+    ws2 = wb.create_sheet("新订用户趋势")
+    _style_sheet(ws2, ["日期", "新订用户数"],
                  [[r["date"], r["new_users"]] for r in d["new_user_trend"]])
 
-    ws3 = wb.create_sheet("学期跨期留存")
+    ws3 = wb.create_sheet("跨学期留存率")
     _style_sheet(
         ws3,
         ["学期", "对比上学期", "上学期用户数", "本学期下单用户数", "上学期老客留存数", "跨学期留存率(%)", "状态"],
@@ -449,7 +449,7 @@ def _build_own_magazines(days=90, start=None, end=None):
     ws.title = "系列汇总"
     _style_sheet(
         ws,
-        ["自研杂志系列", "销量(册)", "明细行数", "销售额(元)", "销量占比(%)", "销售额占比(%)", "商品名数"],
+        ["自研杂志系列", "销量(册)", "明细行数", "GMV(元)", "销量占比(%)", "GMV占比(%)", "商品名数"],
         [[r["label"], r["quantity"], r["orders"], r["gmv"],
           r["order_share"], r["gmv_share"], len(r.get("names") or [])]
          for r in d.get("items") or []],
@@ -458,7 +458,7 @@ def _build_own_magazines(days=90, start=None, end=None):
     ws2 = wb.create_sheet("每日趋势")
     _style_sheet(
         ws2,
-        ["日期", "销量(册)", "明细行数", "销售额(元)"],
+        ["日期", "销量(册)", "明细行数", "GMV(元)"],
         [[r["date"], r["quantity"], r.get("orders", 0), r.get("gmv", 0)]
          for r in d.get("trend") or []],
     )
@@ -467,7 +467,7 @@ def _build_own_magazines(days=90, start=None, end=None):
     label_map = {it["key"]: it["label"] for it in (d.get("items") or [])}
     _style_sheet(
         ws3,
-        ["系列", "订单明细商品名称", "销量(册)", "明细行数", "销售额(元)"],
+        ["系列", "订单明细商品名称", "销量(册)", "明细行数", "GMV(元)"],
         [[label_map.get(r["group"], r["group"]), r["name"], r["quantity"], r["orders"], r["gmv"]]
          for r in d.get("breakdown") or []],
     )

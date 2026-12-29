@@ -225,6 +225,64 @@ def sanitize_spreadsheet_cell(val):
     return val
 
 
+def split_sql_statements(raw: str) -> list:
+    """状态机切分 SQL 语句：安全处理单/双引号转义、反引号、行内 -- 与 /* */ 注释。"""
+    stmts = []
+    buf = []
+    i = 0
+    n = len(raw)
+    in_quote = None
+    while i < n:
+        ch = raw[i]
+        nxt = raw[i + 1] if i + 1 < n else ""
+        if in_quote:
+            buf.append(ch)
+            if ch == "\\" and in_quote != "`" and i + 1 < n:
+                buf.append(nxt)
+                i += 2
+                continue
+            if ch == in_quote:
+                if nxt == in_quote:
+                    buf.append(nxt)
+                    i += 2
+                    continue
+                in_quote = None
+            i += 1
+            continue
+        if ch == "-" and nxt == "-" and (i + 2 >= n or raw[i + 2] in (" ", "\t", "\r", "\n")):
+            nl = raw.find("\n", i)
+            if nl == -1:
+                break
+            buf.append("\n")
+            i = nl + 1
+            continue
+        if ch == "/" and nxt == "*":
+            end = raw.find("*/", i + 2)
+            if end == -1:
+                break
+            buf.append(" ")
+            i = end + 2
+            continue
+        if ch in ("'", '"', "`"):
+            in_quote = ch
+            buf.append(ch)
+            i += 1
+            continue
+        if ch == ";":
+            stmt = "".join(buf).strip()
+            if stmt:
+                stmts.append(stmt)
+            buf = []
+            i += 1
+            continue
+        buf.append(ch)
+        i += 1
+    tail = "".join(buf).strip()
+    if tail:
+        stmts.append(tail)
+    return stmts
+
+
 def safe_filename_segment(text, max_len=80):
     """BE-08：清洗商户名/商户号，消除路径穿越与非法字符。"""
     cleaned = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', '_', str(text or '').strip())
@@ -1014,8 +1072,8 @@ def export_finance_fixed_merchants(start_date, end_date, db_config=DB_CONFIG, ou
                 no AS `订单编号`,
                 receipt AS `订单金额`,
                 refund_fee AS `退款金额`,
-                (receipt - IFNULL(refund_fee, 0)) - ROUND((receipt - IFNULL(refund_fee, 0)) * 0.01, 2) AS `商户金额`,
-                ROUND((receipt - IFNULL(refund_fee, 0)) * 0.01, 2) AS `平台服务费`,
+                CAST((receipt - IFNULL(refund_fee, 0)) - ROUND((receipt - IFNULL(refund_fee, 0)) * 0.01, 2) AS DECIMAL(18,2)) AS `商户金额`,
+                CAST(ROUND((receipt - IFNULL(refund_fee, 0)) * 0.01, 2) AS DECIMAL(18,2)) AS `平台服务费`,
                 created_at AS `订单时间`
             FROM qrzd_trade
             WHERE `status` = 0
@@ -1033,8 +1091,8 @@ def export_finance_fixed_merchants(start_date, end_date, db_config=DB_CONFIG, ou
                 t.no           AS `订单编号`,
                 t.receipt      AS `订单金额`,
                 t.refund_fee   AS `退款金额`,
-                (t.receipt - IFNULL(t.refund_fee, 0)) - ROUND((t.receipt - IFNULL(t.refund_fee, 0)) * 0.01, 2) AS `商户金额`,
-                ROUND((t.receipt - IFNULL(t.refund_fee, 0)) * 0.01, 2) AS `平台服务费`,
+                CAST((t.receipt - IFNULL(t.refund_fee, 0)) - ROUND((t.receipt - IFNULL(t.refund_fee, 0)) * 0.01, 2) AS DECIMAL(18,2)) AS `商户金额`,
+                CAST(ROUND((t.receipt - IFNULL(t.refund_fee, 0)) * 0.01, 2) AS DECIMAL(18,2)) AS `平台服务费`,
                 wd.created_at  AS `提款单时间`,
                 t.created_at   AS `订单时间`
             FROM qrzd_with_draw_llpay wd
@@ -1060,7 +1118,7 @@ def export_finance_fixed_merchants(start_date, end_date, db_config=DB_CONFIG, ou
                 t.trade_status AS `订单状态`,
                 t.receipt AS `订单金额`,
                 IFNULL(t.refund_fee, 0) AS `退款金额`,
-                (t.receipt - IFNULL(t.refund_fee, 0)) - ROUND((t.receipt - IFNULL(t.refund_fee, 0)) * 0.01, 2) AS `退款后净额`,
+                CAST((t.receipt - IFNULL(t.refund_fee, 0)) - ROUND((t.receipt - IFNULL(t.refund_fee, 0)) * 0.01, 2) AS DECIMAL(18,2)) AS `退款后商户金额`,
                 CASE WHEN t.trade_status IN (2, 3, 4, 5, 9, 14) THEN '是' ELSE '否' END AS `是否计入报表明细`,
                 wd.created_at AS `提款单时间`,
                 t.created_at  AS `订单时间`,
@@ -1097,7 +1155,14 @@ def export_finance_fixed_merchants(start_date, end_date, db_config=DB_CONFIG, ou
         total_steps = len(targets) + sum(1 for m in targets if m.get('abc_id'))
         step_cur = 0
         success_files = 0
+        failed_files = 0
         empty_dirs = 0
+
+        def _apply_exact_split(frame):
+            splits = [split_amount_exact(r, rf) for r, rf in zip(frame['订单金额'], frame['退款金额'])]
+            frame['商户金额'] = [float(m_amt) for m_amt, _fee in splits]
+            frame['平台服务费'] = [float(fee) for _m_amt, fee in splits]
+            return frame
 
         for m in targets:
             m_name = m['merchant_name']
@@ -1131,7 +1196,7 @@ def export_finance_fixed_merchants(start_date, end_date, db_config=DB_CONFIG, ou
                     log(f"  [-] [农行] {m_name} 暂无数据，已按要求创建空文件夹: {empty_folder_name}")
                 else:
                     out_file = os.path.join(output_dir, f"农行-财务对账单-{safe_name}-{abc_id}.xlsx")
-                    df = pd.DataFrame(abc_trades)
+                    df = _apply_exact_split(pd.DataFrame(abc_trades))
                     ca = _channel_adapters()
                     if ca.write_detail_excel(out_file, df, '订单时间', log=log,
                                              split_by_month=split_by_month, sheet_title="订单明细",
@@ -1139,6 +1204,7 @@ def export_finance_fixed_merchants(start_date, end_date, db_config=DB_CONFIG, ou
                         success_files += 1
                         log(f"  [+] [农行] {m_name} 导出完成: {os.path.basename(out_file)} (共 {len(df)} 笔流水)")
                     else:
+                        failed_files += 1
                         log(f"  [!] [农行] 导出商户 {m_name} 失败")
             else:
                 log(f"  [=] [农行] {m_name} 未配置农行商户号，跳过农行渠道（仅连连）")
@@ -1167,7 +1233,7 @@ def export_finance_fixed_merchants(start_date, end_date, db_config=DB_CONFIG, ou
                 log(f"  [-] [连连] {m_name} 暂无数据，已按要求创建空文件夹: {empty_folder_name}")
             else:
                 out_file = os.path.join(output_dir, f"连连-财务对账单-{safe_name}-{llpay_id}.xlsx")
-                df_ll = pd.DataFrame(ll_trades)
+                df_ll = _apply_exact_split(pd.DataFrame(ll_trades))
                 ca = _channel_adapters()
 
                 def _llpay_extras(writer, _conn=conn, _df=df_ll, _id=llpay_id, _name=m_name):
@@ -1181,20 +1247,23 @@ def export_finance_fixed_merchants(start_date, end_date, db_config=DB_CONFIG, ou
                             draw_rows = cur.fetchall()
 
                         if refund_rows:
-                            ca._sanitize_df_cells(pd.DataFrame(refund_rows)).to_excel(writer, sheet_name="退款明细", index=False)
+                            df_ref = pd.DataFrame(refund_rows)
+                            if '退款后商户金额' in df_ref.columns:
+                                df_ref['退款后商户金额'] = [float(split_amount_exact(r, rf)[0]) for r, rf in zip(df_ref['订单金额'], df_ref['退款金额'])]
+                            ca._sanitize_df_cells(df_ref).to_excel(writer, sheet_name="退款明细", index=False)
                         else:
                             ca._sanitize_df_cells(pd.DataFrame([{'说明': '本期间内该商户提款单关联订单无退款记录'}])).to_excel(
                                 writer, sheet_name="退款明细", index=False)
 
                         if draw_rows:
                             df_draw = pd.DataFrame(draw_rows)
-                            merchant_by_bill = _df.groupby('提款单号')['商户金额'].sum().to_dict()
+                            merchant_by_bill = {k: ca._dec_sum(g['商户金额']) for k, g in _df.groupby('提款单号')}
                             full_refund_by_bill = {}
                             if refund_rows:
                                 df_full = pd.DataFrame(refund_rows)
                                 df_full = df_full[df_full['退款类型'] == '全额退款']
                                 if not df_full.empty:
-                                    full_refund_by_bill = df_full.groupby('提款单号')['订单金额'].sum().to_dict()
+                                    full_refund_by_bill = {k: ca._dec_sum(g['订单金额']) for k, g in df_full.groupby('提款单号')}
 
                             recon_rows = []
                             def _q2(v):
@@ -1227,12 +1296,13 @@ def export_finance_fixed_merchants(start_date, end_date, db_config=DB_CONFIG, ou
                                         '打款差额(提款单-实际打款)']
                             total_row = {'提款单号': '总计', '提款单时间': ''}
                             total_row.update({
-                                c: float(sum((Decimal(str(x[c])) for x in recon_rows), Decimal('0.00')).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))
+                                c: float(sum((_to_dec(x[c]) for x in recon_rows), Decimal('0.00')).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))
                                 for c in num_cols
                             })
                             ca._sanitize_df_cells(pd.DataFrame(recon_rows + [total_row])).to_excel(writer, sheet_name="提款金额对账", index=False)
                     except Exception as ex:
                         log(f"    [!] [连连] {_name} 生成退款明细/对账附表失败: {ex}")
+                        raise
 
                 if ca.write_detail_excel(out_file, df_ll, '提款单时间', log=log,
                                          split_by_month=split_by_month, sheet_title="提款明细",
@@ -1240,8 +1310,12 @@ def export_finance_fixed_merchants(start_date, end_date, db_config=DB_CONFIG, ou
                     success_files += 1
                     log(f"  [+] [连连] {m_name} 导出完成: {os.path.basename(out_file)} (共 {len(df_ll)} 笔流水)")
                 else:
+                    failed_files += 1
                     log(f"  [!] [连连] 导出商户 {m_name} 失败")
 
+        if failed_files > 0:
+            log(f"[WARN] 财务双渠道对账导出存在 {failed_files} 个失败文件（已生成 {success_files} 个，无数据归档 {empty_dirs} 个）")
+            return False
         log(f"[SUCCESS] 财务双渠道对账导出完成！共生成 {success_files} 个对账表，创建 {empty_dirs} 个无数据归档文件夹。")
         return True
     finally:

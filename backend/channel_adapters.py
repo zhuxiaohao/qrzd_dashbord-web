@@ -16,7 +16,7 @@
 import json
 import os
 from datetime import datetime
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, ROUND_HALF_UP, InvalidOperation
 
 import pandas as pd
 
@@ -41,12 +41,23 @@ def _safe_json_loads(raw, label="", log=print):
 
 
 def _dec_sum(series):
-    """Decimal 精确求和并四舍五入到分，避免二进制浮点累计尾差。"""
+    """Decimal 精确求和并四舍五入到分，过滤 NaN/Inf/非法字符串，避免浮点尾差。"""
     total = Decimal("0.00")
     for v in series:
-        if v is None or pd.isna(v):
+        if v is None:
             continue
-        total += Decimal(str(v))
+        try:
+            if pd.isna(v):
+                continue
+        except (TypeError, ValueError):
+            pass
+        try:
+            d = Decimal(str(v).strip())
+        except (InvalidOperation, ValueError, TypeError):
+            continue
+        if not d.is_finite():
+            continue
+        total += d
     return total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
@@ -86,11 +97,17 @@ def write_detail_sheets(writer, df, time_col, split_by_month=True, sheet_title="
         sum_df = pd.DataFrame(summary_rows)
         if summary_total and not sum_df.empty:
             total_row = {labels["month"]: "总计"}
+            col_map = {
+                "amount": "订单金额",
+                "refund": "退款金额",
+                "merchant": "商户金额",
+                "fee": "平台服务费",
+            }
             for key in ("orders", "amount", "refund", "merchant", "fee"):
                 if key == "orders":
-                    total_row[labels[key]] = int(sum_df[labels[key]].sum())
+                    total_row[labels[key]] = int(len(df))
                 else:
-                    total_row[labels[key]] = float(_dec_sum(sum_df[labels[key]]))
+                    total_row[labels[key]] = float(_dec_sum(df[col_map[key]]))
             sum_df = pd.concat([sum_df, pd.DataFrame([total_row])], ignore_index=True)
         sum_df.to_excel(writer, sheet_name="月度汇总", index=False)
     else:

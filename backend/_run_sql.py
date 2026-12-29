@@ -5,13 +5,12 @@ import time
 
 import pymysql
 
-from core_service import DB_CONFIG, get_db_connection
+from core_service import DB_CONFIG, get_db_connection, split_sql_statements
 
 
 def statements(path):
     raw = open(path, encoding="utf-8").read()
-    lines = [ln for ln in raw.splitlines() if not ln.strip().startswith("--")]
-    return [s.strip() for s in "\n".join(lines).split(";") if s.strip()]
+    return split_sql_statements(raw)
 
 
 def main(argv=None):

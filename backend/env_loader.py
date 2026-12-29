@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """轻量 .env 加载器（仅补齐尚未设置的环境变量，不覆盖已有值）。"""
 import os
+import sys
 
 _LOADED = False
 
@@ -32,7 +33,7 @@ def load_dotenv_once(env_path=None):
                     val = val[1:-1]
                 if key and key not in os.environ:
                     os.environ[key] = val
-    except Exception:
-        pass
+    except Exception as ex:
+        print(f"[WARN] env_loader: 读取 {os.path.basename(str(env_path))} 失败 ({type(ex).__name__})", file=sys.stderr, flush=True)
     finally:
         _LOADED = True

@@ -59,9 +59,7 @@ def _load_sql_statements(filename):
     path = os.path.join(SQL_DIR, filename)
     with open(path, encoding="utf-8") as f:
         raw = f.read()
-    lines = [ln for ln in raw.splitlines() if not ln.strip().startswith("--")]
-    text = "\n".join(lines)
-    return [s.strip() for s in text.split(";") if s.strip()]
+    return core_service.split_sql_statements(raw)
 
 
 def _run_sql_file(filename):

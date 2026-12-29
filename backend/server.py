@@ -1068,7 +1068,7 @@ def api_analytics_screen():
 # ==============================================================================
 @app.get("/api/analytics/subscription")
 def api_analytics_subscription(days: int = Query(365, ge=1, le=1095), start: Optional[str] = Query(None, max_length=32), end: Optional[str] = Query(None, max_length=32)):
-    """订阅到期续订（账号口径）"""
+    """订阅期满续订（账号口径）"""
     _validated_range(start, end)
     try:
         return {"ok": True, "data": stats_service.get_subscription_analytics(days, start=start, end=end)}
@@ -1208,7 +1208,7 @@ def api_analytics_product_rank_page(
 @app.get("/api/analytics/region/rank")
 def api_analytics_region_rank_page(
     level: str = Query("province"),
-    province_id: Optional[int] = Query(None),
+    province_id: Optional[int] = Query(None, ge=1),
     days: int = Query(90, ge=1, le=1095),
     start: Optional[str] = Query(None, max_length=32),
     end: Optional[str] = Query(None, max_length=32),
@@ -1629,7 +1629,7 @@ def _start_task(status_text, target_fn, indeterminate=True):
             _log_task_exception("任务执行异常")
             TASK.finish("执行失败，请查看运行日志", False)
         finally:
-            TASK.finish_if_running("任务已结束", True)
+            TASK.finish_if_running("任务未正常完成，请检查日志", False)
 
     try:
         threading.Thread(target=runner, daemon=True).start()

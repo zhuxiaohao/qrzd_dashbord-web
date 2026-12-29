@@ -176,7 +176,7 @@ class TestPolish80d3d7d6(unittest.TestCase):
                 time.sleep(0.02)
             snap = server.TASK.snapshot()
             self.assertFalse(snap["running"])
-            self.assertTrue(snap["success"])
+            self.assertFalse(snap["success"])
         finally:
             server.TASK.reset()
 
