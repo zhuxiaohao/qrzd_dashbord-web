@@ -21,12 +21,6 @@ const props = defineProps({
 })
 const emit = defineEmits(['chartClick', 'retry'])
 
-function prefersReduced() {
-  return typeof window !== 'undefined' &&
-    window.matchMedia &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches
-}
-
 const el = ref(null)
 let chart = null
 let resizeObserver = null
@@ -119,24 +113,24 @@ function applyShortPieTweaks(opt) {
 
 function render() {
   if (!el.value || unmounted) return
+  const w = el.value.clientWidth || 0
+  const h = el.value.clientHeight || 0
+  if (w === 0 || h === 0) return
   if (!chart) {
     chart = echarts.init(el.value)
     chart.on('click', (params) => emit('chartClick', params))
   }
-  const w = el.value.clientWidth || 0
-  const h = el.value.clientHeight || 0
   const isNarrow = w > 0 && w < 520
   const isShort = h > 0 && h <= 215
   lastNarrow = w > 0 ? isNarrow : lastNarrow
   lastShort = h > 0 ? isShort : lastShort
 
   const rawTooltip = props.option?.tooltip
-  const reduced = prefersReduced()
   const opt = {
     textStyle: { fontFamily: SANS_FONT },
-    animationDuration: reduced ? 0 : 580,
+    animationDuration: 580,
     animationEasing: 'cubicOut',
-    animationDurationUpdate: reduced ? 0 : 360,
+    animationDurationUpdate: 360,
     ...props.option,
     ...(rawTooltip && !Array.isArray(rawTooltip)
       ? { tooltip: { confine: true, ...rawTooltip } }
@@ -181,10 +175,14 @@ function render() {
 }
 
 function handleResize() {
-  if (unmounted || !el.value || !chart) return
+  if (unmounted || !el.value) return
   const w = el.value.clientWidth || 0
   const h = el.value.clientHeight || 0
   if (w <= 0) return
+  if (!chart) {
+    if (h > 0) render()
+    return
+  }
   const isNarrow = w < 520
   const isShort = h > 0 && h <= 215
   const narrowChanged = lastNarrow === null || isNarrow !== lastNarrow
@@ -231,7 +229,6 @@ watch(() => [props.loading, props.empty], () => {
 
 onUnmounted(() => {
   unmounted = true
-  clearTimeout(resizeTimer)
   clearTimeout(resizeSettleTimer)
   if (resizeRafId) { cancelAnimationFrame(resizeRafId); resizeRafId = 0 }
   if (resizeObserver) resizeObserver.disconnect()

@@ -8,6 +8,7 @@ import EmptyState from '../components/EmptyState.vue'
 import { useStore, showToast, isSuperadmin } from '../store'
 import { lockBodyScroll, registerEscHandler, createFocusTrap } from '../composables/useScrollLock'
 import { clearAnalyticsCache } from '../composables/useAnalytics'
+import { copyToClipboard } from '../utils/clipboard'
 
 const { state } = useStore()
 const actorIsSuper = computed(() => isSuperadmin())
@@ -426,12 +427,8 @@ function closeResetModal(force = false) {
 }
 
 async function copyText(text) {
-  try {
-    await navigator.clipboard.writeText(text)
-    showToast('已复制密码到剪贴板', 'info')
-  } catch (_) {
-    showToast('复制失败，请手动复制', 'error')
-  }
+  const ok = await copyToClipboard(text)
+  showToast(ok ? '已复制密码到剪贴板' : '复制失败，请手动复制', ok ? 'info' : 'error')
 }
 
 async function submitResetPassword() {

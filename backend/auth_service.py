@@ -55,8 +55,11 @@ MAX_PASSWORD_LEN = 64
 AUTH_OK = "ok"
 AUTH_INVALID = "invalid"            # 账号或密码错误
 AUTH_DISABLED = "disabled"          # 账号被禁用
-AUTH_FORBIDDEN = "forbidden"        # 无权限
 AUTH_UNAVAILABLE = "unavailable"    # 认证服务暂不可用（数据库异常）
+
+
+class AuthUnavailableError(RuntimeError):
+    """Token 复核期间数据库暂不可用（映射 HTTP 503，避免误踢全站用户）。"""
 
 # 权威菜单目录（19 个菜单键，沿用线上 App.vue 菜单名称）
 MENU_CATALOG = [
@@ -286,11 +289,7 @@ def _get_cached_user_row(username: str, use_cache: bool = True):
         row = _fetch_user_row(key)
     except Exception as ex:
         return None, ex
-    with _USER_CACHE_LOCK:
-        _USER_CACHE[key] = (now + USER_CACHE_TTL, row)
-        _USER_CACHE.move_to_end(key)
-        while len(_USER_CACHE) > USER_CACHE_MAX:
-            _USER_CACHE.popitem(last=False)
+    _remember_user_row(key, row)
     return row, None
 
 
@@ -470,6 +469,8 @@ def revoke_token_jti(token: str):
         if len(_REVOKED_JTIS) > REVOKED_MAX_KEYS:
             for k in [k for k, v in _REVOKED_JTIS.items() if v < now]:
                 _REVOKED_JTIS.pop(k, None)
+            while len(_REVOKED_JTIS) > REVOKED_MAX_KEYS:
+                _REVOKED_JTIS.popitem(last=False)
     _persist_revoked_jti(jti, expires_at)
 
 
@@ -556,7 +557,7 @@ def record_login_result(ip: str, username: str, ok: bool):
 def authenticate_detail(username: str, password: str):
     """仅校验 qrzd_stats_dashboard_user，返回 (user|None, reason)。"""
     raw_name = str(username or "").strip().lower()
-    if not raw_name or not password:
+    if not raw_name or not password or len(str(password)) > MAX_PASSWORD_LEN:
         return None, AUTH_INVALID
     row, err = _get_cached_user_row(raw_name, use_cache=False)
     if err is not None:
@@ -571,11 +572,6 @@ def authenticate_detail(username: str, password: str):
     user = _row_to_user(row)
     _update_last_login(user.get("id"))
     return user, AUTH_OK
-
-
-def authenticate(username: str, password: str):
-    user, _ = authenticate_detail(username, password)
-    return user
 
 
 def _b64e(raw: bytes) -> str:
@@ -623,14 +619,18 @@ def _decode_payload(token: str, verify_exp: bool = True):
     return payload
 
 
-def _user_from_payload(payload: dict):
+def _user_from_payload(payload: dict, raise_on_db_error: bool = False):
     """按 payload 实时复核 qrzd_stats_dashboard_user 状态、密码指纹与最新菜单权限。"""
     username = str(payload.get("u", "") or "").strip().lower()
     pw_fp = str(payload.get("pw", "") or "")
     if not username or not pw_fp:
         return None
     row, err = _get_cached_user_row(username, use_cache=True)
-    if err is not None or not row:
+    if err is not None:
+        if raise_on_db_error:
+            raise AuthUnavailableError(str(err))
+        return None
+    if not row:
         return None
     if int(row.get("status") if row.get("status") is not None else 0) != 1:
         return None
@@ -640,11 +640,24 @@ def _user_from_payload(payload: dict):
     return user
 
 
-def verify_token(token: str):
+def verify_token_with_exp(token: str, raise_on_db_error: bool = False):
+    """单次解码并复核 token，同时返回 (user|None, exp_ts)，避免鉴权与续签重复验签。"""
     payload = _decode_payload(token, verify_exp=True)
     if not payload:
-        return None
-    return _user_from_payload(payload)
+        return None, 0
+    user = _user_from_payload(payload, raise_on_db_error=raise_on_db_error)
+    if not user:
+        return None, 0
+    try:
+        exp_ts = int(payload.get("exp", 0) or 0)
+    except Exception:
+        exp_ts = 0
+    return user, exp_ts
+
+
+def verify_token(token: str):
+    user, _ = verify_token_with_exp(token, raise_on_db_error=False)
+    return user
 
 
 def token_exp(token: str):

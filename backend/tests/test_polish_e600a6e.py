@@ -56,7 +56,7 @@ class TestPolishE600a6e(unittest.TestCase):
             "menu_permissions": "[]",
         }
         events = []
-        with patch.object(auth_service, "verify_token", return_value=actor), \
+        with patch.object(auth_service, "verify_token_with_exp", return_value=(actor, int(auth_service.time.time()) + 3600)), \
              patch.object(user_service, "update_user", return_value=updated_item), \
              patch.object(auth_service, "_get_cached_user_row", return_value=(new_row, None)), \
              patch.object(auth_service, "create_token", side_effect=lambda u: (events.append("create"), "new-tok")[1]), \

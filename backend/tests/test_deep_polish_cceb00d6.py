@@ -138,12 +138,15 @@ class TestWave1DqStrict(unittest.TestCase):
             with self.assertRaises(ValueError, msg=f"{bad!r} should be rejected"):
                 dq.run_checks(bad)
         # 合法 date 与 date 对象均可通过（不触达真实库）
-        with patch.object(dq, "_q", return_value=[]), patch.object(dq, "_conn"):
+        with patch.object(dq, "_conn") as mock_conn:
+            cur = mock_conn.return_value.cursor.return_value
+            cur.fetchall.return_value = []
             self.assertEqual(dq.run_checks("2026-12-20")["check_date"], "2026-12-20")
             self.assertEqual(dq.run_checks(date(2026, 12, 20))["check_date"], "2026-12-20")
 
     def test_dq_empty_aggregate_rows_no_index_error(self):
-        with patch.object(dq, "_q", return_value=[]), patch.object(dq, "_conn") as mock_conn:
+        with patch.object(dq, "_conn") as mock_conn:
+            mock_conn.return_value.cursor.return_value.fetchall.return_value = []
             res = dq.run_checks("2026-12-20")
         self.assertEqual(res["checked"], 7)
         for c in res["checks"]:
@@ -272,12 +275,13 @@ class TestWave2Polish(unittest.TestCase):
         self.assertEqual(dq._decimal_diff(None, 0), Decimal("0.00"))
 
     def test_dq_checks_use_decimal_diff(self):
-        with patch.object(dq, "_q", side_effect=[
-            [{"o": 10, "g": 2.675}], [{"o": 10, "g": 2.0}],
-            [{"o": 5}], [{"o": 5}],
-            [{"o": 8, "p": 6}], [{"o": 8, "p": 6}],
-            [{"o": 10, "g": 2.675}],
-        ]), patch.object(dq, "_conn"):
+        with patch.object(dq, "_conn") as mock_conn:
+            mock_conn.return_value.cursor.return_value.fetchall.side_effect = [
+                [{"o0": 10, "g0": 2.675, "oc": 10, "gc": 2.675}],
+                [{"o": 10, "g": 2.0, "so": 5, "po": 8, "pp": 6}],
+                [{"o": 5}],
+                [{"o": 8, "p": 6}],
+            ]
             res = dq.run_checks("2026-12-20")
         by_name = {c["check_name"]: c for c in res["checks"]}
         self.assertEqual(by_name["日宽表-GMV"]["diff_value"], 0.68)

@@ -33,6 +33,7 @@ let reportsReqSeq = 0
 let auditReqSeq = 0
 
 const auditFilter = ref('all')
+const drawerAuditFilter = ref('all')
 const AUDIT_FILTERS = [
   { key: 'all', label: '全部' },
   { key: 'write', label: '写操作' },
@@ -57,8 +58,8 @@ async function loadAuditDrawer() {
   auditDrawer.value.error = ''
   try {
     const extra = {
-      method: auditFilter.value === 'write' ? 'WRITE' : '',
-      status_min: auditFilter.value === 'error' ? 400 : null
+      method: drawerAuditFilter.value === 'write' ? 'WRITE' : '',
+      status_min: drawerAuditFilter.value === 'error' ? 400 : null
     }
     const r = await api.getAuditLogsPage(auditDrawer.value.page, auditDrawer.value.pageSize, auditDrawer.value.q, extra)
     if (mySeq !== auditDrawerReqSeq) return
@@ -74,14 +75,15 @@ async function loadAuditDrawer() {
   }
 }
 function openAuditDrawer() {
+  drawerAuditFilter.value = auditFilter.value
   auditDrawer.value.q = ''
   auditDrawer.value.page = 1
   auditDrawer.value.open = true
   loadAuditDrawer()
 }
 const auditDrawerSubtitle = computed(() => {
-  if (auditFilter.value === 'write') return '按时间倒序排列 · 仅写操作'
-  if (auditFilter.value === 'error') return '按时间倒序排列 · 仅 4xx/5xx 异常'
+  if (drawerAuditFilter.value === 'write') return '按时间倒序排列 · 仅写操作'
+  if (drawerAuditFilter.value === 'error') return '按时间倒序排列 · 仅 4xx/5xx 异常'
   return '按时间倒序排列'
 })
 
@@ -530,9 +532,9 @@ onMounted(loadAll)
             :key="f.key"
             type="button"
             class="seg-btn"
-            :class="{ active: auditFilter === f.key }"
-            :aria-pressed="auditFilter === f.key"
-            @click="auditFilter = f.key; auditDrawer.page = 1; loadAuditDrawer()"
+            :class="{ active: drawerAuditFilter === f.key }"
+            :aria-pressed="drawerAuditFilter === f.key"
+            @click="drawerAuditFilter = f.key; auditDrawer.page = 1; loadAuditDrawer()"
           >{{ f.label }}</button>
         </div>
       </template>

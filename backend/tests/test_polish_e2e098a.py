@@ -139,7 +139,7 @@ class TestPolishE2e098a(unittest.TestCase):
             os.makedirs(detail_dir, exist_ok=True)
             with patch.object(server, "TAX_OUTPUT_DIR", tax_dir), \
                  patch.object(server, "DETAIL_OUTPUT_DIR", detail_dir), \
-                 patch.object(auth_service, "verify_token", side_effect=lambda tok: tax_only_user if tok == tax_token else detail_only_user):
+                 patch.object(auth_service, "verify_token_with_exp", side_effect=lambda tok, raise_on_db_error=False: (tax_only_user if tok == tax_token else detail_only_user, int(auth_service.time.time()) + 3600)):
                 r1 = client.get("/api/files", params={"category": "tax"}, headers={"Authorization": f"Bearer {tax_token}"})
                 self.assertEqual(r1.status_code, 200)
                 r2 = client.get("/api/files", params={"category": "detail"}, headers={"Authorization": f"Bearer {tax_token}"})

@@ -110,30 +110,42 @@ def upsert_followup(
 
     conn = core_service.get_db_connection(core_service.DB_CONFIG)
     try:
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT status FROM qrzd_ops_followup WHERE entity_type = %s AND entity_key = %s FOR UPDATE",
-                (et, ek),
-            )
-            old_row = cur.fetchone()
-            from_status = (_row_get(old_row, "status", 0) or "") if old_row else ""
-            cur.execute(
-                "INSERT INTO qrzd_ops_followup "
-                "(entity_type, entity_key, entity_name, status, assignee, note, updated_by, updated_at) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s) "
-                "ON DUPLICATE KEY UPDATE "
-                "entity_name = VALUES(entity_name), status = VALUES(status), "
-                "assignee = VALUES(assignee), note = VALUES(note), "
-                "updated_by = VALUES(updated_by), updated_at = VALUES(updated_at)",
-                (et, ek, name_clean, to_status, assignee_clean, note_clean, op_clean, now_str),
-            )
-            cur.execute(
-                "INSERT INTO qrzd_ops_followup_log "
-                "(entity_type, entity_key, from_status, to_status, assignee, note, operator, created_at) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
-                (et, ek, from_status, to_status, assignee_clean, note_clean, op_clean, now_str),
-            )
-        conn.commit()
+        for attempt in range(2):
+            try:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "SELECT status FROM qrzd_ops_followup WHERE entity_type = %s AND entity_key = %s LIMIT 1",
+                        (et, ek),
+                    )
+                    old_row = cur.fetchone()
+                    from_status = (_row_get(old_row, "status", 0) or "") if old_row else ""
+                    cur.execute(
+                        "INSERT INTO qrzd_ops_followup "
+                        "(entity_type, entity_key, entity_name, status, assignee, note, updated_by, updated_at) "
+                        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s) "
+                        "ON DUPLICATE KEY UPDATE "
+                        "entity_name = VALUES(entity_name), status = VALUES(status), "
+                        "assignee = VALUES(assignee), note = VALUES(note), "
+                        "updated_by = VALUES(updated_by), updated_at = VALUES(updated_at)",
+                        (et, ek, name_clean, to_status, assignee_clean, note_clean, op_clean, now_str),
+                    )
+                    cur.execute(
+                        "INSERT INTO qrzd_ops_followup_log "
+                        "(entity_type, entity_key, from_status, to_status, assignee, note, operator, created_at) "
+                        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                        (et, ek, from_status, to_status, assignee_clean, note_clean, op_clean, now_str),
+                    )
+                conn.commit()
+                break
+            except Exception as ex:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+                errno = ex.args[0] if getattr(ex, "args", None) else None
+                if errno == 1213 and attempt == 0:
+                    continue
+                raise
     except Exception:
         try:
             conn.rollback()

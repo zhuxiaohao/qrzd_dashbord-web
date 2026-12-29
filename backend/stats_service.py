@@ -192,7 +192,7 @@ def _active_users_by_month():
         months[cur_month] = _month_users_live()
         return months
 
-    return _cache("mau_map", TTL_HEAVY, compute)
+    return _cache("mau_map", lambda v: TTL_HEAVY if v else 0, compute)
 
 
 def _month_users_live():
@@ -483,7 +483,7 @@ def _merchant_channel_map():
             pass
         return mapping
 
-    return _cache("merchant_channel_map", TTL_HEAVY, build)
+    return _cache("merchant_channel_map", lambda v: TTL_HEAVY if v else 0, build)
 
 
 def merchant_channel(merchant_no):
@@ -563,8 +563,10 @@ def _resolve_range(days, start=None, end=None):
     显式传入非空的 start/end 时严格校验格式与日历合法性，非法直接抛 ValueError
     （由路由映射为 HTTP 400），避免静默忽略错误入参或截断脏后缀。
     """
-    s = _parse_strict_date_param(start, "start") if start else None
-    e = _parse_strict_date_param(end, "end") if end else None
+    has_start = bool(start is not None and str(start).strip())
+    has_end = bool(end is not None and str(end).strip())
+    s = _parse_strict_date_param(start, "start") if has_start else None
+    e = _parse_strict_date_param(end, "end") if has_end else None
     if s and e:
         if s > e:
             s, e = e, s
@@ -671,67 +673,92 @@ def _growth(cur, prev, key):
 # ==============================================================================
 # 四、经营分析
 # ==============================================================================
+def _business_wide_bundle():
+    """单次扫描 qrzd_stats_daily(channel=0) 内存同时聚合月热力/季度/学期/星期 4 维（宽表扫 4 次 -> 1 次）。"""
+    def compute():
+        rows = _query("""
+            SELECT stat_date, orders, gmv
+            FROM qrzd_stats_daily
+            WHERE channel = 0
+            ORDER BY stat_date
+        """)
+        hm, qtr, sem, wk = {}, {}, {}, {}
+        for r in rows:
+            sd = r.get("stat_date")
+            if isinstance(sd, datetime):
+                sd = sd.date()
+            elif not isinstance(sd, date):
+                sd = date.fromisoformat(str(sd)[:10])
+            orders = _num(r.get("orders"))
+            gmv = _num(r.get("gmv"))
+            y, m = sd.year, sd.month
+            hm_k = (y, m)
+            hm_e = hm.get(hm_k)
+            if hm_e is None:
+                hm[hm_k] = [orders, gmv]
+            else:
+                hm_e[0] += orders
+                hm_e[1] += gmv
+
+            q = (m - 1) // 3 + 1
+            q_k = (y, q)
+            q_e = qtr.get(q_k)
+            if q_e is None:
+                qtr[q_k] = [orders, gmv]
+            else:
+                q_e[0] += orders
+                q_e[1] += gmv
+
+            if 2 <= m <= 7:
+                sem_k = f"{y} 春季"
+            elif m == 1:
+                sem_k = f"{y - 1} 秋季"
+            else:
+                sem_k = f"{y} 秋季"
+            s_e = sem.get(sem_k)
+            if s_e is None:
+                sem[sem_k] = [orders, gmv]
+            else:
+                s_e[0] += orders
+                s_e[1] += gmv
+
+            # 对齐 MySQL DAYOFWEEK(): 周日=1, 周一=2, ..., 周六=7
+            dow = ((sd.weekday() + 1) % 7) + 1
+            w_e = wk.get(dow)
+            if w_e is None:
+                wk[dow] = [orders, gmv]
+            else:
+                w_e[0] += orders
+                w_e[1] += gmv
+
+        names = {1: "周日", 2: "周一", 3: "周二", 4: "周三", 5: "周四", 6: "周五", 7: "周六"}
+        return {
+            "monthly_heatmap": [{"y": y, "m": m, "orders": v[0], "gmv": v[1]} for (y, m), v in sorted(hm.items())],
+            "quarterly": [{"y": y, "q": q, "orders": v[0], "gmv": v[1]} for (y, q), v in sorted(qtr.items())],
+            "semester": [{"semester": k, "orders": v[0], "gmv": v[1]} for k, v in sorted(sem.items())],
+            "weekday": [
+                {"weekday": dow, "label": names[dow], "orders": wk.get(dow, [0, 0])[0], "gmv": wk.get(dow, [0, 0])[1]}
+                for dow in (2, 3, 4, 5, 6, 7, 1)
+            ],
+        }
+
+    return _cache("business_wide_bundle", TTL_HISTORY, compute)
+
+
 def _monthly_heatmap():
-    rows = _query("""
-        SELECT YEAR(stat_date) AS y, MONTH(stat_date) AS m,
-               SUM(orders) AS orders, SUM(gmv) AS gmv
-        FROM qrzd_stats_daily
-        WHERE channel = 0
-        GROUP BY YEAR(stat_date), MONTH(stat_date)
-        ORDER BY y, m
-    """)
-    return [{"y": int(r["y"]), "m": int(r["m"]), "orders": _num(r["orders"]), "gmv": _num(r["gmv"])} for r in rows]
+    return _business_wide_bundle()["monthly_heatmap"]
 
 
 def _quarterly():
-    rows = _query("""
-        SELECT YEAR(stat_date) AS y, QUARTER(stat_date) AS q,
-               SUM(orders) AS orders, SUM(gmv) AS gmv
-        FROM qrzd_stats_daily
-        WHERE channel = 0
-        GROUP BY YEAR(stat_date), QUARTER(stat_date)
-        ORDER BY y, q
-    """)
-    return [{"y": int(r["y"]), "q": int(r["q"]), "orders": _num(r["orders"]), "gmv": _num(r["gmv"])} for r in rows]
+    return _business_wide_bundle()["quarterly"]
 
 
 def _semester():
-    rows = _query("""
-        SELECT
-            CASE
-                WHEN MONTH(stat_date) BETWEEN 2 AND 7 THEN CONCAT(YEAR(stat_date), ' 春季')
-                WHEN MONTH(stat_date) = 1             THEN CONCAT(YEAR(stat_date) - 1, ' 秋季')
-                ELSE CONCAT(YEAR(stat_date), ' 秋季')
-            END AS semester,
-            SUM(orders) AS orders,
-            SUM(gmv) AS gmv
-        FROM qrzd_stats_daily
-        WHERE channel = 0
-        GROUP BY semester
-        ORDER BY semester
-    """)
-    return [{"semester": r["semester"], "orders": _num(r["orders"]), "gmv": _num(r["gmv"])} for r in rows]
+    return _business_wide_bundle()["semester"]
 
 
 def _weekday():
-    rows = _query("""
-        SELECT DAYOFWEEK(stat_date) AS dow, SUM(orders) AS orders, SUM(gmv) AS gmv
-        FROM qrzd_stats_daily
-        WHERE channel = 0
-        GROUP BY DAYOFWEEK(stat_date)
-    """)
-    names = {1: "周日", 2: "周一", 3: "周二", 4: "周三", 5: "周四", 6: "周五", 7: "周六"}
-    data = {int(r["dow"]): r for r in rows}
-    out = []
-    for dow in (2, 3, 4, 5, 6, 7, 1):
-        r = data.get(dow, {})
-        out.append({
-            "weekday": dow,
-            "label": names[dow],
-            "orders": _num(r.get("orders")),
-            "gmv": _num(r.get("gmv")),
-        })
-    return out
+    return _business_wide_bundle()["weekday"]
 
 
 def _hourly_business(days=90):
@@ -1129,51 +1156,6 @@ def _item_sales_agg(start, end):
         return list(merged.values())
 
     return _cache(f"item_sales_agg:{start}:{end}", TTL_HEAVY, _load)
-
-
-def _item_sales_raw(start, end, name_filter=None):
-    """订单明细口径的商品销量原始数据：无过滤条件时直接复用聚合缓存，保留带过滤参数兼容。"""
-    if not name_filter:
-        return _item_sales_agg(start, end)
-    today = date.today()
-    raw = []
-    hist_end = min(end, today - timedelta(days=1))
-    where_name = " AND (" + " OR ".join(["d.name LIKE %s"] * len(name_filter)) + ")"
-    args_name = tuple(name_filter)
-    if start <= hist_end:
-        hist_where = " AND (" + " OR ".join(["name LIKE %s"] * len(name_filter)) + ")"
-        raw.extend(_query(f"""
-            SELECT stat_date, name, press, orders, quantity, gmv
-            FROM {ITEM_SALES_DAILY_TABLE}
-            WHERE stat_date BETWEEN %s AND %s {hist_where}
-        """, (start, hist_end, *args_name)))
-    if end >= today and start <= today:
-        press_map = _item_press_map()
-        day_start = today.strftime("%Y-%m-%d 00:00:00")
-        day_end = (today + timedelta(days=1)).strftime("%Y-%m-%d 00:00:00")
-        live_rows = _query(f"""
-            SELECT DATE(d.created_at) AS stat_date,
-                   LEFT(d.name, 180) AS name,
-                   COUNT(*) AS orders, SUM(d.quantity) AS quantity,
-                   SUM(d.fee * d.quantity) AS gmv
-            FROM qrzd_trade_detail d
-            WHERE d.status = 0
-              AND d.trade_status IN {STATUS_SQL}
-              AND d.created_at >= %s AND d.created_at < %s
-              {where_name}
-            GROUP BY DATE(d.created_at), LEFT(d.name, 180)
-        """, (day_start, day_end, *args_name))
-        for r in live_rows:
-            nm = r.get("name") or ""
-            raw.append({
-                "stat_date": r.get("stat_date"),
-                "name": nm,
-                "press": press_map.get(nm),
-                "orders": r.get("orders"),
-                "quantity": r.get("quantity"),
-                "gmv": r.get("gmv"),
-            })
-    return raw
 
 
 def _item_refund_raw(start, end):
@@ -1670,9 +1652,7 @@ def _retention_weekly_preagg(base_mon, weeks):
 
 
 def _retention_live(base_mon, weeks):
-    """实时计算周留存（原实现，容斥 |A∩B| = |A| + |B| - |A∪B|）。
-    预聚合表缺失（例如未执行 16_preg_aggregate.sql）时兜底使用。
-    """
+    """实时计算周留存：单次扫描 qrzd_trade 按 (week_start, uid) 去重并在内存求交（9 次扫表 -> 1 次）。"""
     today = date.today()
     this_mon = today - timedelta(days=today.weekday())
     base_s = base_mon.strftime("%Y-%m-%d")
@@ -1680,41 +1660,35 @@ def _retention_live(base_mon, weeks):
 
     rows = _query(f"""
         SELECT DATE_SUB(DATE(created_at), INTERVAL WEEKDAY(created_at) DAY) AS wk,
-               COUNT(DISTINCT uid) AS users
+               uid
         FROM qrzd_trade
         WHERE status = 0
           AND trade_status IN {STATUS_SQL}
           AND created_at >= %s AND created_at < %s
           AND uid IS NOT NULL
-        GROUP BY wk
+        GROUP BY wk, uid
     """, (base_s, end_s))
-    week_users = {}
+    week_sets = {}
     for r in rows:
-        wk = r["wk"]
+        wk = r.get("wk")
         if hasattr(wk, "strftime"):
             wk = wk.strftime("%Y-%m-%d")
-        week_users[wk] = _num(r["users"])
+        else:
+            wk = str(wk or "")[:10]
+        uid = r.get("uid")
+        if wk and uid is not None:
+            week_sets.setdefault(wk, set()).add(uid)
 
     out = []
     for i in range(weeks):
         w1 = base_mon + timedelta(weeks=i)
         w2 = base_mon + timedelta(weeks=i + 1)
-        w2_end = base_mon + timedelta(weeks=i + 2)
         w1_s, w2_s = w1.strftime("%Y-%m-%d"), w2.strftime("%Y-%m-%d")
-        a = week_users.get(w1_s, 0)
-        b = week_users.get(w2_s, 0)
-        has_next = w2_s in week_users
+        s1 = week_sets.get(w1_s, set())
+        a = len(s1)
+        has_next = w2_s in week_sets
         if has_next and a:
-            u = _one(f"""
-                SELECT COUNT(DISTINCT uid) AS c
-                FROM qrzd_trade
-                WHERE status = 0
-                  AND trade_status IN {STATUS_SQL}
-                  AND created_at >= %s AND created_at < %s
-                  AND uid IS NOT NULL
-            """, (w1_s, w2_end.strftime("%Y-%m-%d")))
-            union = _num(u.get("c"))
-            retained = max(0, a + b - union)
+            retained = len(s1 & week_sets[w2_s])
             rate = round(retained / a * 100, 2)
         else:
             retained = 0
@@ -2415,16 +2389,16 @@ def get_channel_analytics(days=90, start=None, end=None):
             GROUP BY channel
         """, (start, end))
         names = {1: "农行支付", 2: "连连支付"}
-        total_orders = sum(float(r["orders"] or 0) for r in rows) or 1
-        total_gmv = sum(float(r["gmv"] or 0) for r in rows) or 1
+        total_orders = sum(float(r["orders"] or 0) for r in rows)
+        total_gmv = sum(float(r["gmv"] or 0) for r in rows)
         out = [{
             "channel": r["channel"],
             "name": names.get(r["channel"], f"渠道{r['channel']}"),
             "orders": _num(r["orders"]),
             "gmv": _num(r["gmv"]),
-            "share_orders": round(float(r["orders"] or 0) / total_orders * 100, 1),
-            "share_gmv": round(float(r["gmv"] or 0) / total_gmv * 100, 1),
-            "aov": round(float(r["gmv"] or 0) / float(r["orders"] or 1), 2),
+            "share_orders": round(float(r["orders"] or 0) / total_orders * 100, 1) if total_orders > 0 else 0.0,
+            "share_gmv": round(float(r["gmv"] or 0) / total_gmv * 100, 1) if total_gmv > 0 else 0.0,
+            "aov": round(float(r["gmv"] or 0) / float(r["orders"] or 0), 2) if float(r["orders"] or 0) > 0 else 0.0,
         } for r in rows]
         out.sort(key=lambda x: x["orders"], reverse=True)
         return out
@@ -2445,7 +2419,7 @@ def get_channel_analytics(days=90, start=None, end=None):
             "orders": _num(r["orders"]),
             "refund_orders": _num(r["refund_orders"]),
             "refund_amount": _num(r["refund_amount"]),
-            "refund_rate": round(float(r["refund_orders"] or 0) / float(r["orders"] or 1) * 100, 2),
+            "refund_rate": round(float(r["refund_orders"] or 0) / float(r["orders"] or 0) * 100, 2) if float(r["orders"] or 0) > 0 else 0.0,
         } for r in rows]
 
     def refund_summary():

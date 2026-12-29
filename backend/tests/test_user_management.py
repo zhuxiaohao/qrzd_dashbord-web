@@ -91,7 +91,7 @@ class TestUserManagement(unittest.TestCase):
                 self._last = None
 
             def execute(self, sql, args=None):
-                if "FOR UPDATE" in sql:
+                if "is_superadmin = 1 FOR UPDATE" in sql:
                     self._last = [{"id": i + 1} for i in range(self.sa_count)]
                 elif "COUNT(*)" in sql:
                     self._last = {"c": self.sa_count}
@@ -161,7 +161,7 @@ class TestUserManagement(unittest.TestCase):
                 self._last = None
 
             def execute(self, sql, args=None):
-                if "FOR UPDATE" in sql:
+                if "is_superadmin = 1 FOR UPDATE" in sql:
                     self._last = [{"id": i + 1} for i in range(self.sa_count)]
                 elif "COUNT(*)" in sql:
                     self._last = {"c": self.sa_count}

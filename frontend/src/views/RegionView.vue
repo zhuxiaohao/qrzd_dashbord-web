@@ -165,9 +165,11 @@ function onViewportResize() {
     isDesktopViewport.value = window.innerWidth > 768
   }, 100)
 }
+let unmounted = false
 onMounted(async () => {
   window.addEventListener('resize', onViewportResize)
   await Promise.all([ensureMap(), load()])
+  if (unmounted) return
   const pid = routeQuery.value.province_id
   if (pid) {
     const matched = (data.value?.provinces || []).find(x => String(x.province_id) === String(pid))
@@ -175,6 +177,7 @@ onMounted(async () => {
   }
 })
 onUnmounted(() => {
+  unmounted = true
   if (resizeTimer) clearTimeout(resizeTimer)
   window.removeEventListener('resize', onViewportResize)
 })

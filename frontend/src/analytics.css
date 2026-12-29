@@ -146,25 +146,6 @@
   cursor: default;
 }
 
-/* 顶部数据条 */
-.stat-strip {
-  display: flex;
-  gap: 24px;
-  flex-wrap: wrap;
-  font-size: 12px;
-  color: var(--text-sub);
-  background: var(--card-bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-card);
-  padding: 12px 20px;
-}
-.stat-strip b {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  color: var(--text-main);
-  font-weight: 600;
-}
-
 /* 统一企业级数据表格（窄容器由外层 .table-scroll 横向滚动，保证表头与表体列宽一致） */
 .table-scroll {
   width: 100%;
@@ -223,10 +204,6 @@
 .data-table td.num-pad {
   padding-right: 24px;
 }
-.chart-empty-tall {
-  height: 400px;
-}
-
 .row-click { cursor: pointer; }
 .row-click:hover td { background: var(--surface-subtle); }
 .row-click.row-active td { background: var(--primary-soft); }
@@ -351,7 +328,6 @@ select.btn-mini {
 .s-card-title { font-size: 13px; font-weight: 500; color: #E2E8F0; margin-bottom: 8px; flex-shrink: 0; }
 .s-span4 { grid-column: span 4; }
 .s-span2 { grid-column: span 2; }
-.screen-empty { flex: 1; display: flex; align-items: center; justify-content: center; color: #94A3B8; font-size: 14px; }
 
 @media (max-width: 1024px) {
   .screen-root { overflow-y: auto; -webkit-overflow-scrolling: touch; }

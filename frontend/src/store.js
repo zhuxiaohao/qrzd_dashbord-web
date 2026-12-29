@@ -97,7 +97,8 @@ async function bootstrap() {
     api.startAutoRefresh()
   } catch (e) {
     if (epoch !== sessionEpoch) return
-    api.clearToken()
+    // 仅 401 时清除本地 token，避免网络抖动/502 误踢已登录用户
+    if (e && e.status === 401) api.clearToken()
     state.user = null
   }
   state.authReady = true

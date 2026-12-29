@@ -42,12 +42,6 @@ export function verticalGradient(topColor, bottomColor) {
   ])
 }
 
-export const CHART_RADIUS = {
-  barV: [6, 6, 0, 0],
-  barH: [0, 6, 6, 0],
-  barCompactV: [4, 4, 0, 0]
-}
-
 export const BASE_TOOLTIP = {
   confine: true,
   backgroundColor: 'rgba(15, 23, 42, 0.92)',

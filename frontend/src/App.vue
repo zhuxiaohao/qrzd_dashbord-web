@@ -369,6 +369,8 @@ function onLogout() {
 function onUnauthorized() {
   closePwdModal(true)
   logout()
+  current.value = 'dashboard'
+  if (typeof window !== 'undefined') window.history.replaceState(null, '', '#/')
 }
 
 watch(() => state.user, (u) => {
@@ -385,11 +387,19 @@ watch(() => state.user, (u) => {
   }
 })
 
+let resizeTooltipTimer = 0
+function onResizeHideTooltip() {
+  if (resizeTooltipTimer) return
+  resizeTooltipTimer = requestAnimationFrame(() => {
+    resizeTooltipTimer = 0
+    hideNavTooltip()
+  })
+}
 onMounted(() => {
   bootstrap()
   window.addEventListener('hashchange', onHashChange)
   window.addEventListener('qrzd:unauthorized', onUnauthorized)
-  window.addEventListener('resize', hideNavTooltip)
+  window.addEventListener('resize', onResizeHideTooltip)
   window.addEventListener('keydown', onGlobalTooltipEsc)
   if (typeof window !== 'undefined' && window.matchMedia) {
     tabletMq = window.matchMedia('(min-width: 769px) and (max-width: 1024px)')
@@ -404,7 +414,8 @@ onUnmounted(() => {
   hideNavTooltip()
   window.removeEventListener('hashchange', onHashChange)
   window.removeEventListener('qrzd:unauthorized', onUnauthorized)
-  window.removeEventListener('resize', hideNavTooltip)
+  window.removeEventListener('resize', onResizeHideTooltip)
+  if (resizeTooltipTimer) { cancelAnimationFrame(resizeTooltipTimer); resizeTooltipTimer = 0 }
   window.removeEventListener('keydown', onGlobalTooltipEsc)
   tabletMq?.removeEventListener?.('change', syncTabletSidebar)
   desktopMq?.removeEventListener?.('change', syncDesktopMenu)

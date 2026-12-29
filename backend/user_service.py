@@ -6,6 +6,12 @@ import pymysql
 import auth_service
 import core_service
 
+_USER_COLS = (
+    "id, username, display_name, is_superadmin, status, menu_permissions, "
+    "remark, last_login_at, created_by, updated_by, created_at, updated_at"
+)
+
+
 class ConflictError(ValueError):
     """资源冲突错误（如账号重复，映射 HTTP 409）。"""
 
@@ -115,9 +121,8 @@ def list_users(q: str = "", status=None, page: int = 1, page_size: int = 20) -> 
             total = int(trow.get("c") or 0)
 
             cur.execute(
-                f"SELECT id, username, display_name, is_superadmin, status, menu_permissions, "
-                f"remark, last_login_at, created_by, updated_by, created_at, updated_at "
-                f"FROM {USER_TABLE} {where_sql} ORDER BY is_superadmin DESC, id ASC LIMIT %s OFFSET %s",
+                f"SELECT {_USER_COLS} FROM {USER_TABLE} {where_sql} "
+                f"ORDER BY is_superadmin DESC, id ASC LIMIT %s OFFSET %s",
                 tuple(params + [page_size, offset]),
             )
             rows = cur.fetchall() or []
@@ -201,7 +206,7 @@ def update_user(actor: dict, user_id: int, payload: dict) -> dict:
         with conn.cursor() as cur:
             cur.execute(
                 f"SELECT id, username, display_name, is_superadmin, status, menu_permissions, remark "
-                f"FROM {USER_TABLE} WHERE id = %s LIMIT 1",
+                f"FROM {USER_TABLE} WHERE id = %s LIMIT 1 FOR UPDATE",
                 (uid,),
             )
             target = cur.fetchone()
@@ -262,6 +267,8 @@ def update_user(actor: dict, user_id: int, payload: dict) -> dict:
                 raise ValueError("不能禁用当前登录账号自身")
             if t_username == actor_name and t_is_sa and not new_is_sa:
                 raise ValueError("不能取消当前登录账号的超级管理员身份")
+            if t_username == "admin" and t_is_sa and not new_is_sa:
+                raise ValueError("不能取消系统内置超级管理员身份")
             if t_is_sa and t_status == 1 and (new_status == 0 or not new_is_sa):
                 if len(_active_superadmin_ids_for_update(cur)) <= 1:
                     raise ValueError("不能禁用或降级系统中最后一个启用态超级管理员")
@@ -279,12 +286,7 @@ def update_user(actor: dict, user_id: int, payload: dict) -> dict:
                 if getattr(ex, "args", None) and ex.args[0] == 1062:
                     raise ConflictError(f"账号「{new_username}」已存在")
                 raise
-            cur.execute(
-                f"SELECT id, username, display_name, is_superadmin, status, menu_permissions, "
-                f"remark, last_login_at, created_by, updated_by, created_at, updated_at "
-                f"FROM {USER_TABLE} WHERE id = %s LIMIT 1",
-                (uid,),
-            )
+            cur.execute(f"SELECT {_USER_COLS} FROM {USER_TABLE} WHERE id = %s LIMIT 1", (uid,))
             updated = cur.fetchone()
         conn.commit()
     finally:

@@ -67,7 +67,7 @@ const trendOption = computed(() => {
 const heat = computed(() => {
   const rows = data.value?.monthly_heatmap || []
   const years = [...new Set(rows.map(r => r.y))].sort()
-  const max = Math.max(1, ...rows.map(r => r.orders))
+  const max = Math.max(1, ...rows.map(r => Number.isFinite(Number(r.orders)) ? Number(r.orders) : 0))
   const map = {}
   rows.forEach(r => { map[`${r.y}-${r.m}`] = r })
   return { years, max, map }
@@ -88,20 +88,31 @@ function heatVal(y, m) {
   return r ? fmtCompactNum(r.orders) : ''
 }
 const heatTip = ref(null)
+let heatTipRaf = 0
 function showHeatTip(e, y, m) {
-  const r = heat.value.map[`${y}-${m}`]
-  const rect = e.currentTarget?.getBoundingClientRect?.()
-  const estW = 240
-  const baseX = rect ? rect.left + rect.width / 2 - estW / 2 : (e.clientX !== undefined ? e.clientX + 12 : 16)
-  const clampedX = Math.max(8, Math.min(baseX, window.innerWidth - estW - 12))
-  const yPos = rect ? rect.top - 42 : (e.clientY !== undefined ? e.clientY - 56 : 16)
-  heatTip.value = {
-    x: clampedX,
-    y: Math.max(8, yPos),
-    text: r ? `${y}年${m}月：${fmtNum(r.orders)} 单 / ¥${fmtMoney(r.gmv)}` : `${y}年${m}月：无数据`
-  }
+  const el = e.currentTarget
+  const cx = e.clientX
+  const cy = e.clientY
+  if (heatTipRaf) cancelAnimationFrame(heatTipRaf)
+  heatTipRaf = requestAnimationFrame(() => {
+    heatTipRaf = 0
+    const r = heat.value.map[`${y}-${m}`]
+    const rect = el?.getBoundingClientRect?.()
+    const estW = 240
+    const baseX = rect ? rect.left + rect.width / 2 - estW / 2 : (cx !== undefined ? cx + 12 : 16)
+    const clampedX = Math.max(8, Math.min(baseX, window.innerWidth - estW - 12))
+    const yPos = rect ? rect.top - 42 : (cy !== undefined ? cy - 56 : 16)
+    heatTip.value = {
+      x: clampedX,
+      y: Math.max(8, yPos),
+      text: r ? `${y}年${m}月：${fmtNum(r.orders)} 单 / ¥${fmtMoney(r.gmv)}` : `${y}年${m}月：无数据`
+    }
+  })
 }
-function hideHeatTip() { heatTip.value = null }
+function hideHeatTip() {
+  if (heatTipRaf) { cancelAnimationFrame(heatTipRaf); heatTipRaf = 0 }
+  heatTip.value = null
+}
 
 const quarterlyOption = computed(() => {
   const q = data.value?.quarterly || []

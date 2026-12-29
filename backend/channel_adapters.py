@@ -59,8 +59,8 @@ def write_detail_sheets(writer, df, time_col, split_by_month=True, sheet_title="
 
     if split_by_month:
         df = df.copy()
-        df["月份"] = pd.to_datetime(df[time_col]).dt.strftime("%Y年%m月")
-        months = sorted(df["月份"].unique())
+        df["月份"] = pd.to_datetime(df[time_col], errors="coerce").dt.strftime("%Y年%m月").fillna("未知月份")
+        months = sorted(str(x) for x in df["月份"].unique())
         summary_rows = []
         for month in months:
             m_df = df[df["月份"] == month].drop(columns=["月份"])
@@ -260,12 +260,29 @@ class AbcAdapter(ChannelAdapter):
             ROUND((receipt - IFNULL(refund_fee, 0)) * 0.01, 2) AS `平台服务费`,
             created_at AS `订单时间`
         FROM qrzd_trade
-        WHERE `status` = 0
-          AND trade_status IN (2, 3, 4, 5, 9, 14)
+        WHERE {STATUS_OK_SQL}
           AND merchant_no = %s
           AND created_at >= %s
           AND created_at < %s
         ORDER BY created_at ASC
+    """
+    batch_merchant_col = "merchant_no"
+    batch_result_col = "商户编号"
+    batch_detail_sql = f"""
+        SELECT
+            merchant_no AS `商户编号`,
+            no AS `订单编号`,
+            receipt AS `订单金额`,
+            refund_fee AS `退款金额`,
+            (receipt - IFNULL(refund_fee, 0)) - ROUND((receipt - IFNULL(refund_fee, 0)) * 0.01, 2) AS `商户金额`,
+            ROUND((receipt - IFNULL(refund_fee, 0)) * 0.01, 2) AS `平台服务费`,
+            created_at AS `订单时间`
+        FROM qrzd_trade
+        WHERE {STATUS_OK_SQL}
+          AND merchant_no IN ({{placeholders}})
+          AND created_at >= %s
+          AND created_at < %s
+        ORDER BY merchant_no ASC, created_at ASC
     """
 
     def identity_rows(self, conn, operation_times=None, log=print):
@@ -377,6 +394,32 @@ class LlpayAdapter(ChannelAdapter):
           AND wd.created_at >= %s
           AND wd.created_at < %s
         ORDER BY wd.created_at ASC
+    """
+
+    batch_merchant_col = "wd.merchant_no"
+    batch_result_col = "连连商户号"
+    batch_detail_sql = f"""
+        SELECT
+            wd.merchant_no AS `连连商户号`,
+            wd.no          AS `提款单号`,
+            t.no           AS `订单编号`,
+            t.receipt      AS `订单金额`,
+            t.refund_fee   AS `退款金额`,
+            (t.receipt - IFNULL(t.refund_fee, 0)) - ROUND((t.receipt - IFNULL(t.refund_fee, 0)) * 0.01, 2) AS `商户金额`,
+            ROUND((t.receipt - IFNULL(t.refund_fee, 0)) * 0.01, 2) AS `平台服务费`,
+            wd.created_at  AS `提款单时间`,
+            t.created_at   AS `订单时间`
+        FROM qrzd_with_draw_llpay wd
+        INNER JOIN qrzd_with_draw_llpay_trade wdt
+            ON wdt.with_draw_id = wd.id AND wdt.`status` = 0
+        INNER JOIN qrzd_trade t
+            ON t.id = wdt.trade_id AND t.`status` = 0 AND t.trade_status IN (2, 3, 4, 5, 9, 14)
+        WHERE wd.`status` = 0
+          AND wd.draw_status = 3
+          AND wd.merchant_no IN ({{placeholders}})
+          AND wd.created_at >= %s
+          AND wd.created_at < %s
+        ORDER BY wd.merchant_no ASC, wd.created_at ASC
     """
 
     MERCHANT_SQL = """
@@ -550,15 +593,36 @@ def export_details(adapter, start_date, end_date, db_config, output_dir,
         success_count = 0
         generated_files = []
         total = len(merchants)
+        range_params = core.to_half_open_range(start_date, end_date)
+        rows_by_mid = {}
+        batch_sql_tpl = getattr(adapter, "batch_detail_sql", None)
+        batch_col = getattr(adapter, "batch_result_col", None)
+        use_batch = bool(batch_sql_tpl and batch_col and total > 1)
+        BATCH_SIZE = 50
+        if use_batch:
+            mids = [m["merchant_id"] for m in merchants]
+            with conn.cursor() as cur:
+                for off in range(0, len(mids), BATCH_SIZE):
+                    chunk = mids[off:off + BATCH_SIZE]
+                    ph = ",".join(["%s"] * len(chunk))
+                    sql = batch_sql_tpl.format(placeholders=ph)
+                    cur.execute(sql, (*chunk, *range_params))
+                    for r in cur.fetchall() or []:
+                        mid_val = r.get(batch_col) if isinstance(r, dict) else r[0]
+                        rows_by_mid.setdefault(str(mid_val), []).append(r)
+
         for idx, m in enumerate(merchants, 1):
             if progress_callback:
                 word = adapter.detail_progress_word
                 progress_callback(idx, total, f"处理{word} ({idx}/{total}): {m['merchant_name']}")
             m_id = m["merchant_id"]
             m_name = m["merchant_name"]
-            with conn.cursor() as cur:
-                cur.execute(adapter.detail_sql, (m_id, *core.to_half_open_range(start_date, end_date)))
-                rows = cur.fetchall()
+            if use_batch:
+                rows = rows_by_mid.get(str(m_id), [])
+            else:
+                with conn.cursor() as cur:
+                    cur.execute(adapter.detail_sql, (m_id, *range_params))
+                    rows = cur.fetchall()
 
             safe_name = core.safe_filename_segment(m_name)
             safe_id = core.safe_filename_segment(m_id)

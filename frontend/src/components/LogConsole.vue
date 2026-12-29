@@ -1,6 +1,7 @@
 <script setup>
 import { ref, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useStore } from '../store'
+import { copyToClipboard } from '../utils/clipboard'
 import Icon from './Icon.vue'
 
 /** 组件属性：是否内嵌于左栏运行面板 */
@@ -13,12 +14,8 @@ const { state, clearLogs, showToast } = useStore()
 async function copyLogs() {
   if (!state.logs.length) return
   const text = state.logs.map(l => `[${l.time}] [${l.level || 'INFO'}] ${l.msg}`).join('\n')
-  try {
-    await navigator.clipboard.writeText(text)
-    showToast('已复制运行日志', 'success')
-  } catch (_) {
-    showToast('复制失败，请检查浏览器剪贴板权限', 'error')
-  }
+  const ok = await copyToClipboard(text)
+  showToast(ok ? '已复制运行日志' : '复制失败，请手动复制或检查浏览器权限', ok ? 'success' : 'error')
 }
 const bodyRef = ref(null)
 const showJumpBottom = ref(false)

@@ -8,6 +8,7 @@
 """
 import os
 import tempfile
+import threading
 from datetime import date, datetime, timedelta
 
 from openpyxl import Workbook
@@ -19,6 +20,7 @@ import stats_service
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 REPORT_DIR = os.path.join(BASE_DIR, "reports")
+_REPORT_GEN_LOCK = threading.Lock()
 
 
 def _sheet(ws, headers, rows):
@@ -47,6 +49,15 @@ def _period(kind):
 
 
 def generate(kind="weekly"):
+    if not _REPORT_GEN_LOCK.acquire(timeout=1):
+        raise RuntimeError("当前正在生成报表，请稍后重试")
+    try:
+        return _generate_locked(kind)
+    finally:
+        _REPORT_GEN_LOCK.release()
+
+
+def _generate_locked(kind="weekly"):
     kind, start, end = _period(kind)
     span = (end - start).days + 1
     s, e = start.isoformat(), end.isoformat()

@@ -134,7 +134,7 @@ function initStarfield() {
   }
   if (!ctx) return
 
-  const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const reduced = false
   const palette = ['#60A5FA', '#38BDF8', '#34D399', '#A78BFA', '#FB923C']
   const hexToRgba = (hex, alpha) => {
     const clean = hex.replace('#', '')
@@ -348,7 +348,7 @@ async function onSubmit() {
 onMounted(() => {
   updateClock()
   clockTimer = window.setInterval(updateClock, 1000)
-  const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const reduced = false
   if (!reduced) {
     rotateTimer = window.setInterval(() => {
       if (document.visibilityState === 'hidden' || showcaseHovered.value) return
@@ -1119,9 +1119,5 @@ onUnmounted(() => {
   .glass-form { gap: 10px; }
   .g-input-wrap, .g-submit { height: 38px; }
   .card-foot { padding-top: 8px; font-size: 10.5px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .login-stage, .login-live-pulse, .login-svg-spin-cw, .login-svg-spin-ccw, .login-svg-pulse-ring { animation: none; }
-  .login-svg-beam, .login-orbit-node, .g-submit, .g-submit::after, .login-gateway__aurora { transition: none; }
 }
 </style>

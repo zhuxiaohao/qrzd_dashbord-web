@@ -84,6 +84,7 @@ const editGmv = ref('')
 const modalError = ref('')
 const saving = ref(false)
 const targetCardRef = ref(null)
+const alertsCardRef = ref(null)
 const editDialogRef = ref(null)
 const editMonthInputRef = ref(null)
 let releaseScroll = null
@@ -364,7 +365,7 @@ function jumpToAlert(alert) {
         </div>
       </div>
 
-      <div ref="targetCardRef" class="card" tabindex="-1">
+      <div ref="alertsCardRef" class="card" tabindex="-1">
         <div class="chart-head">
           <div class="card-title"><Icon name="alert" :size="16" />智能预警中心</div>
           <span class="meta-right">GMV 波动 · 转化率 · 退款 · 沉默商户 · 续订率 · 目标进度（10 分钟刷新）</span>

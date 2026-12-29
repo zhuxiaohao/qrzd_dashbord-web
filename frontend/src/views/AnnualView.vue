@@ -6,7 +6,7 @@ import KpiCard from '../components/KpiCard.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 import EmptyState from '../components/EmptyState.vue'
 import EChart from '../components/EChart.vue'
-import { fmtNum, fmtMoney, fmtGrowth, growthClass, fmtPct } from '../utils/format'
+import { fmtNum, fmtMoney, fmtGrowth, growthClass, fmtPct, escapeHtml } from '../utils/format'
 import {
   CHART_COLORS, BASE_TOOLTIP, categoryAxis, valueAxis, topLegend,
   cartesianGrid, barSeries, lineSeries
@@ -101,7 +101,7 @@ const annualOption = computed(() => {
         if (!ps || !ps.length) return ''
         const r = rows[ps[0].dataIndex] || {}
         const yoy = r.yoy || {}
-        return `${r.year} 年（${r.complete ? '全年' : '截至今日'}）<br/>` +
+        return `${escapeHtml(r.year)} 年（${r.complete ? '全年' : '截至今日'}）<br/>` +
           `订单数：${fmtNum(r.orders)} 笔<br/>` +
           `GMV：¥${Number(r.gmv || 0).toLocaleString('zh-CN', { maximumFractionDigits: 2 })}<br/>` +
           `订单同比：${fmtGrowth(yoy.orders)}　GMV同比：${fmtGrowth(yoy.gmv)}`

@@ -169,6 +169,7 @@ onUnmounted(() => {
               highlighted: idx === activeIdx
             }"
             @mouseenter="activeIdx = idx"
+            @mousedown.prevent
             @click="select(item.value)"
           >
             {{ item.label }}

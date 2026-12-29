@@ -27,7 +27,7 @@ const clockText = computed(() => {
   const d = now.value
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
 })
-const countdownWidth = computed(() => Math.max(0, Math.min(100, countdown.value / 60 * 100)) + '%')
+const countdownScale = computed(() => `scaleX(${Math.max(0, Math.min(1, countdown.value / 60)).toFixed(4)})`)
 
 const loadInFlight = ref(false)
 let unmounted = false
@@ -316,7 +316,7 @@ onUnmounted(() => {
           <button class="screen-exit" type="button" @click="emit('exit')">退出大屏</button>
         </div>
         <div class="countdown-track" aria-hidden="true">
-          <div class="countdown-fill" :style="{ width: countdownWidth }"></div>
+          <div class="countdown-fill" :style="{ transform: countdownScale }"></div>
         </div>
       </div>
       <div v-if="syncWarning" class="sync-warning-bar" role="status">
@@ -430,9 +430,11 @@ onUnmounted(() => {
 }
 .countdown-fill {
   height: 100%;
+  width: 100%;
+  transform-origin: left center;
   background: linear-gradient(90deg, #22D3EE, #6366F1);
   box-shadow: 0 0 8px rgba(34, 211, 238, 0.7);
-  transition: width 250ms linear;
+  transition: transform 250ms linear;
 }
 .live-tag {
   display: inline-flex;
@@ -539,8 +541,5 @@ onUnmounted(() => {
 @media (max-width: 768px) {
   .screen-right { gap: 8px; flex-wrap: wrap; }
   .screen-exit { padding: 5px 10px; min-height: var(--control-h-md); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .countdown-fill, .s-k-value { transition: none; }
 }
 </style>

@@ -38,15 +38,17 @@ const activeSteps = computed(() => {
   return [currentMode.value].filter(Boolean)
 })
 
+const currentRunLogsText = computed(() => (state.logs || [])
+  .filter(l => (l.id || 0) > runStartLogId.value)
+  .map(l => String(l.msg || l.message || l.text || ''))
+  .join('\n'))
+
 function stepStatus(key) {
   const list = activeSteps.value
   if (!list.includes(key)) return 'idle'
   if (state.running) {
     // 按本次任务新增日志的阶段关键词点亮已完成节点，隔离历史日志
-    const logs = (state.logs || [])
-      .filter(l => (l.id || 0) > runStartLogId.value)
-      .map(l => String(l.msg || l.message || l.text || ''))
-      .join('\n')
+    const logs = currentRunLogsText.value
     if (key === 'abc' && /(查询到有效连连商户|开始.*连连|连连.*(?:拉取|开始)|去重合并|开始合并|GBK)/.test(logs)) return 'done'
     if (key === 'll' && /(去重合并|开始合并|GBK)/.test(logs)) return 'done'
     return 'active'

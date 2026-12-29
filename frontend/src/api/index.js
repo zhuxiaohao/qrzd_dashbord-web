@@ -292,10 +292,6 @@ export function logout() {
   return request('/api/auth/logout', { method: 'POST', skipUnauthorized: true }).catch(() => null)
 }
 
-export function getHealth() {
-  return request('/api/health')
-}
-
 // ===== 运营数据统计 =====
 export function getStatsOverview() {
   return request('/api/stats/overview')
@@ -404,6 +400,12 @@ async function _blobDownload(url, fallbackName, timeoutMs = 120000) {
         absorbNewToken(resp, epoch)
       } else {
         const fresh = await refreshToken()
+        if (epoch !== authEpoch) {
+          const err = new Error('会话已变更，下载已取消')
+          err.status = 401
+          err.silent = true
+          throw err
+        }
         if (fresh) {
           resp = await startFetch()
           absorbNewToken(resp, epoch)
@@ -443,8 +445,10 @@ async function _blobDownload(url, fallbackName, timeoutMs = 120000) {
   let filename = fallbackName || 'download'
   try {
     const cd = resp.headers.get('content-disposition') || ''
-    const m = cd.match(/filename\*?=(?:UTF-8''|")?([^";]+)/i)
-    if (m && m[1]) filename = decodeURIComponent(m[1].replace(/"/g, ''))
+    const mUtf8 = cd.match(/filename\*\s*=\s*UTF-8''([^;]+)/i)
+    const mPlain = cd.match(/filename\s*=\s*"?([^";]+)"?/i)
+    const rawName = (mUtf8 && mUtf8[1]) || (mPlain && mPlain[1]) || ''
+    if (rawName) filename = decodeURIComponent(rawName.trim().replace(/"/g, ''))
   } catch (_) {}
   const url2 = URL.createObjectURL(blob)
   const a = document.createElement('a')
@@ -479,41 +483,41 @@ export function downloadExport(topic, days = 90, start = null, end = null, extra
 }
 
 // ===== 运营分析（经营 / 商品 / 用户 / 区域 / 渠道 / 大屏） =====
-export function getBusinessAnalytics(days = 180, start = null, end = null) {
-  return request(`/api/analytics/business?${rangeQS(days, start, end)}`)
+export function getBusinessAnalytics(days = 180, start = null, end = null, signal = undefined) {
+  return request(`/api/analytics/business?${rangeQS(days, start, end)}`, signal ? { signal } : {})
 }
 
 // 年度对比（历年订单/GMV + 同比 + 月度环比）
-export function getAnnualAnalytics() {
-  return request('/api/analytics/annual')
+export function getAnnualAnalytics(signal = undefined) {
+  return request('/api/analytics/annual', signal ? { signal } : {})
 }
 
-export function getProductAnalytics(days = 90, limit = 10, start = null, end = null) {
-  return request(`/api/analytics/product?${rangeQS(days, start, end)}&limit=${limit}`)
+export function getProductAnalytics(days = 90, limit = 10, start = null, end = null, signal = undefined) {
+  return request(`/api/analytics/product?${rangeQS(days, start, end)}&limit=${limit}`, signal ? { signal } : {})
 }
 
-export function getOwnMagazinesAnalytics(days = 90, start = null, end = null) {
-  return request(`/api/analytics/own-magazines?${rangeQS(days, start, end)}`)
+export function getOwnMagazinesAnalytics(days = 90, start = null, end = null, signal = undefined) {
+  return request(`/api/analytics/own-magazines?${rangeQS(days, start, end)}`, signal ? { signal } : {})
 }
 
-export function getUserAnalytics(days = 90, weeks = 8, start = null, end = null) {
-  return request(`/api/analytics/user?${rangeQS(days, start, end)}&weeks=${weeks}`)
+export function getUserAnalytics(days = 90, weeks = 8, start = null, end = null, signal = undefined) {
+  return request(`/api/analytics/user?${rangeQS(days, start, end)}&weeks=${weeks}`, signal ? { signal } : {})
 }
 
-export function getUserOrderFrequency(days = 365, start = null, end = null, scope = 'period') {
-  return request(`/api/analytics/user/frequency?${rangeQS(days, start, end)}&scope=${encodeURIComponent(scope)}`)
+export function getUserOrderFrequency(days = 365, start = null, end = null, scope = 'period', signal = undefined) {
+  return request(`/api/analytics/user/frequency?${rangeQS(days, start, end)}&scope=${encodeURIComponent(scope)}`, signal ? { signal } : {})
 }
 
-export function getRegionAnalytics(days = 90, start = null, end = null) {
-  return request(`/api/analytics/region?${rangeQS(days, start, end)}`)
+export function getRegionAnalytics(days = 90, start = null, end = null, signal = undefined) {
+  return request(`/api/analytics/region?${rangeQS(days, start, end)}`, signal ? { signal } : {})
 }
 
-export function getRegionCities(provinceId, days = 90, start = null, end = null) {
-  return request(`/api/analytics/region/cities?province_id=${encodeURIComponent(provinceId)}&${rangeQS(days, start, end)}`)
+export function getRegionCities(provinceId, days = 90, start = null, end = null, signal = undefined) {
+  return request(`/api/analytics/region/cities?province_id=${encodeURIComponent(provinceId)}&${rangeQS(days, start, end)}`, signal ? { signal } : {})
 }
 
-export function getChannelAnalytics(days = 90, start = null, end = null) {
-  return request(`/api/analytics/channel?${rangeQS(days, start, end)}`)
+export function getChannelAnalytics(days = 90, start = null, end = null, signal = undefined) {
+  return request(`/api/analytics/channel?${rangeQS(days, start, end)}`, signal ? { signal } : {})
 }
 
 export function getScreenData() {
@@ -525,24 +529,24 @@ export function getSchedulerStatus() {
 }
 
 // ===== 运营分析扩展（订阅续订 / 支付转化 / 学校） =====
-export function getSubscriptionAnalytics(days = 365, start = null, end = null) {
-  return request(`/api/analytics/subscription?${rangeQS(days, start, end)}`)
+export function getSubscriptionAnalytics(days = 365, start = null, end = null, signal = undefined) {
+  return request(`/api/analytics/subscription?${rangeQS(days, start, end)}`, signal ? { signal } : {})
 }
 
 export function getUnrenewedAccounts(month, limit = 200) {
   return request(`/api/analytics/unrenewed?month=${encodeURIComponent(month)}&limit=${limit}`)
 }
 
-export function getPayAnalytics(days = 90, start = null, end = null) {
-  return request(`/api/analytics/pay?${rangeQS(days, start, end)}`)
+export function getPayAnalytics(days = 90, start = null, end = null, signal = undefined) {
+  return request(`/api/analytics/pay?${rangeQS(days, start, end)}`, signal ? { signal } : {})
 }
 
 export function getUnpaidOrders(days = 90, start = null, end = null, limit = 30) {
   return request(`/api/analytics/unpaid?${rangeQS(days, start, end)}&limit=${limit}`)
 }
 
-export function getSchoolAnalytics(days = 90, limit = 20, start = null, end = null) {
-  return request(`/api/analytics/school?${rangeQS(days, start, end)}&limit=${limit}`)
+export function getSchoolAnalytics(days = 90, limit = 20, start = null, end = null, signal = undefined) {
+  return request(`/api/analytics/school?${rangeQS(days, start, end)}&limit=${limit}`, signal ? { signal } : {})
 }
 
 export function getSchoolDetail(schoolId, days = 90, start = null, end = null) {

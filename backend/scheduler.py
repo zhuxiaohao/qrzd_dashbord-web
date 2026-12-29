@@ -197,9 +197,10 @@ def _record(name, group="refresh"):
                     except Exception:
                         pass
                 proc_lock.release()
-                if name in _status and _status[name] is not None:
+                if (name not in ("last_daily", "last_today", "last_repair") or got_db_lock) and name in _status and _status[name] is not None:
                     _persist_state(name, _status[name])
-                stats_service.clear_cache()
+                if name not in ("last_daily", "last_today", "last_repair") or got_db_lock:
+                    stats_service.clear_cache()
         return inner
     return wrapper
 

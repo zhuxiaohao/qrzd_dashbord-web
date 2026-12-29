@@ -1,10 +1,10 @@
 // 分析页通用组合式：统一管理「时间范围 + 数据/加载/错误状态 + 加载 + 导出」。
 // 8 个分析页原本各自复制了 ~25 行同样的样板代码，这里收敛为一处。
-import { ref, onMounted, watch } from 'vue'
+import { ref, onMounted, onUnmounted, watch } from 'vue'
 import * as api from '../api'
 import { useRouteState } from './useRouteState'
 import { showToast } from '../store'
-import { parseLocalDate } from '../utils/format'
+import { parseLocalDate, isValidDateStr } from '../utils/format'
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const PRESET_KEYS = { today: 1, '7d': 7, '30d': 30, '90d': 90, '365d': 365 }
@@ -60,7 +60,7 @@ export function prefetchAnalytics(topic, days, fetcher) {
 /** 从 URL query 解析初始统计范围，避免首屏重复请求 */
 function resolveInitialRange(defaultDays, query) {
   const q = query || {}
-  if (DATE_RE.test(q.start || '') && DATE_RE.test(q.end || '')) {
+  if (DATE_RE.test(q.start || '') && DATE_RE.test(q.end || '') && isValidDateStr(q.start) && isValidDateStr(q.end)) {
     const s = q.start <= q.end ? q.start : q.end
     const e = q.start <= q.end ? q.end : q.start
     const d = Math.round((parseLocalDate(e).getTime() - parseLocalDate(s).getTime()) / 86400000) + 1
@@ -161,12 +161,12 @@ export function useAnalytics(topic, fetcher, options = {}) {
     activeCtrl = ctrl
     try {
       const reqPromise = fetcher(range.value.days, range.value.start, range.value.end, ctrl?.signal)
-      inflightRequests.set(key, reqPromise)
+      if (!ctrl?.signal) inflightRequests.set(key, reqPromise)
       let res
       try {
         res = await reqPromise
       } finally {
-        if (inflightRequests.get(key) === reqPromise) inflightRequests.delete(key)
+        if (!ctrl?.signal && inflightRequests.get(key) === reqPromise) inflightRequests.delete(key)
       }
       if (mySeq !== reqSeq) return
       if (epoch === cacheEpoch && res && res.data !== undefined) {
@@ -215,6 +215,12 @@ export function useAnalytics(topic, fetcher, options = {}) {
   }
 
   if (autoLoad) onMounted(() => load())
+  onUnmounted(() => {
+    if (activeCtrl) {
+      try { activeCtrl.abort() } catch (_) {}
+      activeCtrl = null
+    }
+  })
 
   watch(routeQuery, (q) => {
     if (routeView.value !== ownerView) return

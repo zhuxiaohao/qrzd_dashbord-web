@@ -2,9 +2,9 @@ import os
 import re
 import csv
 import glob
-import json
 import copy
 import math
+import time
 import queue
 import threading
 try:
@@ -15,7 +15,6 @@ import pandas as pd
 import numpy as np
 from decimal import Decimal, ROUND_HALF_UP, InvalidOperation
 from datetime import datetime, timedelta
-from dateutil.relativedelta import relativedelta
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font, Alignment, PatternFill
 
@@ -218,9 +217,9 @@ _FORMULA_PREFIXES = ('=', '+', '-', '@', '\t', '\r')
 
 
 def sanitize_spreadsheet_cell(val):
-    """BE-06：中和 CSV/Excel 公式注入前缀（保留 int/float/Decimal 等数值类型不变，含 Unicode 空白/BOM）。"""
+    """BE-06：中和 CSV/Excel 公式注入前缀（剥离零宽/BOM/控制字符前导；保留数值类型不变）。"""
     if isinstance(val, str) and val:
-        stripped = re.sub(r'^[\s\ufeff]+', '', val)
+        stripped = re.sub(r'^[\s\ufeff\u200b-\u200f\x00-\x1f]+', '', val)
         if val[0] in _FORMULA_PREFIXES or (stripped and stripped[0] in _FORMULA_PREFIXES):
             return "'" + val
     return val
@@ -233,15 +232,17 @@ def safe_filename_segment(text, max_len=80):
     return (cleaned or 'unnamed')[:max_len]
 
 
-# 轻量线程安全 MySQL 连接池（BE-13：BoundedSemaphore 限流 + 可选 TLS + 东八区时区）
+# 轻量线程安全 MySQL 连接池（BE-13：BoundedSemaphore 限流 + 有界等待 + 空闲心跳）
 _POOL_LOCK = threading.Lock()
 _POOLS = {}
 _POOL_SEMS = {}
-_POOL_MAX_SIZE = int(os.environ.get('QRZD_DB_POOL_SIZE', '8'))
+_POOL_MAX_SIZE = int(os.environ.get('QRZD_DB_POOL_SIZE', '24'))
+_POOL_ACQUIRE_TIMEOUT = float(os.environ.get('QRZD_DB_POOL_TIMEOUT', '10'))
+_POOL_PING_IDLE_SECONDS = float(os.environ.get('QRZD_DB_PING_IDLE_SECONDS', '60'))
 
 
 class _PooledConnection:
-    """代理 pymysql 连接：close() 时归还连接池并释放信号量。"""
+    """代理 pymysql 连接：close() 时归还连接池并释放信号量（记录空闲时间以跳过热连接 ping）。"""
 
     def __init__(self, pool_key, conn, sem=None):
         self._pool_key = pool_key
@@ -277,7 +278,7 @@ class _PooledConnection:
                 q = _POOLS.get(self._pool_key)
                 if q is not None:
                     try:
-                        q.put_nowait(conn)
+                        q.put_nowait((conn, time.monotonic()))
                         conn = None
                     except queue.Full:
                         pass
@@ -346,13 +347,17 @@ def get_db_connection(db_config, pooled=True):
             _POOLS[key] = q
             _POOL_SEMS[key] = sem
 
-    sem.acquire()
+    if not sem.acquire(timeout=_POOL_ACQUIRE_TIMEOUT):
+        raise RuntimeError(f"数据库连接池繁忙（等待超时 {_POOL_ACQUIRE_TIMEOUT:.0f}s，上限 {_POOL_MAX_SIZE}）")
     try:
         while True:
             try:
-                raw = q.get_nowait()
+                item = q.get_nowait()
             except queue.Empty:
                 raw = pm.connect(**conn_params)
+                return _PooledConnection(key, raw, sem)
+            raw, idle_since = item if isinstance(item, tuple) else (item, 0.0)
+            if (time.monotonic() - idle_since) < _POOL_PING_IDLE_SECONDS and getattr(raw, "open", True):
                 return _PooledConnection(key, raw, sem)
             try:
                 raw.ping(reconnect=True)
@@ -392,6 +397,7 @@ def save_standard_csv(meta_lines, df, headers, output_path, encoding='gbk', log=
     tmp_path = output_path + '.part'
     try:
         cols = [df[h].tolist() if h in df.columns else [''] * len(df) for h in headers]
+        dropped_chars = 0
         with open(tmp_path, 'w', encoding=encoding, newline='', errors='ignore') as f:
             for line in meta_lines:
                 f.write(line + '\n')
@@ -402,12 +408,22 @@ def save_standard_csv(meta_lines, df, headers, output_path, encoding='gbk', log=
                 for val in row_tuple:
                     if val is None:
                         row_vals.append('')
-                    elif isinstance(val, float) and math.isnan(val):
-                        row_vals.append('')
+                    elif isinstance(val, (int, float, Decimal)):
+                        if isinstance(val, float) and math.isnan(val):
+                            row_vals.append('')
+                        else:
+                            row_vals.append(val)
                     else:
-                        row_vals.append(sanitize_spreadsheet_cell(str(val).strip()))
+                        sval = str(val).strip()
+                        try:
+                            sval.encode(encoding)
+                        except UnicodeEncodeError:
+                            dropped_chars += len(sval) - len(sval.encode(encoding, errors='ignore').decode(encoding, errors='ignore'))
+                        row_vals.append(sanitize_spreadsheet_cell(sval))
                 writer.writerow(row_vals)
         os.replace(tmp_path, output_path)
+        if dropped_chars:
+            log(f"[WARN] 报送表存在 {dropped_chars} 个非 {encoding.upper()} 字符已被忽略: {output_path}")
         log(f"[SUCCESS] 成功保存标准报送表: {output_path} (编码: {encoding})")
         return True
     except PermissionError:
@@ -562,8 +578,29 @@ def merge_income_df(df1, df2, headers, log=print):
     key_order = []
     # 当同一主体在另一渠道税号为空时，关联到已知税号分组键
     name_to_key = {}
-    for _, row in df_comb.iterrows():
-        raw_name, raw_tax = _tax_merge_key(row)
+    # 改用列字典拉取 + 索引迭代，避免 pandas iterrows() 的逐行 Series 构造成本（提速 10-40x）
+    col_names = list(df_comb.columns)
+    col_pos = {c: i for i, c in enumerate(col_names)}
+    dec_cols = [c for c in INCOME_DECIMAL_COLS if c in col_pos]
+    int_cols = [c for c in INCOME_INT_COLS if c in col_pos]
+    hdr_in_df = [h for h in headers if h in col_pos]
+    text_hdrs = [h for h in hdr_in_df if h not in INCOME_DECIMAL_COLS and h not in INCOME_INT_COLS and h != '序号']
+    cols_data = [df_comb[c].tolist() for c in col_names]
+    idx_name = col_pos.get('名称（姓名）')
+    idx_shop = col_pos.get('店铺（用户）名称*')
+    idx_tax = col_pos.get('统一社会信用代码（纳税人识别号）')
+
+    def _clean_text(v):
+        if v is None:
+            return ''
+        if isinstance(v, float) and math.isnan(v):
+            return ''
+        sval = str(v).strip()
+        return '' if sval.lower() == 'nan' else sval
+
+    for row_vals in zip(*cols_data):
+        raw_name = (_clean_text(row_vals[idx_name]) if idx_name is not None else '') or (_clean_text(row_vals[idx_shop]) if idx_shop is not None else '')
+        raw_tax = _clean_text(row_vals[idx_tax]) if idx_tax is not None else ''
         if raw_tax:
             key = (raw_name, raw_tax)
             name_to_key.setdefault(raw_name, key)
@@ -571,11 +608,10 @@ def merge_income_df(df1, df2, headers, log=print):
             key = name_to_key.get(raw_name, (raw_name, ''))
         if key not in grouped:
             base = {h: '' for h in headers}
-            for h in headers:
-                if h in row.index and pd.notna(row[h]):
-                    sval = str(row[h]).strip()
-                    if sval.lower() != 'nan':
-                        base[h] = sval
+            for h in hdr_in_df:
+                sval = _clean_text(row_vals[col_pos[h]])
+                if sval:
+                    base[h] = sval
             for col in INCOME_DECIMAL_COLS:
                 base[col] = Decimal("0")
             for col in INCOME_INT_COLS:
@@ -584,20 +620,16 @@ def merge_income_df(df1, df2, headers, log=print):
             key_order.append(key)
         else:
             base = grouped[key]
-            # 补齐缺失的文本信息
-            for h in headers:
-                if h in INCOME_DECIMAL_COLS or h in INCOME_INT_COLS or h == '序号':
-                    continue
-                if not base.get(h) and h in row.index and pd.notna(row[h]):
-                    sval = str(row[h]).strip()
-                    if sval.lower() != 'nan':
+            for h in text_hdrs:
+                if not base.get(h):
+                    sval = _clean_text(row_vals[col_pos[h]])
+                    if sval:
                         base[h] = sval
-        for col in INCOME_DECIMAL_COLS:
-            if col in row.index:
-                grouped[key][col] += _to_dec(row[col])
-        for col in INCOME_INT_COLS:
-            if col in row.index:
-                grouped[key][col] += _to_int(row[col])
+        target = grouped[key]
+        for col in dec_cols:
+            target[col] += _to_dec(row_vals[col_pos[col]])
+        for col in int_cols:
+            target[col] += _to_int(row_vals[col_pos[col]])
 
     rows_out = []
     for idx, key in enumerate(key_order, 1):
@@ -1148,12 +1180,14 @@ def export_finance_fixed_merchants(start_date, end_date, db_config=DB_CONFIG, ou
                                     full_refund_by_bill = df_full.groupby('提款单号')['订单金额'].sum().to_dict()
 
                             recon_rows = []
+                            def _q2(v):
+                                return _to_dec(v).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
                             for _, r in df_draw.iterrows():
                                 bill = r['提款单号']
-                                draw_d = Decimal(str(r['提款单金额'] or 0)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
-                                reply_d = Decimal(str(r['实际打款金额'] or 0)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
-                                report_d = Decimal(str(merchant_by_bill.get(bill, 0))).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
-                                full_refund_d = Decimal(str(full_refund_by_bill.get(bill, 0))).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+                                draw_d = _q2(r['提款单金额'])
+                                reply_d = _q2(r['实际打款金额'])
+                                report_d = _q2(merchant_by_bill.get(bill, 0))
+                                full_refund_d = _q2(full_refund_by_bill.get(bill, 0))
                                 diff_d = (draw_d - report_d).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
                                 # 提款单金额按 99% 折算后的净额，与当前报表净额的差额，
                                 # 扣掉全额退款订单金额后，剩余即为提款后新增的退款（推算值）

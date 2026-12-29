@@ -161,6 +161,7 @@ async function exportUnpaid() {
 function fmtAvgPay(m) {
   if (m === null || m === undefined) return '—'
   const v = Number(m)
+  if (!Number.isFinite(v)) return '—'
   if (v < 1) return Math.round(v * 60) + ' 秒'
   return v.toFixed(1) + ' 分钟'
 }

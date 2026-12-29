@@ -37,11 +37,11 @@ AUDIT_EXACT = {
     "/api/analytics/unrenewed",
     "/api/analytics/unrenewed/page",
     "/api/download",
+    "/api/open-dir",
     "/api/task/tax",
     "/api/task/detail",
     "/api/task/finance",
 }
-AUDIT_PREFIXES = ("/api/export/", "/api/users")
 
 
 def should_audit(method, path):

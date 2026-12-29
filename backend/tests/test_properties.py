@@ -276,17 +276,14 @@ class TestPropertyInvariants(unittest.TestCase):
     def test_pt13_dq_channel_conservation_and_tolerance(self):
         """PT-13: dq.py 校验容差已收紧为 0.01 并包含渠道加总守恒检查。"""
         import dq
-        with patch.object(dq, "_q") as mock_q, patch.object(dq, "_conn") as mock_conn:
-            mock_q.side_effect = [
-                [{"o": 100, "g": 1000.00}],   # wide daily
-                [{"o": 100, "g": 1000.05}],   # live daily (diff -0.05 -> should FAIL under 0.01 tolerance!)
-                [{"o": 80}],                  # school wide
-                [{"o": 80}],                  # school live
-                [{"o": 110, "p": 100}],       # funnel wide
-                [{"o": 110, "p": 100}],       # funnel live
-                [{"o": 99, "g": 1000.00}],    # channel sum (diff 1 -> should FAIL!)
-            ]
+        with patch.object(dq, "_conn") as mock_conn:
             cur = mock_conn.return_value.cursor.return_value
+            cur.fetchall.side_effect = [
+                [{"o0": 100, "g0": 1000.00, "oc": 99, "gc": 1000.00}],  # wide daily + channel sum (diff 1 -> FAIL!)
+                [{"o": 100, "g": 1000.05, "so": 80, "po": 110, "pp": 100}],  # live daily (diff -0.05 -> FAIL!) + school + funnel
+                [{"o": 80}],                                             # school wide
+                [{"o": 110, "p": 100}],                                  # funnel wide
+            ]
             res = dq.run_checks("2026-12-20")
             by_name = {c["check_name"]: c for c in res["checks"]}
             self.assertFalse(by_name["日宽表-GMV"]["ok"])

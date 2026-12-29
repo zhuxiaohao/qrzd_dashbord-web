@@ -19,12 +19,10 @@ export function fmtMoney(n) {
 }
 
 export function fmtMoneyFull(n) {
+  if (n === null || n === undefined || n === '') return '¥0'
   const v = Number(n)
-  return '¥' + (Number.isFinite(v) ? v : 0).toLocaleString('zh-CN', { maximumFractionDigits: 2 })
-}
-
-export function fmtGmv(n) {
-  return fmtCompactNum(n)
+  if (!Number.isFinite(v)) return '—'
+  return '¥' + v.toLocaleString('zh-CN', { maximumFractionDigits: 2 })
 }
 
 export function fmtPct(n) {
@@ -57,6 +55,15 @@ export function escapeHtml(str) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;')
+}
+
+// 严格日历日期校验：拒绝 2026-02-31 等正则可通过但日历不存在的日期
+export function isValidDateStr(val) {
+  const m = String(val || '').match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  if (!m) return false
+  const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3])
+  const dt = new Date(y, mo - 1, d)
+  return dt.getFullYear() === y && dt.getMonth() === mo - 1 && dt.getDate() === d
 }
 
 // 本地日期解析：把 YYYY-MM-DD 解析为本地时区零点，避免 new Date(str) 按 UTC 解析导致跨日偏移

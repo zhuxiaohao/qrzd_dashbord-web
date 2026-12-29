@@ -6,12 +6,6 @@ export function useCountUp(sourceGetter, options = {}) {
   let rafId = 0
   let initialized = false
 
-  function prefersReduced() {
-    return typeof window !== 'undefined' &&
-      window.matchMedia &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  }
-
   function animateTo(targetVal) {
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0 }
     const target = Number(targetVal)
@@ -22,7 +16,7 @@ export function useCountUp(sourceGetter, options = {}) {
       return
     }
     initialized = true
-    if (prefersReduced() || duration <= 0) {
+    if (duration <= 0) {
       display.value = Number(target.toFixed(dec))
       return
     }

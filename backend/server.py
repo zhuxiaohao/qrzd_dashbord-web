@@ -135,19 +135,22 @@ async def auth_guard(request, call_next):
     auth_header = request.headers.get("authorization", "")
     if auth_header.lower().startswith("bearer "):
         token = auth_header[7:].strip()
-    user = await run_in_threadpool(auth_service.verify_token, token)
+    try:
+        user, exp_ts = await run_in_threadpool(auth_service.verify_token_with_exp, token, True)
+    except auth_service.AuthUnavailableError:
+        return JSONResponse(status_code=503, content={"detail": "认证服务暂时不可用，请稍后重试"})
     if not user:
         return JSONResponse(status_code=401, content={"detail": "未登录或登录已过期"})
     if not auth_service.api_allowed(user, request.method, path):
         return JSONResponse(status_code=403, content={"detail": "无权限访问该功能"})
     request.state.user = user
     response = await call_next(request)
-    # 滑动续签：token 剩余有效期不足阈值时，随响应附带新 token，前端自动替换并延长登录态
+    # 滑动续签：直接复用本次已验签的 user 与 exp_ts，避免二次 HMAC/JSON/DB 校验
     try:
-        if response.status_code < 400:
-            fresh = await run_in_threadpool(auth_service.maybe_refresh_token, token, TOKEN_REFRESH_THRESHOLD_SECONDS)
-            if fresh:
-                response.headers["X-New-Token"] = fresh
+        if response.status_code < 400 and exp_ts and not getattr(request.state, "skip_sliding_refresh", False):
+            now_ts = auth_service.time.time()
+            if (exp_ts - now_ts) <= TOKEN_REFRESH_THRESHOLD_SECONDS and (exp_ts + auth_service.TOKEN_REFRESH_GRACE_SECONDS) >= now_ts:
+                response.headers["X-New-Token"] = auth_service.create_token(user)
     except Exception:
         pass
     return response
@@ -345,15 +348,6 @@ class TaskState:
             self._log_seq += 1
             return True
 
-    def start(self, status_text: str, indeterminate: bool = True):
-        with self._lock:
-            self.running = True
-            self.status_text = status_text
-            self.progress = 0.0
-            self.indeterminate = indeterminate
-            self.success = None
-            self._log_seq += 1
-
     def finish(self, status_text: str, success: bool):
         with self._lock:
             self.running = False
@@ -498,6 +492,19 @@ _MERCHANT_CACHE = {
 }
 
 
+def _copy_merchant_cache():
+    with _MERCHANT_CACHE_LOCK:
+        return {
+            "abc": list(_MERCHANT_CACHE["abc"]),
+            "llpay": list(_MERCHANT_CACHE["llpay"]),
+            "mapping": {k: dict(v) for k, v in _MERCHANT_CACHE["mapping"].items()},
+            "merchants": list(_MERCHANT_CACHE["merchants"]),
+            "items": [dict(x) for x in _MERCHANT_CACHE["items"]],
+            "counts": dict(_MERCHANT_CACHE["counts"]),
+            "loaded_at": _MERCHANT_CACHE["loaded_at"],
+        }
+
+
 def load_merchant_mapping(force=False):
     now = datetime.now()
     with _MERCHANT_CACHE_LOCK:
@@ -507,12 +514,17 @@ def load_merchant_mapping(force=False):
             and loaded_at is not None
             and (now - loaded_at).total_seconds() < _MERCHANT_CACHE_TTL_SECONDS
         ):
-            return dict(_MERCHANT_CACHE)
+            has_cache = True
+        else:
+            has_cache = False
+    if has_cache:
+        return _copy_merchant_cache()
     try:
         abc = core_service.get_abc_merchants() or []
         ll = core_service.get_llpay_merchants() or []
-    except Exception:
-        abc, ll = [], []
+    except Exception as ex:
+        print(f"[WARN] load_merchant_mapping: DB 加载失败，保留陈旧缓存: {ex}", file=sys.stderr, flush=True)
+        return _copy_merchant_cache()
     mapping = {}
     items = []
     by_name = {}  # 商户名 -> {'abc': id, 'llpay': id}，用于生成「双渠道」合并导出项
@@ -568,7 +580,7 @@ def load_merchant_mapping(force=False):
             "total": len(items),
         }
         _MERCHANT_CACHE["loaded_at"] = datetime.now() if (abc or ll) else None
-        return dict(_MERCHANT_CACHE)
+    return _copy_merchant_cache()
 
 
 # ==============================================================================
@@ -598,15 +610,19 @@ class LoginRequest(BaseModel):
 @app.post("/api/auth/login")
 def api_login(req: LoginRequest, request: Request):
     ip = _client_ip(request)
+    if len(req.password or "") > auth_service.MAX_PASSWORD_LEN:
+        auth_service.record_login_result(ip, req.username, False)
+        request.state.user = {"username": str(req.username or "").strip().lower()[:64], "role": ""}
+        raise HTTPException(status_code=401, detail="账号或密码错误")
     if not auth_service.check_login_rate_limit(ip, req.username):
+        request.state.user = {"username": str(req.username or "").strip().lower()[:64], "role": ""}
         raise HTTPException(status_code=429, detail="登录失败次数过多，请 5 分钟后再试")
     user, reason = auth_service.authenticate_detail(req.username, req.password)
     auth_service.record_login_result(ip, req.username, bool(user))
     if not user:
+        request.state.user = {"username": str(req.username or "").strip().lower()[:64], "role": ""}
         if reason == auth_service.AUTH_DISABLED:
             raise HTTPException(status_code=403, detail="账号已禁用，请联系管理员")
-        if reason == auth_service.AUTH_FORBIDDEN:
-            raise HTTPException(status_code=403, detail="无访问权限，请联系管理员")
         if reason == auth_service.AUTH_UNAVAILABLE:
             raise HTTPException(status_code=503, detail="认证服务暂时不可用，请稍后重试")
         raise HTTPException(status_code=401, detail="账号或密码错误")
@@ -627,6 +643,7 @@ def api_me(request: Request):
 def api_logout(request: Request):
     """BE-05：登出时吊销当前 token 的 jti。"""
     auth_header = request.headers.get("authorization", "")
+    request.state.skip_sliding_refresh = True
     if auth_header.lower().startswith("bearer "):
         auth_service.revoke_token_jti(auth_header[7:].strip())
     return {"ok": True}
@@ -693,6 +710,8 @@ def api_change_password(req: ChangePasswordRequest, request: Request):
     actor = getattr(request.state, "user", None)
     if not actor:
         raise HTTPException(status_code=401, detail="未登录")
+    if len(req.old_password or "") > auth_service.MAX_PASSWORD_LEN:
+        raise HTTPException(status_code=400, detail="原密码错误")
     auth_header = request.headers.get("authorization", "")
     old_token = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else ""
     try:
@@ -701,6 +720,7 @@ def api_change_password(req: ChangePasswordRequest, request: Request):
         raise HTTPException(status_code=400, detail=str(ex))
     except LookupError as ex:
         raise HTTPException(status_code=404, detail=str(ex))
+    request.state.skip_sliding_refresh = True
     if old_token:
         auth_service.revoke_token_jti(old_token)
     new_token = auth_service.create_token(updated_user)
@@ -756,6 +776,7 @@ def api_users_update(req: UserUpdateRequest, request: Request, user_id: int = Pa
             row, err = auth_service._get_cached_user_row(item["username"], use_cache=False)
             if err is None and row:
                 new_user = auth_service._row_to_user(row)
+                request.state.skip_sliding_refresh = True
                 resp["token"] = auth_service.create_token(new_user)
                 resp["user"] = auth_service.sanitize_public_user(new_user)
                 if old_token:
@@ -1850,7 +1871,7 @@ def _ensure_report_category_allowed(request: Request, category: str):
     elif cat in ("detail", "output", "merged"):
         allowed = bool(pages & {"detail", "finance"})
     else:
-        allowed = True
+        allowed = False
     if not allowed:
         raise HTTPException(status_code=403, detail="无权访问该类报表文件")
 
