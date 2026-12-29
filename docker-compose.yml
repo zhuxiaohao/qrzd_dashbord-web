@@ -5,9 +5,9 @@
 #   qrzd-worker : APScheduler 常驻进程（每日 02:00 昨日增量 / 每 30 分钟当日补刷 /
 #                 周一 08:00 周报 / 每月 1 日 08:00 月报），复用 qrzd-ops 镜像
 #
-#   1) 复制 .env.example 为 .env 并修改（或用 deploy/install-centos.sh 自动生成）
+#   1) 首次部署预建 ./data/tax、./data/output、./data/reports 并 chown 1000:1000（或用 deploy/install-centos.sh 自动生成 .env）
 #   2) docker compose up -d --build      （CentOS 7 无插件时用 docker-compose）
-#   3) 默认只监听 127.0.0.1:8000，由宿主机 Nginx 反代域名；
+#   3) 默认只监听 127.0.0.1:8000，由宿主机 Nginx 反代域名；上线深度探活可用 /api/health?deep=1
 #      注意：web 必须用 server.py __main__ 启动（单进程），不要开多 worker/多副本
 #
 # 与同服务器 xiaobukuaipao 的端口隔离：
@@ -47,6 +47,8 @@ services:
       QRZD_TOKEN_SECRET: "${QRZD_TOKEN_SECRET:?QRZD_TOKEN_SECRET must be set}"
       # 允许跨域来源（BE-09：默认空=同源，生产如需跨域显式配置域名）
       QRZD_CORS_ORIGINS: "${QRZD_CORS_ORIGINS:-}"
+      # 受信反向代理网段（逗号分隔 CIDR；宿主机 Nginx 经 Docker 桥接反代时按需加入网关）
+      QRZD_TRUSTED_PROXIES: "${QRZD_TRUSTED_PROXIES:-127.0.0.1/32,::1/128}"
       # 首次启动可选初始化超级管理员（留空则不自动创建）
       QRZD_INIT_ADMIN_USER: "${QRZD_INIT_ADMIN_USER:-}"
       QRZD_INIT_ADMIN_PASSWORD: "${QRZD_INIT_ADMIN_PASSWORD:-}"
@@ -65,6 +67,13 @@ services:
       - "${QRZD_BIND:-127.0.0.1}:${QRZD_HOST_PORT:-8000}:8000"
     security_opt:
       - "no-new-privileges:true"
+    cap_drop:
+      - "ALL"
+    tmpfs:
+      - "/tmp"
+    pids_limit: 256
+    mem_limit: 1536m
+    stop_grace_period: 30s
     logging:
       driver: "json-file"
       options:
@@ -89,7 +98,7 @@ services:
     environment:
       TZ: Asia/Shanghai
       PYTHONUNBUFFERED: "1"
-      # worker 内嵌调度，读取与 web 相同的数据库/密钥配置
+      # worker 仅执行定时宽表刷新与经营报表生成，不注入 JWT/CORS/初始管理员凭证（最小权限）
       QRZD_RUN_SCHEDULER: "1"
       QRZD_ENV: "${QRZD_ENV:-prod}"
       QRZD_DB_HOST: "${QRZD_DB_HOST:?QRZD_DB_HOST must be set}"
@@ -98,15 +107,18 @@ services:
       QRZD_DB_PASSWORD: "${QRZD_DB_PASSWORD:?QRZD_DB_PASSWORD must be set}"
       QRZD_DB_NAME: "${QRZD_DB_NAME:-qrzd}"
       QRZD_DB_SSL_CA: "${QRZD_DB_SSL_CA:-}"
-      QRZD_TOKEN_SECRET: "${QRZD_TOKEN_SECRET:?QRZD_TOKEN_SECRET must be set}"
-      QRZD_CORS_ORIGINS: "${QRZD_CORS_ORIGINS:-}"
-      QRZD_INIT_ADMIN_USER: "${QRZD_INIT_ADMIN_USER:-}"
-      QRZD_INIT_ADMIN_PASSWORD: "${QRZD_INIT_ADMIN_PASSWORD:-}"
       QRZD_PLATFORM_COMPANY: "${QRZD_PLATFORM_COMPANY:-杭州微校互联科技有限公司}"
       QRZD_PLATFORM_TAX_ID: "${QRZD_PLATFORM_TAX_ID:-}"
       QRZD_PLATFORM_NAME: "${QRZD_PLATFORM_NAME:-征订运营数据中心}"
     security_opt:
       - "no-new-privileges:true"
+    cap_drop:
+      - "ALL"
+    tmpfs:
+      - "/tmp"
+    pids_limit: 256
+    mem_limit: 1536m
+    stop_grace_period: 30s
     logging:
       driver: "json-file"
       options:

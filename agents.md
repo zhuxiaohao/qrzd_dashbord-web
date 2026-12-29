@@ -42,7 +42,7 @@
 | `backend/dq.py` | 数据质量巡检（单次建连 + `Decimal` 精度比对 + 分布式锁） | 严禁改回 `float` 比较金额 |
 | `backend/scheduler.py` | 独立 Worker 调度、心跳文件 `/tmp/qrzd-worker.heartbeat`、MySQL `GET_LOCK` 防重入 | 抢锁失败不得伪更新状态或清缓存 |
 | `backend/sql/01~30_*.sql` | 建表 DDL、历史回填、日/当日增量刷新脚本与 `backend/sql/README.md` | 新脚本从 `31_` 顺延编号并同步登记 `README.md` |
-| `backend/tests/test_*.py` | `unittest` 单元与属性回归测试（当前 25 个测试文件） | 每次改动必跑全量，修 Bug 必补回归用例 |
+| `backend/tests/test_*.py` | `unittest` 单元与属性回归测试（当前 30 个测试文件） | 每次改动必跑全量，修 Bug 必补回归用例 |
 | `frontend/src/api/index.js` | 统一 fetch 封装、Bearer Token 注入、`authEpoch` 并发续签、错误文案映射 | 禁止组件内直接裸调 `fetch` |
 | `frontend/src/store.js` | 全局登录态、周期/商户状态、任务轮询、Toast 队列、权限判断 (`hasPage`) | 登出必须递增 `sessionEpoch` 并清 `analyticsCache` |
 | `frontend/src/composables/useAnalytics.js` | 分析页通用组合式（60s LRU 缓存、URL query 同步、侧栏 hover 预热、导出） | 新增分析页必须复用，严禁复制样板代码 |

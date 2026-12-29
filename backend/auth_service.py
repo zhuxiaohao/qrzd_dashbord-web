@@ -43,10 +43,16 @@ else:
         raise RuntimeError(
             "安全配置缺失：生产环境必须配置长度 >= 32 的环境变量 QRZD_TOKEN_SECRET"
         )
+    if len(set(_RAW_TOKEN_SECRET)) < 12:
+        raise RuntimeError(
+            "安全配置过弱：生产环境 QRZD_TOKEN_SECRET 字符多样性不足（需至少 12 种不同字符）"
+        )
     TOKEN_SECRET = _RAW_TOKEN_SECRET
 
 USER_TABLE = "qrzd_stats_dashboard_user"
 PBKDF2_ITERATIONS = 200_000
+_DUMMY_SALT = "00" * 16
+_DUMMY_HASH = hashlib.pbkdf2_hmac("sha256", b"qrzd-dummy-timing-guard", bytes.fromhex(_DUMMY_SALT), PBKDF2_ITERATIONS).hex()
 USERNAME_RE = re.compile(r"^[a-zA-Z0-9._-]{3,32}$")
 MIN_PASSWORD_LEN = 8
 MAX_PASSWORD_LEN = 64
@@ -572,6 +578,7 @@ def authenticate_detail(username: str, password: str):
         return None, AUTH_UNAVAILABLE
     _remember_user_row(raw_name, row)
     if not row:
+        verify_password(str(password), _DUMMY_SALT, _DUMMY_HASH)
         return None, AUTH_INVALID
     if not verify_password(password, str(row.get("password_salt") or ""), str(row.get("password_hash") or "")):
         return None, AUTH_INVALID
@@ -694,18 +701,24 @@ def maybe_refresh_token(token: str, min_remaining: int = 0):
     return create_token(user)
 
 
-def refresh_token(token: str):
+def refresh_token_with_user(token: str):
+    """单次查库续签并返回 (new_token, user, reason)，供 /api/auth/refresh 复用避免二次查库。"""
     payload = _decode_payload(token, verify_exp=False, raise_on_db_error=True)
     if not payload:
-        return None, AUTH_INVALID
+        return None, None, AUTH_INVALID
     exp = int(payload.get("exp", 0))
     if exp + TOKEN_REFRESH_GRACE_SECONDS < time.time():
-        return None, AUTH_INVALID
+        return None, None, AUTH_INVALID
     user = _user_from_payload(payload, raise_on_db_error=True)
     if not user:
-        return None, AUTH_INVALID
+        return None, None, AUTH_INVALID
     revoke_token_jti(token)
-    return create_token(user), AUTH_OK
+    return create_token(user), user, AUTH_OK
+
+
+def refresh_token(token: str):
+    new_tok, _user, reason = refresh_token_with_user(token)
+    return new_tok, reason
 
 
 # ==============================================================================

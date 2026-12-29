@@ -11,6 +11,7 @@
   python server.py            # 默认 127.0.0.1:8000
   python server.py --port 8100
 """
+from contextlib import asynccontextmanager
 from collections import deque
 import os
 import sys
@@ -65,7 +66,46 @@ from dateutil.relativedelta import relativedelta  # noqa: E402
 # ==============================================================================
 # 应用初始化（P1-01：CORSMiddleware 在所有 @app.middleware 之后注册，成为最外层）
 # ==============================================================================
-app = FastAPI(title="征订运营数据中心-数据看板 API", version="1.0.0")
+def _parse_trusted_proxies():
+    raw = os.environ.get("QRZD_TRUSTED_PROXIES", "127.0.0.1/32,::1/128")
+    nets = []
+    for part in str(raw or "").split(","):
+        p = part.strip()
+        if not p:
+            continue
+        try:
+            nets.append(ipaddress.ip_network(p, strict=False))
+        except ValueError:
+            continue
+    return tuple(nets)
+
+
+def _is_trusted_proxy(ip_str: str, nets) -> bool:
+    try:
+        ip_obj = ipaddress.ip_address(ip_str)
+    except ValueError:
+        return False
+    return any(ip_obj in net for net in nets)
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    try:
+        yield
+    finally:
+        try:
+            sched = getattr(scheduler_mod, "_scheduler", None)
+            if sched is not None and getattr(sched, "running", False):
+                sched.shutdown(wait=False)
+        except Exception:
+            pass
+        try:
+            core_service.close_all_pools()
+        except Exception:
+            pass
+
+
+app = FastAPI(title="征订运营数据中心-数据看板 API", version="1.0.0", lifespan=_lifespan)
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 
@@ -77,20 +117,26 @@ async def global_exception_handler(request: Request, exc: Exception):
 
 
 def _client_ip(request: Request) -> str:
-    """P1-03：仅当直连来源为回环或私网反代时信任 X-Real-IP / X-Forwarded-For 第一跳。"""
-    direct = request.client.host if request.client else ""
-    try:
-        ip_obj = ipaddress.ip_address(direct)
-        trusted = ip_obj.is_loopback or ip_obj.is_private
-    except ValueError:
-        trusted = False
-    if trusted:
-        real_ip = (request.headers.get("x-real-ip") or "").strip()
-        if real_ip:
-            return real_ip[:64]
+    """仅当直连来源命中 QRZD_TRUSTED_PROXIES 白名单时信任转发头，XFF 从右向左取首个非受信合法 IP。"""
+    direct = (request.client.host if request.client else "").strip()
+    nets = _parse_trusted_proxies()
+    if _is_trusted_proxy(direct, nets):
         xff = (request.headers.get("x-forwarded-for") or "").strip()
         if xff:
-            return xff.split(",")[0].strip()[:64]
+            parts = [p.strip() for p in xff.split(",") if p.strip()]
+            for part in reversed(parts):
+                try:
+                    ip_obj = ipaddress.ip_address(part)
+                except ValueError:
+                    continue
+                if not any(ip_obj in net for net in nets):
+                    return str(ip_obj)[:64]
+        real_ip = (request.headers.get("x-real-ip") or "").strip()
+        if real_ip:
+            try:
+                return str(ipaddress.ip_address(real_ip))[:64]
+            except ValueError:
+                pass
     return direct[:64]
 
 
@@ -224,17 +270,23 @@ def _fmt_size(n):
 
 
 def _snapshot_output_files(base_dir):
-    """扫描输出目录当前文件签名 {相对路径: (mtime_ns, size)}；排除打包目录本身。"""
+    """扫描输出目录当前文件签名 {相对路径: (mtime_ns, size)}；排除打包目录与软链。"""
     snap = {}
     if not base_dir or not os.path.isdir(base_dir):
         return snap
-    for root, dirs, filenames in os.walk(base_dir):
-        dirs[:] = [d for d in dirs if d != PACKAGE_DIRNAME]
+    base_real = os.path.realpath(base_dir)
+    for root, dirs, filenames in os.walk(base_dir, followlinks=False):
+        dirs[:] = [d for d in dirs if d != PACKAGE_DIRNAME and not os.path.islink(os.path.join(root, d))]
         for fn in filenames:
             full = os.path.join(root, fn)
+            if os.path.islink(full):
+                continue
             try:
+                real = os.path.realpath(full)
+                if os.path.commonpath([base_real, real]) != base_real:
+                    continue
                 st = os.stat(full)
-            except OSError:
+            except (OSError, ValueError):
                 continue
             rel = os.path.relpath(full, base_dir).replace("\\", "/")
             snap[rel] = (st.st_mtime_ns, st.st_size)
@@ -279,10 +331,19 @@ def package_task_outputs(module, base_dir, before_snap, log=None):
         name = f"{label}_{stamp}_{seq}.zip"
         zip_path = os.path.join(pkg_dir, name)
     tmp_path = zip_path + ".part"
+    base_real = os.path.realpath(base_dir)
     try:
         with zipfile.ZipFile(tmp_path, "w", zipfile.ZIP_DEFLATED) as zf:
             for rel in changed:
                 full = os.path.join(base_dir, *rel.split("/"))
+                if os.path.islink(full):
+                    continue
+                try:
+                    real = os.path.realpath(full)
+                    if os.path.commonpath([base_real, real]) != base_real:
+                        continue
+                except ValueError:
+                    continue
                 if os.path.isfile(full):
                     zf.write(full, rel)
         os.replace(tmp_path, zip_path)
@@ -675,12 +736,11 @@ def api_refresh(request: Request):
     if not token:
         raise HTTPException(status_code=401, detail="缺少续签凭据")
     try:
-        new_token, reason = auth_service.refresh_token(token)
+        new_token, user, reason = auth_service.refresh_token_with_user(token)
     except auth_service.AuthUnavailableError:
         raise HTTPException(status_code=503, detail="认证服务暂不可用，请稍后重试")
     if not new_token:
         raise HTTPException(status_code=401, detail="登录已过期，请重新登录")
-    user = auth_service.verify_token(new_token)
     if user:
         request.state.user = {"username": user.get("username", ""), "role": user.get("role", "")}
     return {
@@ -904,7 +964,7 @@ def api_stats_overview():
 
 
 @app.get("/api/stats/trend")
-def api_stats_trend(days: int = Query(30, ge=1, le=90), unit: str = Query("day", pattern="^(day|month)$")):
+def api_stats_trend(days: int = Query(30, ge=1, le=90), unit: str = Query("day", max_length=32, pattern="^(day|month)$")):
     """订单趋势：按日/按月"""
     try:
         return {"ok": True, "data": stats_service.get_trend(days=days, unit=unit)}
@@ -1007,7 +1067,7 @@ def api_analytics_user_frequency(
     days: int = Query(365, ge=1, le=1095),
     start: Optional[str] = Query(None, max_length=32),
     end: Optional[str] = Query(None, max_length=32),
-    scope: str = Query("period"),
+    scope: str = Query("period", max_length=32),
 ):
     """用户下单次数分布（优先读快照实现秒开；支持 period/all）"""
     _validated_range(start, end)
@@ -1147,7 +1207,7 @@ def api_stats_merchants_page(
     page: int = Query(1, ge=1, le=10000),
     page_size: int = Query(20, ge=1, le=200),
     q: Optional[str] = Query("", max_length=100),
-    channel: Optional[str] = Query(""),
+    channel: Optional[str] = Query("", max_length=32),
 ):
     try:
         return {"ok": True, "data": stats_service.get_merchants_page(page=page, page_size=page_size, q=q, channel=channel)}
@@ -1160,8 +1220,8 @@ def api_stats_silent_merchants(
     page: int = Query(1, ge=1, le=10000),
     page_size: int = Query(20, ge=1, le=200),
     q: Optional[str] = Query("", max_length=100),
-    channel: Optional[str] = Query(""),
-    level: Optional[str] = Query(""),
+    channel: Optional[str] = Query("", max_length=32),
+    level: Optional[str] = Query("", max_length=32),
     min_days: int = Query(30, ge=1, le=3650),
 ):
     """沉默商户监控：按最后有订单日期分级，支持筛选与分页。"""
@@ -1190,7 +1250,7 @@ def api_analytics_schools_page(
 
 @app.get("/api/analytics/product/rank")
 def api_analytics_product_rank_page(
-    dim: str = Query("pack"),
+    dim: str = Query("pack", max_length=32),
     days: int = Query(90, ge=1, le=1095),
     start: Optional[str] = Query(None, max_length=32),
     end: Optional[str] = Query(None, max_length=32),
@@ -1207,7 +1267,7 @@ def api_analytics_product_rank_page(
 
 @app.get("/api/analytics/region/rank")
 def api_analytics_region_rank_page(
-    level: str = Query("province"),
+    level: str = Query("province", max_length=32),
     province_id: Optional[int] = Query(None, ge=1),
     days: int = Query(90, ge=1, le=1095),
     start: Optional[str] = Query(None, max_length=32),
@@ -1282,8 +1342,8 @@ def api_export(
     end: Optional[str] = Query(None, max_length=32),
     month: Optional[str] = Query(None, max_length=16),
     q: Optional[str] = Query("", max_length=100),
-    channel: Optional[str] = Query(""),
-    level: Optional[str] = Query(""),
+    channel: Optional[str] = Query("", max_length=32),
+    level: Optional[str] = Query("", max_length=32),
     min_days: int = Query(30, ge=1, le=3650),
 ):
     try:
@@ -1363,7 +1423,7 @@ def api_reports_generate(req: ReportRequest):
 
 
 @app.get("/api/reports/download")
-def api_reports_download(file: str = Query(...)):
+def api_reports_download(file: str = Query(..., max_length=256)):
     """下载已生成的经营报表"""
     try:
         path = report_service.report_path(file)
@@ -1386,7 +1446,7 @@ def api_audit_page(
     page: int = Query(1, ge=1, le=10000),
     page_size: int = Query(20, ge=1, le=200),
     q: Optional[str] = Query("", max_length=100),
-    method: Optional[str] = Query(""),
+    method: Optional[str] = Query("", max_length=32),
     status_min: Optional[int] = Query(None, ge=100, le=599),
     start: Optional[str] = Query(None, max_length=32),
     end: Optional[str] = Query(None, max_length=32),
@@ -1481,7 +1541,7 @@ class FollowupRequest(BaseModel):
 
 @app.get("/api/ops/followups")
 def api_ops_followups_get(
-    entity_type: str = Query(...),
+    entity_type: str = Query(..., max_length=32),
     keys: str = Query("", max_length=16000),
 ):
     """批量查询异常对象当前跟进状态（最多 200 个 key，单条 IN 查询）。"""
@@ -1517,8 +1577,8 @@ def api_ops_followups_save(req: FollowupRequest, request: Request):
 
 @app.get("/api/ops/followups/history")
 def api_ops_followups_history(
-    entity_type: str = Query(...),
-    entity_key: str = Query(...),
+    entity_type: str = Query(..., max_length=32),
+    entity_key: str = Query(..., max_length=256),
     limit: int = Query(30, ge=1, le=100),
 ):
     """查询指定异常对象的跟进历史流水。"""
@@ -1947,7 +2007,7 @@ def _ensure_report_category_allowed(request: Request, category: str):
 
 
 @app.get("/api/files")
-def api_files(request: Request, category: str = Query("tax")):
+def api_files(request: Request, category: str = Query("tax", max_length=32)):
     _ensure_report_category_allowed(request, category)
     base = _resolve_category_dir(category)
     label = "detail" if (category or "").strip().lower() in ("detail", "output") else (category or "").strip().lower()
@@ -1955,7 +2015,7 @@ def api_files(request: Request, category: str = Query("tax")):
 
 
 @app.get("/api/download")
-def api_download(request: Request, category: str = Query("tax"), rel_path: str = Query(..., max_length=512)):
+def api_download(request: Request, category: str = Query("tax", max_length=32), rel_path: str = Query(..., max_length=512)):
     _ensure_report_category_allowed(request, category)
     base = _resolve_category_dir(category)
     full = _safe_resolve_file(base, rel_path)
@@ -1965,7 +2025,7 @@ def api_download(request: Request, category: str = Query("tax"), rel_path: str =
 
 
 @app.post("/api/open-dir")
-def api_open_dir(request: Request, category: str = Query("tax")):
+def api_open_dir(request: Request, category: str = Query("tax", max_length=32)):
     _ensure_report_category_allowed(request, category)
     if sys.platform != "win32":
         return {"ok": False, "msg": "当前运行在服务端 Linux 环境，请直接点击文件右侧下载"}

@@ -430,6 +430,25 @@ def get_db_connection(db_config, pooled=True):
         raise
 
 
+def close_all_pools():
+    """优雅停机时安全关闭所有连接池内的空闲连接并清空池字典。"""
+    with _POOL_LOCK:
+        pools = list(_POOLS.values())
+        _POOLS.clear()
+        _POOL_SEMS.clear()
+    for q in pools:
+        while True:
+            try:
+                item = q.get_nowait()
+            except Exception:
+                break
+            raw = item[0] if isinstance(item, tuple) else item
+            try:
+                raw.close()
+            except Exception:
+                pass
+
+
 def test_db_connection(db_config):
     """测试数据库连接（BE-13：异常路径保证归还/关闭连接）。"""
     conn = None
@@ -919,6 +938,7 @@ def merge_merchant_channel_excels(generated_files, output_dir=DETAIL_OUTPUT_DIR,
 
         out_file = os.path.join(merged_dir, f"双渠道明细对账-{safe_name}.xlsx")
         wb_abc = wb_ll = out_wb = None
+        tmp_file = None
         try:
             wb_abc = load_workbook(pair['abc']['path'], data_only=False)
             wb_ll = load_workbook(pair['llpay']['path'], data_only=False)
@@ -951,6 +971,10 @@ def merge_merchant_channel_excels(generated_files, output_dir=DETAIL_OUTPUT_DIR,
                     dst_ws = out_wb.create_sheet(_safe_sheet_title(f"{label}-{src_ws.title}"))
                     _copy_worksheet(src_ws, dst_ws)
 
+            if not out_wb.sheetnames:
+                log(f"[WARN] 商户 {safe_name} 合并双渠道 Excel 无有效工作表，已跳过")
+                continue
+
             tmp_file = f"{out_file}.part.xlsx"
             out_wb.save(tmp_file)
             os.replace(tmp_file, out_file)
@@ -960,7 +984,7 @@ def merge_merchant_channel_excels(generated_files, output_dir=DETAIL_OUTPUT_DIR,
                 f"({len(out_wb.sheetnames)} 个工作表)")
         except Exception as ex:
             log(f"[WARN] 商户 {safe_name} 合并双渠道 Excel 失败: {ex}")
-            if 'tmp_file' in locals() and tmp_file and os.path.exists(tmp_file):
+            if tmp_file and os.path.exists(tmp_file):
                 try:
                     os.remove(tmp_file)
                 except OSError:
@@ -1060,7 +1084,8 @@ def export_finance_fixed_merchants(start_date, end_date, db_config=DB_CONFIG, ou
     try:
         # 确定需要处理的商户清单
         if selected_merchant_name and selected_merchant_name.strip() and "全部" not in selected_merchant_name:
-            targets = [m for m in FINANCE_FIXED_MERCHANTS if m['merchant_name'] in selected_merchant_name]
+            sel_clean = selected_merchant_name.strip()
+            targets = [m for m in FINANCE_FIXED_MERCHANTS if m['merchant_name'] == sel_clean]
         else:
             targets = list(FINANCE_FIXED_MERCHANTS)
 

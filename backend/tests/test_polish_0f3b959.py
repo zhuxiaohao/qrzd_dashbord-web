@@ -41,7 +41,7 @@ class TestPolish0f3b959(unittest.TestCase):
                 auth_service._check_revoked_jti_db("jti-1", raise_on_db_error=True)
 
     def test_refresh_token_db_unavailable_returns_503(self):
-        with patch.object(auth_service, "refresh_token", side_effect=auth_service.AuthUnavailableError("db down")):
+        with patch.object(auth_service, "refresh_token_with_user", side_effect=auth_service.AuthUnavailableError("db down")):
             resp = self.client.post("/api/auth/refresh", headers=self.headers)
         self.assertEqual(resp.status_code, 503)
 

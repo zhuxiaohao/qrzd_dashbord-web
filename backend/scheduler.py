@@ -363,16 +363,24 @@ def start():
     return _scheduler
 
 
-def _start_heartbeat(path="/tmp/qrzd-worker.heartbeat", interval=30):
+def _start_heartbeat(path="/tmp/qrzd-worker.heartbeat", interval=30, sched=None, stop_event=None):
     """写心跳文件供容器健康检查（worker 无 HTTP 端口）。异常不影响调度。"""
     def _loop():
         while True:
+            if stop_event is not None and stop_event.is_set():
+                break
+            if sched is not None and not getattr(sched, "running", False):
+                break
             try:
                 with open(path, "w", encoding="utf-8") as fh:
                     fh.write(datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
             except Exception:
                 pass
-            time.sleep(interval)
+            if stop_event is not None:
+                if stop_event.wait(interval):
+                    break
+            else:
+                time.sleep(interval)
 
     t = threading.Thread(target=_loop, name="worker-heartbeat", daemon=True)
     t.start()
@@ -383,8 +391,8 @@ def run_worker():
     """独立 Worker 进程入口（前台常驻，由 docker-compose 的 qrzd-worker 服务运行）。"""
     from apscheduler.schedulers.blocking import BlockingScheduler
 
-    _start_heartbeat()
     sched = BlockingScheduler()
+    stop_event = threading.Event()
     _add_jobs(sched)
     _status["started"] = True
     _status["started_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -393,6 +401,7 @@ def run_worker():
           "每日 02:00 昨日增量 / 每 30 分钟当日补刷 + 近 7 天回溯修复 / 周一 08:00 周报 / 每月 1 日 08:00 月报")
     def _handle_sig(signum, _frame):
         print(f"[scheduler] 收到信号 {signum}，准备优雅退出...", flush=True)
+        stop_event.set()
         try:
             sched.shutdown(wait=False)
         except Exception:
@@ -404,10 +413,20 @@ def run_worker():
         except Exception:
             pass
 
+    def _delayed_hb():
+        while not stop_event.is_set() and not getattr(sched, "running", False):
+            time.sleep(0.2)
+        if not stop_event.is_set():
+            _start_heartbeat(sched=sched, stop_event=stop_event)
+
+    threading.Thread(target=_delayed_hb, name="worker-hb-launcher", daemon=True).start()
     try:
         sched.start()
     except (KeyboardInterrupt, SystemExit):
-        print("[scheduler] Worker 退出")
+        stop_event.set()
+        print("[scheduler] Worker 退出", flush=True)
+    finally:
+        stop_event.set()
 
 
 def _load_persisted_state():

@@ -53,8 +53,7 @@ WORKDIR /app
 
 # 仅先拷贝依赖清单，利用 Docker 层缓存（改业务代码不必重装 pandas/numpy）
 COPY backend/requirements.txt /app/backend/requirements.txt
-RUN python -m pip install --no-cache-dir --upgrade pip \
- && python -m pip install --no-cache-dir -i "${PIP_INDEX_URL}" -r /app/backend/requirements.txt
+RUN python -m pip install --no-cache-dir -i "${PIP_INDEX_URL}" -r /app/backend/requirements.txt
 
 # 后端业务代码（template/sql 等随镜像打包；输出目录由体积挂载持久化）
 COPY backend /app/backend
@@ -74,8 +73,5 @@ USER appuser
 WORKDIR /app/backend
 
 EXPOSE 8000
-
-HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"
 
 CMD ["python", "server.py", "--host", "0.0.0.0", "--port", "8000"]

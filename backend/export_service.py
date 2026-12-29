@@ -144,7 +144,7 @@ def _build_user(days, start=None, end=None):
         ["下单用户数", s["period_users"], "环比(%)", c.get("period_users")],
         ["新订用户数", s["new_users"], "环比(%)", c.get("new_users")],
         ["历史用户数", s["old_users"], "环比(%)", c.get("old_users")],
-        ["复购用户数", s["repeat_users"], "", ""],
+        ["周期内多单用户数", s["repeat_users"], "", ""],
         ["周期内多单率(%)", s["repurchase_rate"], "环比(%)", c.get("repurchase_rate")],
         ["订单数", s["orders"], "", ""],
         ["GMV(元)", s["gmv"], "", ""],
@@ -160,7 +160,7 @@ def _build_user(days, start=None, end=None):
     ws3 = wb.create_sheet("跨学期留存率")
     _style_sheet(
         ws3,
-        ["学期", "对比上学期", "上学期用户数", "本学期下单用户数", "上学期老客留存数", "跨学期留存率(%)", "状态"],
+        ["学期", "对比上学期", "上学期用户数", "本学期下单用户数", "上学期留存用户数", "跨学期留存率(%)", "状态"],
         [[r["semester"], r["prev_semester"], r["prev_users"], r["cur_users"],
           r["retained_users"], r["retention_rate"], "进行中" if r.get("ongoing") else "已结束"]
          for r in d.get("semester_retention") or []],
@@ -239,7 +239,7 @@ def _build_subscription(days, start=None, end=None):
         ["期满用户数(全部月份)", s["expired_users"]],
         ["续订用户数(全部月份)", s["renewed_users"]],
         ["续订率(%)(全部月份)", s["renewal_rate"]],
-        ["观察期已满期满用户数", s["mature_expired_users"]],
+        ["观察期已满的期满用户数", s["mature_expired_users"]],
         ["观察期已满续订用户数", s["mature_renewed_users"]],
         ["观察期已满续订率(%)", s["mature_renewal_rate"]],
     ]
