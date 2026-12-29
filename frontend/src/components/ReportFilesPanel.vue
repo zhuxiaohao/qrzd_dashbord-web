@@ -459,7 +459,7 @@ watch(() => state.running, (running, prev) => {
 }
 .pkg-btn:hover {
   background: var(--primary);
-  color: #FFFFFF;
+  color: var(--text-on-primary);
 }
 .pkg-box {
   margin-bottom: 10px;
@@ -732,7 +732,7 @@ watch(() => state.running, (running, prev) => {
 }
 .final-dl-btn:hover {
   background: var(--primary);
-  color: #FFFFFF;
+  color: var(--text-on-primary);
 }
 .tax-pkg-box {
   margin-bottom: 0;

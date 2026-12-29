@@ -431,7 +431,7 @@ onMounted(() => {
 .pager-btns { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .pager-dots { padding: 0 4px; color: var(--text-muted); }
 .pager-compact { display: none; padding: 0 8px; font-size: 12px; color: var(--text-sub); }
-.btn-mini.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+.btn-mini.active { background: var(--primary); color: var(--text-on-primary); border-color: var(--primary); }
 .export-btn { margin-left: auto; }
 @media (max-width: 1024px) {
   .triage-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

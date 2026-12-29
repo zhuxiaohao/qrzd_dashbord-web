@@ -67,7 +67,7 @@ const { state, dismissToast } = useStore()
   display: inline-flex;
   border-radius: var(--radius-badge);
 }
-.toast-close:hover { color: #FFFFFF; }
+.toast-close:hover { color: var(--text-on-primary); }
 @media (max-width: 480px) {
   .toast-host { bottom: calc(16px + env(safe-area-inset-bottom)); right: 16px; left: 16px; max-width: none; }
   .toast-close { min-width: 28px; min-height: 28px; align-items: center; justify-content: center; }

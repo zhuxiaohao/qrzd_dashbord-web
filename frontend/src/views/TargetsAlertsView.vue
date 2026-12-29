@@ -267,7 +267,7 @@ const forecastOption = computed(() => {
         return parts.join('<br/>')
       }
     },
-    legend: topLegend(['订单数(实际)', 'GMV(实际)', '订单数(预测)', 'GMV(预测)']),
+    legend: topLegend(['订单数（实际）', 'GMV（实际）', '订单数（预测）', 'GMV（预测）']),
     grid: cartesianGrid(72, 24),
     xAxis: categoryAxis(months, { rotate: months.length > 10 ? 30 : 0 }),
     yAxis: [
@@ -275,10 +275,10 @@ const forecastOption = computed(() => {
       valueAxis({ name: 'GMV', nameGap: 10, nameTextStyle: { color: CHART_COLORS.slate, fontSize: 10 }, formatter: v => v >= 10000 ? (v / 10000) + '万' : v, splitLine: false })
     ],
     series: [
-      barSeries('订单数(实际)', orders, { color: CHART_COLORS.primary, barMaxWidth: 20, itemStyle: { borderRadius: [6, 6, 0, 0] } }),
-      lineSeries('GMV(实际)', gmv, { yAxisIndex: 1, smooth: false, showSymbol: true, symbolSize: 5, color: CHART_COLORS.slateDark }),
-      barSeries('订单数(预测)', fcOrders, { color: CHART_COLORS.primaryMuted, barMaxWidth: 20, itemStyle: { borderRadius: [6, 6, 0, 0] } }),
-      lineSeries('GMV(预测)', fcGmv, {
+      barSeries('订单数（实际）', orders, { color: CHART_COLORS.primary, barMaxWidth: 20, itemStyle: { borderRadius: [6, 6, 0, 0] } }),
+      lineSeries('GMV（实际）', gmv, { yAxisIndex: 1, smooth: false, showSymbol: true, symbolSize: 5, color: CHART_COLORS.slateDark }),
+      barSeries('订单数（预测）', fcOrders, { color: CHART_COLORS.primaryMuted, barMaxWidth: 20, itemStyle: { borderRadius: [6, 6, 0, 0] } }),
+      lineSeries('GMV（预测）', fcGmv, {
         yAxisIndex: 1, smooth: false, showSymbol: true, symbolSize: 5, dashed: true, color: CHART_COLORS.slateMid,
         ...(fc.length >= 2 ? {
           markArea: {

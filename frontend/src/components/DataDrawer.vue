@@ -230,7 +230,7 @@ function cellText(col, row) {
   position: fixed;
   inset: 0;
   z-index: var(--z-drawer);
-  background: rgba(15, 23, 42, 0.36);
+  background: var(--backdrop-dim);
   backdrop-filter: blur(3px);
   -webkit-backdrop-filter: blur(3px);
   display: flex;

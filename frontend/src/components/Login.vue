@@ -628,10 +628,10 @@ onUnmounted(() => {
 <style scoped>
 .login-gateway {
   --screen-canvas: #050B18;
-  --screen-text: #F8FAFC;
-  --screen-text-muted: #94A3B8;
-  --screen-text-faint: #94A3B8;
-  --screen-brand: #60A5FA;
+  --screen-text: var(--dark-text);
+  --screen-text-muted: var(--dark-text-muted);
+  --screen-text-faint: var(--dark-text-muted);
+  --screen-brand: var(--dark-accent);
   --screen-brand-rgb: 96, 165, 250;
   --screen-line-rgb: 148, 163, 184;
   --brand-rgb: 37, 99, 235;
@@ -710,8 +710,8 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: #FFFFFF;
-  background: linear-gradient(145deg, #2563EB 0%, #4F46E5 100%);
+  color: var(--text-on-primary);
+  background: var(--brand-gradient);
   box-shadow: 0 6px 20px rgba(37, 99, 235, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.28);
 }
 .login-brand-mark__badge {
@@ -971,7 +971,7 @@ onUnmounted(() => {
 .glass-form { display: flex; flex-direction: column; gap: 16px; }
 .g-field { display: flex; flex-direction: column; gap: 6px; }
 .g-field label { font-size: 12.5px; font-weight: 500; color: var(--screen-text-muted); }
-.req { color: #F87171; margin-right: 2px; }
+.req { color: var(--terminal-err); margin-right: 2px; }
 .g-input-wrap {
   display: flex;
   align-items: center;
@@ -1009,10 +1009,10 @@ onUnmounted(() => {
 .g-input-wrap input:-webkit-autofill,
 .g-input-wrap input:-webkit-autofill:hover,
 .g-input-wrap input:-webkit-autofill:focus {
-  -webkit-box-shadow: 0 0 0 1000px #050B18 inset;
-  box-shadow: 0 0 0 1000px #050B18 inset;
-  -webkit-text-fill-color: #F8FAFC;
-  caret-color: #F8FAFC;
+  -webkit-box-shadow: 0 0 0 1000px var(--screen-canvas) inset;
+  box-shadow: 0 0 0 1000px var(--screen-canvas) inset;
+  -webkit-text-fill-color: var(--dark-text);
+  caret-color: var(--dark-text);
   transition: background-color 9999s ease-out 0s;
 }
 .g-eye { border: none; background: transparent; color: var(--screen-text-faint); cursor: pointer; display: inline-flex; align-items: center; padding: 2px; }
@@ -1021,9 +1021,9 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 7px;
-  color: #FCA5A5;
-  background: rgba(220, 38, 38, 0.14);
-  border: 1px solid rgba(248, 113, 113, 0.36);
+  color: var(--dark-err-text);
+  background: var(--dark-err-bg);
+  border: 1px solid var(--dark-err-border);
   border-radius: var(--radius-control);
   padding: 9px 11px;
   font-size: 12px;
@@ -1036,8 +1036,8 @@ onUnmounted(() => {
   margin-top: 4px;
   border: none;
   border-radius: var(--radius-control);
-  background: linear-gradient(135deg, #2563EB 0%, #4F46E5 100%);
-  color: #FFFFFF;
+  background: var(--brand-gradient);
+  color: var(--text-on-primary);
   font-size: 14px;
   font-weight: 600;
   letter-spacing: 0.08em;

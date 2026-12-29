@@ -28,7 +28,7 @@ const merchantItems = computed(() => {
 })
 
 const merchantLabels = computed(() => merchantItems.value.map(m => {
-  const ch = m.abc && m.llpay ? '农行+连连' : (m.abc ? '仅农行' : '仅连连')
+  const ch = m.abc && m.llpay ? '农行 + 连连' : (m.abc ? '仅农行' : '仅连连')
   return `${m.merchant_name}（${ch}）`
 }))
 const financeOptions = computed(() => [ALL_LABEL, ...merchantLabels.value])

@@ -222,9 +222,9 @@ watch(() => state.running, (running, prev) => {
   background: var(--surface-hover);
   color: var(--text-muted);
 }
-.is-active .step-node { background: var(--primary); color: #fff; }
-.is-done .step-node { background: var(--status-ok); color: #fff; }
-.is-error .step-node { background: var(--status-err); color: #fff; }
+.is-active .step-node { background: var(--primary); color: var(--text-on-primary); }
+.is-done .step-node { background: var(--status-ok); color: var(--text-on-primary); }
+.is-error .step-node { background: var(--status-err); color: var(--text-on-primary); }
 .step-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .step-body b { font-size: 12px; color: var(--text-main); }
 .step-body span { font-size: 11px; color: var(--text-muted); line-height: 1.4; }

@@ -217,13 +217,13 @@ button, input, select { font-family: inherit; }
   height: 30px;
   border-radius: var(--radius-control);
   background: var(--primary);
-  color: #FFFFFF;
+  color: var(--text-on-primary);
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
 }
-.brand-logo svg { width: 16px; height: 16px; color: #FFFFFF; }
+.brand-logo svg { width: 16px; height: 16px; color: var(--text-on-primary); }
 
 .brand-text {
   min-width: 0;
@@ -472,7 +472,7 @@ button, input, select { font-family: inherit; }
   padding: 6px 10px;
   border-radius: var(--radius-control);
   background: var(--text-main);
-  color: #FFFFFF;
+  color: var(--text-on-primary);
   font-size: 12px;
   font-weight: 500;
   line-height: 1.2;
@@ -1157,7 +1157,7 @@ textarea:focus-visible {
 }
 .date-grid .day:hover { background: var(--primary-soft); color: var(--primary); }
 .date-grid .day.empty { cursor: default; }
-.date-grid .day.selected { background: var(--primary); color: #FFFFFF; font-weight: 600; }
+.date-grid .day.selected { background: var(--primary); color: var(--text-on-primary); font-weight: 600; }
 .date-pop-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; gap: 6px; }
 .date-pop-foot input {
   flex: 1;
@@ -1303,7 +1303,7 @@ select.ipt {
 /* ============ 按钮 ============ */
 .btn-primary {
   background: var(--primary);
-  color: #FFFFFF;
+  color: var(--text-on-primary);
   border: 1px solid var(--primary);
   border-radius: var(--radius-control);
   height: var(--control-h-md);
@@ -1644,7 +1644,7 @@ select.ipt {
 .chip:hover { border-color: var(--primary); color: var(--primary); }
 .chip.active {
   background: var(--primary);
-  color: #FFFFFF;
+  color: var(--text-on-primary);
   border-color: var(--primary);
 }
 .chart-empty {
@@ -1712,7 +1712,7 @@ select.ipt {
   height: 48px;
   border-radius: var(--radius-card);
   background: var(--brand-gradient);
-  color: #FFFFFF;
+  color: var(--text-on-primary);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1795,7 +1795,7 @@ select.ipt {
     position: fixed;
     inset: 0;
     z-index: var(--z-sidebar-mask);
-    background: rgba(15, 23, 42, 0.36);
+    background: var(--backdrop-dim);
   }
   .sidebar {
     position: fixed;
@@ -1987,7 +1987,7 @@ select.ipt {
     position: fixed;
     inset: 0;
     z-index: var(--z-pop-mask);
-    background: rgba(15, 23, 42, 0.36);
+    background: var(--backdrop-dim);
   }
   .date-pop {
     position: fixed;
