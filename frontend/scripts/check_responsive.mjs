@@ -21,7 +21,7 @@ const VIEWPORTS = [
 const AUTH_ROUTES = [
   'dashboard', 'business', 'annual', 'product', 'own_magazines',
   'user', 'region', 'channel', 'subscription', 'pay', 'school',
-  'targets', 'screen', 'platform', 'silent_merchants', 'users',
+  'targets', 'silent_merchants', 'screen', 'platform', 'users',
   'tax', 'detail', 'finance'
 ]
 

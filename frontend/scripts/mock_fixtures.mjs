@@ -19,12 +19,12 @@ export const MOCK_ADMIN_USER = {
   status: 1,
   pages: [
     'dashboard', 'business', 'annual', 'product', 'own_magazines', 'user', 'region', 'channel',
-    'subscription', 'pay', 'school', 'targets', 'screen', 'platform', 'silent_merchants', 'users',
+    'subscription', 'pay', 'school', 'targets', 'silent_merchants', 'screen', 'platform', 'users',
     'tax', 'detail', 'finance'
   ]
 }
 
-const MENU_CATALOG = [
+export const MENU_CATALOG = [
   { key: 'dashboard', label: '运营概览', group: 'analytics', group_label: '数据分析' },
   { key: 'business', label: '经营分析', group: 'analytics', group_label: '数据分析' },
   { key: 'annual', label: '年度对比', group: 'analytics', group_label: '数据分析' },
@@ -37,9 +37,9 @@ const MENU_CATALOG = [
   { key: 'pay', label: '支付转化', group: 'analytics', group_label: '数据分析' },
   { key: 'school', label: '学校分析', group: 'analytics', group_label: '数据分析' },
   { key: 'targets', label: '目标与预警', group: 'analytics', group_label: '数据分析' },
+  { key: 'silent_merchants', label: '沉默商户', group: 'analytics', group_label: '数据分析' },
   { key: 'screen', label: '监控大屏', group: 'analytics', group_label: '数据分析' },
   { key: 'platform', label: '运维与审计', group: 'ops', group_label: '平台运维' },
-  { key: 'silent_merchants', label: '沉默商户', group: 'ops', group_label: '平台运维' },
   { key: 'users', label: '账号与权限', group: 'ops', group_label: '平台运维' },
   { key: 'tax', label: '税局报送', group: 'reports', group_label: '报表与导出' },
   { key: 'detail', label: '商户明细对账', group: 'reports', group_label: '报表与导出' },
@@ -52,7 +52,7 @@ const MENU_PRESETS = [
     label: '运营预设',
     pages: [
       'dashboard', 'business', 'annual', 'product', 'own_magazines', 'user', 'region', 'channel',
-      'subscription', 'pay', 'school', 'targets', 'screen', 'platform', 'silent_merchants'
+      'subscription', 'pay', 'school', 'targets', 'silent_merchants', 'screen', 'platform'
     ]
   },
   { key: 'finance', label: '财务预设', pages: ['tax', 'detail', 'finance'] },
@@ -167,8 +167,7 @@ export function buildApiMock(pathname, method = 'GET') {
       page_size: 20,
       summary: { total: 2, active: 2, disabled: 0, superadmin: 1, active_superadmin: 1 },
       menu_catalog: MENU_CATALOG,
-      menu_presets: MENU_PRESETS,
-      presets: MENU_PRESETS
+      menu_presets: MENU_PRESETS
     }
   }
   if (pathname === '/api/periods') {
