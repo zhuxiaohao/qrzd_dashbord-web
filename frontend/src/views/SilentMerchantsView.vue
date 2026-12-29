@@ -49,7 +49,7 @@ function onFollowupSaved(rec) {
   followupMap.value = { ...followupMap.value, [rec.entity_key]: rec }
 }
 
-const loading = ref(false)
+const loading = ref(true)
 const exporting = ref(false)
 const error = ref('')
 const data = ref(null)
@@ -291,7 +291,7 @@ onUnmounted(() => {
     </div>
 
     <Transition name="panel-reveal" mode="out-in">
-      <SkeletonBlock v-if="!data && loading" key="sm-skel" preset="kpi" :count="4" />
+      <SkeletonBlock v-if="!data && !error" key="sm-skel" preset="kpi" :count="4" />
 
       <div v-else-if="data" key="sm-body" class="page-stack">
       <div class="kpi-grid triage-grid">
@@ -388,7 +388,7 @@ onUnmounted(() => {
         </div>
         </div>
       </div>
-      <EmptyState v-else key="sm-empty" tone="error" title="沉默商户数据加载失败" :description="error || '请检查网络后重试'" retry @retry="load" />
+      <EmptyState v-else-if="error" key="sm-empty" tone="error" title="沉默商户数据加载失败" :description="error" retry @retry="load" />
     </Transition>
 
     <FollowupModal

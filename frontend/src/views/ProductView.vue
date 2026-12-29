@@ -109,7 +109,7 @@ function openRankDrawer(dim) {
     </AnalyticsRange>
 
     <Transition name="panel-reveal" mode="out-in">
-      <div v-if="loading && !data" key="prod-skel" class="page-stack">
+      <div v-if="!data && !error" key="prod-skel" class="page-stack">
         <SkeletonBlock preset="kpi" :count="4" />
         <SkeletonBlock preset="charts2" height="300px" />
         <SkeletonBlock preset="chart" height="280px" />
@@ -157,7 +157,7 @@ function openRankDrawer(dim) {
         <EChart :option="gradeOption" :empty="!(data.grades || []).length" height="280px" mobile-height="220px" name="商品分析-年级" />
       </div>
     </div>
-      <EmptyState v-else key="prod-empty" tone="error" title="商品分析数据加载失败" :description="error || '请检查网络后重试'" retry @retry="refresh" />
+      <EmptyState v-else-if="error" key="prod-empty" tone="error" title="商品分析数据加载失败" :description="error" retry @retry="refresh" />
     </Transition>
 
     <DataDrawer

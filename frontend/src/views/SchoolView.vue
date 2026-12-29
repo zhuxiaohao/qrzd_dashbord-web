@@ -279,7 +279,7 @@ function rankClass(n) {
     </AnalyticsRange>
 
     <Transition name="panel-reveal" mode="out-in">
-      <div v-if="!data && loading" key="sch-skel" class="page-stack">
+      <div v-if="!data && !error" key="sch-skel" class="page-stack">
         <SkeletonBlock preset="kpi" :count="6" />
         <SkeletonBlock preset="charts2" height="300px" />
         <SkeletonBlock preset="table" :count="6" />
@@ -420,7 +420,7 @@ function rankClass(n) {
         </Transition>
       </div>
       </div>
-      <EmptyState v-else key="sch-empty" tone="error" title="学校数据加载失败" :description="error || '请检查网络后重试'" retry @retry="load" />
+      <EmptyState v-else-if="error" key="sch-empty" tone="error" title="学校数据加载失败" :description="error" retry @retry="load" />
     </Transition>
 
     <DataDrawer

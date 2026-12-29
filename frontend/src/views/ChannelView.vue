@@ -149,7 +149,7 @@ const channelBarOption = computed(() => {
     </AnalyticsRange>
 
     <Transition name="panel-reveal" mode="out-in">
-      <SkeletonBlock v-if="!data && loading" key="ch-skel" preset="kpi" :count="6" />
+      <SkeletonBlock v-if="!data && !error" key="ch-skel" preset="kpi" :count="6" />
       <div v-else-if="data" key="ch-body" class="analytics-body" :class="{ 'is-refetching': loading }">
       <div class="kpi-grid six">
         <KpiCard
@@ -248,7 +248,7 @@ const channelBarOption = computed(() => {
         </div>
       </div>
       </div>
-      <EmptyState v-else key="ch-empty" tone="error" title="渠道数据加载失败" :description="error || '请检查网络后重试'" retry @retry="refresh" />
+      <EmptyState v-else-if="error" key="ch-empty" tone="error" title="渠道数据加载失败" :description="error" retry @retry="refresh" />
     </Transition>
   </div>
 </template>

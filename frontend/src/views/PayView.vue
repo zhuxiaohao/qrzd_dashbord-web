@@ -339,7 +339,7 @@ const filteredUnpaid = computed(() => {
     </AnalyticsRange>
 
     <Transition name="panel-reveal" mode="out-in" @after-enter="onPanelAfterEnter" @before-leave="onPanelBeforeLeave">
-      <SkeletonBlock v-if="!data && loading" key="pay-skel" preset="kpi" :count="6" />
+      <SkeletonBlock v-if="!data && !error" key="pay-skel" preset="kpi" :count="6" />
       <div v-else-if="data" key="pay-body" class="analytics-body" :class="{ 'is-refetching': loading }">
       <div class="kpi-grid six">
         <KpiCard
@@ -480,7 +480,7 @@ const filteredUnpaid = computed(() => {
         </Transition>
       </div>
       </div>
-      <EmptyState v-else key="pay-empty" tone="error" title="支付转化数据加载失败" :description="error || '请检查网络后重试'" retry @retry="refresh" />
+      <EmptyState v-else-if="error" key="pay-empty" tone="error" title="支付转化数据加载失败" :description="error" retry @retry="refresh" />
     </Transition>
 
     <DataDrawer

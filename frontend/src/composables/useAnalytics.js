@@ -96,18 +96,30 @@ function resolveInitialRange(defaultDays, query) {
  * @param {object} [options]
  * @param {number} [options.days=90] 默认时间跨度
  * @param {boolean} [options.autoLoad=true] 挂载后是否自动加载（页面有前置异步逻辑时设 false）
+ * @param {boolean} [options.initialLoading=true] 未命中缓存时首屏是否默认处于加载态
  * @param {(data:any)=>Promise<void>|void} [options.onLoaded] 数据就绪后的页面特有处理
  * @param {(nextRange:any)=>void} [options.onRangeSync] 浏览器前进/后退同步范围时、load 前触发
  * @returns {{range, data, loading, error, load, onRangeChange, exportExcel}}
  */
 export function useAnalytics(topic, fetcher, options = {}) {
-  const { days = 90, autoLoad = true, onLoaded = null, onRangeSync = null } = options
+  const {
+    days = 90,
+    autoLoad = true,
+    initialLoading = true,
+    onLoaded = null,
+    onRangeSync = null,
+  } = options
 
   const { routeView, routeQuery } = useRouteState()
   const ownerView = routeView.value
   const range = ref(resolveInitialRange(days, routeQuery.value))
-  const data = ref(null)
-  const loading = ref(false)
+
+  const initKey = makeCacheKey(topic, range.value)
+  const cachedEntry = analyticsCache.get(initKey)
+  const hasFreshCache = Boolean(cachedEntry && (Date.now() - cachedEntry.ts < CACHE_TTL_MS))
+
+  const data = ref(hasFreshCache ? cachedEntry.data : null)
+  const loading = ref(hasFreshCache ? false : initialLoading)
   const exporting = ref(false)
   const error = ref('')
 

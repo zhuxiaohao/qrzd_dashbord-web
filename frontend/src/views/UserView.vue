@@ -370,7 +370,7 @@ const semesterRetentionOption = computed(() => {
     </AnalyticsRange>
 
     <Transition name="panel-reveal" mode="out-in" @after-enter="onPanelAfterEnter" @before-leave="onPanelBeforeLeave">
-      <div v-if="loading && !data" key="usr-skel" class="page-stack">
+      <div v-if="!data && !error" key="usr-skel" class="page-stack">
         <SkeletonBlock preset="kpi" :count="6" />
         <SkeletonBlock preset="charts8_4" height="280px" />
         <SkeletonBlock preset="chart" height="300px" />
@@ -492,7 +492,7 @@ const semesterRetentionOption = computed(() => {
         <EmptyState v-else compact title="暂无 RFM 分层数据" />
       </div>
     </div>
-      <EmptyState v-else key="usr-empty" tone="error" title="订阅用户数据加载失败" :description="error || '请检查网络后重试'" retry @retry="refresh" />
+      <EmptyState v-else-if="error" key="usr-empty" tone="error" title="订阅用户数据加载失败" :description="error" retry @retry="refresh" />
     </Transition>
   </div>
 </template>

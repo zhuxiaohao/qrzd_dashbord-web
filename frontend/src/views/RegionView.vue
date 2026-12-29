@@ -331,19 +331,10 @@ function onProvinceBarClick(params) {
     </AnalyticsRange>
 
     <Transition name="panel-reveal" mode="out-in">
-      <div v-if="!data && loading" key="reg-skel" class="page-stack">
+      <div v-if="!data && !error" key="reg-skel" class="page-stack">
         <SkeletonBlock preset="kpi" :count="4" />
         <SkeletonBlock preset="charts8_4" height="380px" />
       </div>
-      <EmptyState
-        v-else-if="!data && !loading"
-        key="reg-empty"
-        tone="error"
-        title="区域分析数据加载失败"
-        description="请检查网络后重试加载区域分析数据"
-        retry
-        @retry="load"
-      />
       <div v-else-if="data" key="reg-body" class="analytics-body" :class="{ 'is-refetching': loading }">
       <div class="kpi-grid region-kpis">
         <KpiCard
@@ -458,6 +449,15 @@ function onProvinceBarClick(params) {
         </Transition>
       </div>
       </div>
+      <EmptyState
+        v-else-if="error"
+        key="reg-empty"
+        tone="error"
+        title="区域分析数据加载失败"
+        :description="error"
+        retry
+        @retry="load"
+      />
     </Transition>
 
     <DataDrawer

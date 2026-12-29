@@ -361,7 +361,7 @@ const filteredUnrenewed = computed(() => {
     </AnalyticsRange>
 
     <Transition name="panel-reveal" mode="out-in">
-      <SkeletonBlock v-if="!data && loading" key="sub-skel" preset="kpi" :count="6" />
+      <SkeletonBlock v-if="!data && !error" key="sub-skel" preset="kpi" :count="6" />
       <div v-else-if="data" key="sub-body" class="analytics-body" :class="{ 'is-refetching': loading }">
       <div class="kpi-grid six">
         <KpiCard
@@ -511,7 +511,7 @@ const filteredUnrenewed = computed(() => {
         </div>
       </div>
       </div>
-      <EmptyState v-else key="sub-empty" tone="error" title="期满续订数据加载失败" :description="error || '请检查网络后重试'" retry @retry="refresh" />
+      <EmptyState v-else-if="error" key="sub-empty" tone="error" title="期满续订数据加载失败" :description="error" retry @retry="refresh" />
     </Transition>
 
     <DataDrawer

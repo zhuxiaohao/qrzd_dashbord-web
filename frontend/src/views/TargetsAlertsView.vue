@@ -16,7 +16,7 @@ const { state } = useStore()
 const { navigateTo } = useRouteState()
 const isOps = computed(() => hasPage('targets'))
 
-const loading = ref(false)
+const loading = ref(true)
 const error = ref('')
 const notice = ref('')
 
@@ -409,7 +409,7 @@ function jumpToAlert(alert) {
     </Transition>
 
     <Transition name="panel-reveal" mode="out-in" @enter="onPanelEnter" @before-leave="onPanelBeforeLeave">
-      <SkeletonBlock v-if="loading && !target" key="ta-skel" preset="charts8_4" height="180px" />
+      <SkeletonBlock v-if="!target && !error" key="ta-skel" preset="charts8_4" height="180px" />
 
       <div v-else-if="target" key="ta-body" class="page-stack">
         <div ref="targetCardRef" class="card stagger-in" style="--i: 0" tabindex="-1">
@@ -497,7 +497,7 @@ function jumpToAlert(alert) {
           <EChart :option="forecastOption" :empty="!forecastHasData" empty-title="暂无预测数据" empty-description="历史数据不足，暂无法生成预测" height="300px" mobile-height="240px" name="目标预警-订单与GMV预测" />
         </div>
       </div>
-      <EmptyState v-else key="ta-empty" tone="error" title="目标与预警数据加载失败" :description="error || '请检查网络后重试'" retry @retry="loadAll" />
+      <EmptyState v-else-if="error" key="ta-empty" tone="error" title="目标与预警数据加载失败" :description="error" retry @retry="loadAll" />
     </Transition>
 
     <Teleport to="body">

@@ -182,7 +182,7 @@ watch(data, (d) => {
     </AnalyticsRange>
 
     <Transition name="panel-reveal" mode="out-in" @after-enter="onPanelAfterEnter" @before-leave="onPanelBeforeLeave">
-      <div v-if="loading && !data" key="own-skel" class="page-stack">
+      <div v-if="!data && !error" key="own-skel" class="page-stack">
         <SkeletonBlock preset="kpi" :count="4" />
         <SkeletonBlock preset="charts2" height="320px" />
         <SkeletonBlock preset="chart" height="280px" />
@@ -249,7 +249,7 @@ watch(data, (d) => {
         <p class="name-note">{{ data.note }}</p>
       </div>
     </div>
-      <EmptyState v-else key="own-empty" tone="error" title="自研杂志数据加载失败" :description="error || '请检查网络后重试'" retry @retry="refresh" />
+      <EmptyState v-else-if="error" key="own-empty" tone="error" title="自研杂志数据加载失败" :description="error" retry @retry="refresh" />
     </Transition>
 
     <DataDrawer

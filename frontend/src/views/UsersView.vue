@@ -15,7 +15,7 @@ const actorIsSuper = computed(() => isSuperadmin())
 const actorUsername = computed(() => String(state.user?.username || '').toLowerCase())
 const actorPages = computed(() => new Set(state.user?.pages || []))
 
-const loading = ref(false)
+const loading = ref(true)
 const error = ref('')
 const items = ref([])
 const total = ref(0)

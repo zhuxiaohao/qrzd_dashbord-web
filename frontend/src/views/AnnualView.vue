@@ -14,7 +14,7 @@ import {
 } from '../utils/chartTheme'
 
 const data = ref(null)
-const loading = ref(false)
+const loading = ref(true)
 const exporting = ref(false)
 const error = ref('')
 let reqSeq = 0
@@ -263,12 +263,11 @@ const monthlyRows = computed(() => {
     </div>
 
     <Transition name="panel-reveal" mode="out-in">
-      <div v-if="loading && !data" key="ann-skel" class="page-stack">
+      <div v-if="!data && !error" key="ann-skel" class="page-stack">
         <SkeletonBlock preset="kpi" :count="4" />
         <SkeletonBlock preset="chart" height="300px" />
         <SkeletonBlock preset="charts2" height="280px" />
       </div>
-      <EmptyState v-else-if="!loading && !data" key="ann-empty" tone="error" title="年度对比数据加载失败" :description="error || '请检查网络后重试'" retry @retry="load" />
       <div v-else-if="data" key="ann-body" class="analytics-body" :class="{ 'is-refetching': loading }">
       <div class="kpi-grid">
         <KpiCard
@@ -388,6 +387,7 @@ const monthlyRows = computed(() => {
         </div>
       </div>
       </div>
+      <EmptyState v-else-if="error" key="ann-empty" tone="error" title="年度对比数据加载失败" :description="error" retry @retry="load" />
     </Transition>
   </div>
 </template>
