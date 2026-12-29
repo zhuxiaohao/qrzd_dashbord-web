@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, watch, nextTick, onUnmounted } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import * as api from '../api'
 import Icon from '../components/Icon.vue'
 import KpiCard from '../components/KpiCard.vue'
@@ -109,21 +109,12 @@ function cancelBarRaf() {
   if (barRaf1) { cancelAnimationFrame(barRaf1); barRaf1 = 0 }
   if (barRaf2) { cancelAnimationFrame(barRaf2); barRaf2 = 0 }
 }
-watch(() => data.value, async (val) => {
-  if (!val) {
-    barSeq += 1
-    cancelBarRaf()
-    hasAnimatedBars = false
-    barReady.value = false
-    return
-  }
-  if (hasAnimatedBars) return
+function triggerBarAnim() {
+  if (hasAnimatedBars || !data.value) return
   hasAnimatedBars = true
   const mySeq = ++barSeq
   cancelBarRaf()
   barReady.value = false
-  await nextTick()
-  if (mySeq !== barSeq || !data.value) return
   barRaf1 = requestAnimationFrame(() => {
     barRaf1 = 0
     barRaf2 = requestAnimationFrame(() => {
@@ -131,7 +122,29 @@ watch(() => data.value, async (val) => {
       if (mySeq === barSeq && data.value) barReady.value = true
     })
   })
-}, { immediate: true })
+}
+function onPanelEnter(el) {
+  if (el?.classList?.contains('analytics-body')) triggerBarAnim()
+}
+function onPanelBeforeLeave(el) {
+  if (el?.classList?.contains('analytics-body')) {
+    barSeq += 1
+    cancelBarRaf()
+    hasAnimatedBars = false
+    barReady.value = false
+  }
+}
+watch(() => data.value, (val) => {
+  if (!val) {
+    barSeq += 1
+    cancelBarRaf()
+    hasAnimatedBars = false
+    barReady.value = false
+  }
+})
+onMounted(() => {
+  if (data.value) nextTick(triggerBarAnim)
+})
 onUnmounted(() => {
   barSeq += 1
   cancelBarRaf()
@@ -160,7 +173,7 @@ watch(data, (d) => {
       </template>
     </AnalyticsRange>
 
-    <Transition name="panel-reveal" mode="out-in">
+    <Transition name="panel-reveal" mode="out-in" @enter="onPanelEnter" @before-leave="onPanelBeforeLeave">
       <div v-if="loading && !data" key="own-skel" class="page-stack">
         <SkeletonBlock preset="kpi" :count="4" />
         <SkeletonBlock preset="charts2" height="320px" />

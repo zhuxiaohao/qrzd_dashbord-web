@@ -31,6 +31,38 @@ let forecastReqSeq = 0
 let unmounted = false
 let barRaf1 = 0
 let barRaf2 = 0
+let targetPanelMounted = false
+
+function cancelBarRaf() {
+  if (barRaf1) { cancelAnimationFrame(barRaf1); barRaf1 = 0 }
+  if (barRaf2) { cancelAnimationFrame(barRaf2); barRaf2 = 0 }
+}
+function triggerBarAnim() {
+  if (unmounted || !targetPanelMounted || !target.value) return
+  cancelBarRaf()
+  barReady.value = false
+  barRaf1 = requestAnimationFrame(() => {
+    barRaf1 = 0
+    if (unmounted) return
+    barRaf2 = requestAnimationFrame(() => {
+      barRaf2 = 0
+      if (!unmounted && targetPanelMounted && target.value) barReady.value = true
+    })
+  })
+}
+function onPanelEnter(el) {
+  if (el?.classList?.contains('page-stack')) {
+    targetPanelMounted = true
+    triggerBarAnim()
+  }
+}
+function onPanelBeforeLeave(el) {
+  if (el?.classList?.contains('page-stack')) {
+    targetPanelMounted = false
+    cancelBarRaf()
+    barReady.value = false
+  }
+}
 
 function appendError(msg) {
   if (!msg) return
@@ -56,17 +88,16 @@ async function loadTarget() {
     if (mySeq !== targetReqSeq) return
     appendError(e.message || '目标进度加载失败')
   } finally {
-    if (mySeq === targetReqSeq && !unmounted) {
+    if (mySeq === targetReqSeq && !unmounted && targetPanelMounted && target.value) {
       await nextTick()
       if (unmounted) return
-      if (barRaf1) cancelAnimationFrame(barRaf1)
-      if (barRaf2) cancelAnimationFrame(barRaf2)
+      cancelBarRaf()
       barRaf1 = requestAnimationFrame(() => {
         barRaf1 = 0
         if (unmounted) return
         barRaf2 = requestAnimationFrame(() => {
           barRaf2 = 0
-          if (!unmounted) barReady.value = true
+          if (!unmounted && targetPanelMounted && target.value) barReady.value = true
         })
       })
     }
@@ -382,7 +413,7 @@ function jumpToAlert(alert) {
       <div v-if="notice" class="ok-banner">{{ notice }}</div>
     </Transition>
 
-    <Transition name="panel-reveal" mode="out-in">
+    <Transition name="panel-reveal" mode="out-in" @enter="onPanelEnter" @before-leave="onPanelBeforeLeave">
       <SkeletonBlock v-if="loading && !target" key="ta-skel" preset="charts8_4" height="180px" />
 
       <div v-else-if="target" key="ta-body" class="page-stack">

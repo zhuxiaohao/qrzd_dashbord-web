@@ -300,7 +300,7 @@ watch(routeQuery, (q) => {
 }
 .range-custom-error {
   flex-basis: 100%;
-  color: var(--status-err);
+  color: var(--status-err-text);
   background: var(--status-err-bg);
   border: 1px solid var(--status-err-border);
   border-radius: var(--radius-control);

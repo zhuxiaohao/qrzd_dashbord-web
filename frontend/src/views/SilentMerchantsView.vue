@@ -469,7 +469,7 @@ onUnmounted(() => {
   padding: 3px 10px;
   border-radius: var(--radius-pill);
   background: var(--status-err-bg);
-  color: var(--status-err);
+  color: var(--status-err-text);
   font-weight: 500;
 }
 .row-danger td { background: var(--row-danger-bg); }

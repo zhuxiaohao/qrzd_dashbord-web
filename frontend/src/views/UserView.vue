@@ -90,9 +90,39 @@ let barRaf1 = 0
 let barRaf2 = 0
 let barSeq = 0
 let hasAnimatedBars = false
+let barPanelMounted = false
 function cancelBarRaf() {
   if (barRaf1) { cancelAnimationFrame(barRaf1); barRaf1 = 0 }
   if (barRaf2) { cancelAnimationFrame(barRaf2); barRaf2 = 0 }
+}
+function triggerBarAnim() {
+  if (hasAnimatedBars || !freq.value || !barPanelMounted) return
+  hasAnimatedBars = true
+  const mySeq = ++barSeq
+  cancelBarRaf()
+  barReady.value = false
+  barRaf1 = requestAnimationFrame(() => {
+    barRaf1 = 0
+    barRaf2 = requestAnimationFrame(() => {
+      barRaf2 = 0
+      if (mySeq === barSeq && freq.value && barPanelMounted) barReady.value = true
+    })
+  })
+}
+function onPanelEnter(el) {
+  if (el?.classList?.contains('analytics-body')) {
+    barPanelMounted = true
+    triggerBarAnim()
+  }
+}
+function onPanelBeforeLeave(el) {
+  if (el?.classList?.contains('analytics-body')) {
+    barPanelMounted = false
+    barSeq += 1
+    cancelBarRaf()
+    hasAnimatedBars = false
+    barReady.value = false
+  }
 }
 watch(() => freq.value, async (val) => {
   if (!val) {
@@ -102,22 +132,14 @@ watch(() => freq.value, async (val) => {
     barReady.value = false
     return
   }
-  if (hasAnimatedBars) return
-  hasAnimatedBars = true
-  const mySeq = ++barSeq
-  cancelBarRaf()
-  barReady.value = false
   await nextTick()
-  if (mySeq !== barSeq || !freq.value) return
-  barRaf1 = requestAnimationFrame(() => {
-    barRaf1 = 0
-    barRaf2 = requestAnimationFrame(() => {
-      barRaf2 = 0
-      if (mySeq === barSeq && freq.value) barReady.value = true
-    })
-  })
-}, { immediate: true })
+  triggerBarAnim()
+})
 onMounted(() => {
+  if (data.value) nextTick(() => {
+    barPanelMounted = true
+    triggerBarAnim()
+  })
   loadRfm()
   // period 模式由 useAnalytics.onLoaded 统一触发 loadFreq，此处仅首次非 period 范围需手动拉取
   if (freqScope.value !== 'period') loadFreq(range.value, freqScope.value)
@@ -345,7 +367,7 @@ const semesterRetentionOption = computed(() => {
       </template>
     </AnalyticsRange>
 
-    <Transition name="panel-reveal" mode="out-in">
+    <Transition name="panel-reveal" mode="out-in" @enter="onPanelEnter" @before-leave="onPanelBeforeLeave">
       <div v-if="loading && !data" key="usr-skel" class="page-stack">
         <SkeletonBlock preset="kpi" :count="6" />
         <SkeletonBlock preset="charts8_4" height="280px" />
