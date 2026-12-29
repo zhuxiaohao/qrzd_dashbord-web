@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import * as api from '../api'
 import Icon from '../components/Icon.vue'
 import KpiCard from '../components/KpiCard.vue'
@@ -85,10 +85,20 @@ async function loadRfm() {
     if (mySeq === rfmReqSeq) rfmLoading.value = false
   }
 }
+const barReady = ref(false)
+let barRaf1 = 0
+let barRaf2 = 0
 onMounted(() => {
   loadRfm()
+  barRaf1 = requestAnimationFrame(() => {
+    barRaf2 = requestAnimationFrame(() => { barReady.value = true })
+  })
   // period 模式由 useAnalytics.onLoaded 统一触发 loadFreq，此处仅首次非 period 范围需手动拉取
   if (freqScope.value !== 'period') loadFreq(range.value, freqScope.value)
+})
+onUnmounted(() => {
+  if (barRaf1) cancelAnimationFrame(barRaf1)
+  if (barRaf2) cancelAnimationFrame(barRaf2)
 })
 
 const freqOption = computed(() => {
@@ -384,7 +394,7 @@ const semesterRetentionOption = computed(() => {
                     <td><b>{{ b.bucket }}</b></td>
                     <td class="num">{{ fmtNum(b.users) }}</td>
                     <td class="num">
-                      <span class="share-cell"><span class="inline-bar-track"><span class="inline-bar-fill" :style="{ transform: 'scaleX(' + Math.max(0, Math.min(1, Number(b.share_users || 0) / 100)) + ')' }"></span></span>{{ fmtPct(b.share_users) }}</span>
+                      <span class="share-cell"><span class="inline-bar-track"><span class="inline-bar-fill" :style="{ transform: 'scaleX(' + (barReady ? Math.max(0, Math.min(1, Number(b.share_users || 0) / 100)) : 0) + ')' }"></span></span>{{ fmtPct(b.share_users) }}</span>
                     </td>
                     <td class="num">{{ fmtNum(b.orders) }}</td>
                     <td class="num">{{ fmtPct(b.share_orders) }}</td>

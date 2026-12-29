@@ -115,10 +115,10 @@ function unbindPickerListeners() {
   }
 }
 
-/** 释放日期弹层的焦点陷阱与滚动锁（切换/关闭/卸载时调用） */
-function releasePickerAids() {
+/** 释放日期弹层的焦点陷阱与滚动锁（切换起止日期时可传入 keepScroll=true 避免滚动锁闪动） */
+function releasePickerAids(keepScroll = false) {
   if (releaseTrap) { releaseTrap(); releaseTrap = null }
-  if (releasePickerScroll) { releasePickerScroll(); releasePickerScroll = null }
+  if (!keepScroll && releasePickerScroll) { releasePickerScroll(); releasePickerScroll = null }
 }
 
 function openPicker(which, ev) {
@@ -126,13 +126,14 @@ function openPicker(which, ev) {
     closePicker()
     return
   }
+  const switching = Boolean(picker.value)
   const val = which === 'start' ? state.startDate : state.endDate
   const d = parseLocalDate(val)
   viewYear.value = d.getFullYear()
   viewMonth.value = d.getMonth()
   draft.value = fmtLocalDate(d)
-  // 先释放旧辅助状态并同步算出坐标再挂载弹窗，避免首帧闪跳并同步滚动锁
-  releasePickerAids()
+  // 切换起止日期时复用既有滚动锁，避免 body.style.overflow 闪动一帧
+  releasePickerAids(switching)
   pickerPos.value = null
   updatePickerPos(which)
   picker.value = which
@@ -261,7 +262,7 @@ function isSelected(d) {
             <div class="time-custom-field">
               <span class="time-custom-prefix">{{ field.label }}</span>
               <div class="readonly-group">
-                <input :value="field.value" readonly />
+                <input :value="field.value" :aria-label="`${field.label}日期`" readonly />
                 <button :ref="el => setTriggerRef(field.key, el)" class="icon-btn" type="button" :title="field.title" @click="openPicker(field.key, $event)">
                   <Icon name="calendar" :size="15" />
                 </button>
@@ -292,6 +293,7 @@ function isSelected(d) {
         ref="popRef"
         class="date-pop"
         role="dialog"
+        aria-modal="true"
         :aria-label="picker === 'start' ? '选择开始日期' : '选择结束日期'"
         :style="pickerPos ? { position: 'fixed', top: pickerPos.top + 'px', left: pickerPos.left + 'px' } : null"
       >

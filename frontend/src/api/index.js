@@ -233,11 +233,13 @@ async function request(path, options = {}) {
         const current = getToken()
         if (current && current !== token) {
           clearReqTimer()
+          if (externalSignal?.aborted) { const e = new Error('请求已取消'); e.name = 'AbortError'; throw e }
           return request(path, { ...options, _authRetried: true })
         }
         const fresh = await refreshToken()
         if (fresh) {
           clearReqTimer()
+          if (externalSignal?.aborted) { const e = new Error('请求已取消'); e.name = 'AbortError'; throw e }
           return request(path, { ...options, _authRetried: true })
         }
       }
@@ -298,7 +300,7 @@ export function getStatsOverview() {
   return request('/api/stats/overview')
 }
 
-/** 趋势查询（days 范围：1..90；unit：day | week | month） */
+/** 趋势查询（days 范围：1..90；unit：day | month） */
 export function getStatsTrend(days = 30, unit = 'day') {
   return request(`/api/stats/trend?days=${days}&unit=${encodeURIComponent(unit)}`)
 }
@@ -361,6 +363,19 @@ async function _blobDownload(url, fallbackName, timeoutMs = 120000) {
   const sentToken = getToken()
   let activeCleanup = null
   let activeTimedOut = false
+  const rethrowDownloadErr = (err) => {
+    if (err && err.name === 'AbortError' && activeTimedOut) {
+      const e = new Error('下载超时，请稍后重试')
+      e.status = 0
+      throw e
+    }
+    if (err && err.name !== 'AbortError' && err.status == null) {
+      const e = new Error('网络异常，下载中断，请检查连接后重试')
+      e.status = 0
+      throw e
+    }
+    throw err
+  }
   const startFetch = async () => {
     if (activeCleanup) { activeCleanup(); activeCleanup = null }
     activeTimedOut = false
@@ -379,8 +394,7 @@ async function _blobDownload(url, fallbackName, timeoutMs = 120000) {
     try {
       return await fetch(url, opts)
     } catch (err) {
-      if (err && err.name === 'AbortError' && activeTimedOut) throw new Error('下载超时，请稍后重试')
-      throw err
+      rethrowDownloadErr(err)
     }
   }
   let blob
@@ -446,8 +460,7 @@ async function _blobDownload(url, fallbackName, timeoutMs = 120000) {
     try {
       blob = await resp.blob()
     } catch (err) {
-      if (err && err.name === 'AbortError' && activeTimedOut) throw new Error('下载超时，请稍后重试')
-      throw err
+      rethrowDownloadErr(err)
     }
   } finally {
     if (activeCleanup) { activeCleanup(); activeCleanup = null }

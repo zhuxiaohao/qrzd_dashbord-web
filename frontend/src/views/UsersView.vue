@@ -499,7 +499,9 @@ onUnmounted(() => {
 
 <template>
   <div class="analytics-page users-page">
-    <div v-if="error" class="error-banner">{{ error }}</div>
+    <Transition name="slide-down">
+      <div v-if="error" class="error-banner">{{ error }}</div>
+    </Transition>
 
     <div class="kpi-grid four">
       <KpiCard label="总账号数" :value="summary.total" unit="个" icon="users" :stagger-index="0" />
@@ -647,7 +649,9 @@ onUnmounted(() => {
               <button ref="formCloseBtnRef" class="btn-mini" type="button" :disabled="formSaving" @click="closeFormModal()">关闭</button>
             </div>
             <div class="u-dialog-body">
-              <div v-if="formError" class="error-banner">{{ formError }}</div>
+              <Transition name="slide-down">
+                <div v-if="formError" class="error-banner">{{ formError }}</div>
+              </Transition>
 
               <div v-if="formMode !== 'perms'" class="u-form-grid">
                 <label class="u-field">
@@ -769,7 +773,9 @@ onUnmounted(() => {
               <p class="u-reset-desc">
                 正在为 <b class="mono">{{ resetTarget?.username }}</b>（{{ resetTarget?.display_name || '未填姓名' }}）重置密码，提交后该账号旧会话将立即失效。
               </p>
-              <div v-if="resetError" class="error-banner">{{ resetError }}</div>
+              <Transition name="slide-down">
+                <div v-if="resetError" class="error-banner">{{ resetError }}</div>
+              </Transition>
               <label class="u-field">
                 <span>新密码 <em>*</em></span>
                 <div class="u-pwd-row">
@@ -808,7 +814,9 @@ onUnmounted(() => {
               <p class="u-reset-desc">
                 确定永久删除账号 <b class="mono">{{ deleteTarget?.username }}</b>（{{ deleteTarget?.display_name || '未填姓名' }}）吗？删除后该账号立即无法登录且无法恢复。
               </p>
-              <div v-if="deleteError" class="error-banner">{{ deleteError }}</div>
+              <Transition name="slide-down">
+                <div v-if="deleteError" class="error-banner">{{ deleteError }}</div>
+              </Transition>
             </div>
             <div class="u-dialog-foot">
               <button ref="deleteCancelRef" class="btn-outline" type="button" :disabled="deleteSaving" @click="closeDeleteModal()">取消</button>

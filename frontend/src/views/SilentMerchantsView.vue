@@ -214,10 +214,12 @@ onMounted(() => {
 
 <template>
   <div class="analytics-page">
-    <div v-if="error" class="error-banner dash-error-banner">
-      <span>{{ error }}</span>
-      <button type="button" class="btn-mini" @click="load">重试</button>
-    </div>
+    <Transition name="slide-down">
+      <div v-if="error" class="error-banner dash-error-banner">
+        <span>{{ error }}</span>
+        <button type="button" class="btn-mini" @click="load">重试</button>
+      </div>
+    </Transition>
 
     <div class="card">
       <div class="chart-head silent-head">
@@ -286,7 +288,9 @@ onMounted(() => {
           <div class="card-title"><Icon name="users" />商户列表 <span class="meta">共 {{ data.total }} 家</span></div>
           <span v-if="level" class="triage-tag">分诊中：{{ levelOptions.find(o => o.value === level)?.label }}</span>
         </div>
-        <div v-if="followupError" class="error-banner">{{ followupError }}</div>
+        <Transition name="slide-down">
+          <div v-if="followupError" class="error-banner">{{ followupError }}</div>
+        </Transition>
         <EmptyState
           v-if="!data.rows.length"
           compact

@@ -84,10 +84,12 @@ watch(() => props.open, (isOpen) => {
     if (unregisterTrap) { unregisterTrap(); unregisterTrap = null }
     if (unregisterEsc) { unregisterEsc(); unregisterEsc = null }
     if (unlockScroll) { unlockScroll(); unlockScroll = null }
-    if (prevFocusEl && typeof prevFocusEl.focus === 'function') {
+    const containerEl = dialogRef.value
+    const shouldRestore = !containerEl || containerEl.contains(document.activeElement) || document.activeElement === document.body
+    if (shouldRestore && prevFocusEl?.isConnected && typeof prevFocusEl.focus === 'function') {
       try { prevFocusEl.focus() } catch (_) {}
-      prevFocusEl = null
     }
+    prevFocusEl = null
   }
 }, { immediate: true })
 
@@ -105,6 +107,7 @@ onUnmounted(() => {
   if (unregisterTrap) { unregisterTrap(); unregisterTrap = null }
   if (unregisterEsc) { unregisterEsc(); unregisterEsc = null }
   if (unlockScroll) { unlockScroll(); unlockScroll = null }
+  prevFocusEl = null
 })
 
 async function submit() {
@@ -162,7 +165,9 @@ async function submit() {
           </header>
 
           <div class="fu-body">
-            <div v-if="error" class="error-banner fu-error">{{ error }}</div>
+            <Transition name="slide-down">
+              <div v-if="error" class="error-banner fu-error">{{ error }}</div>
+            </Transition>
 
             <div class="fu-field">
               <span>跟进状态</span>
@@ -258,8 +263,8 @@ async function submit() {
   max-height: 90dvh;
   background: var(--card-bg);
   border: 1px solid var(--border);
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-pop);
+  border-radius: var(--radius-modal);
+  box-shadow: var(--shadow-modal);
   display: flex;
   flex-direction: column;
   overflow: hidden;

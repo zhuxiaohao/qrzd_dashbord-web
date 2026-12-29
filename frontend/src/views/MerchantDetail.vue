@@ -61,7 +61,7 @@ async function run() {
   if (state.running || launching.value) return
   launching.value = true
   const ok = await launch('detail', {
-    merchant_name: state.merchantSelection || '【全部商户】 (导出两渠道所有商户)',
+    merchant_name: state.merchantSelection || '【全部商户】（导出两渠道所有商户）',
     merge: isSingleChannel.value ? false : merge.value,
     split_by_month: splitByMonth.value
   })
@@ -102,7 +102,7 @@ watch(() => state.running, (running, prev) => {
             <SearchSelect
               v-model="state.merchantSelection"
               :options="state.merchants"
-              all-label="【全部商户】 (导出两渠道所有商户)"
+              all-label="【全部商户】（导出两渠道所有商户）"
               placeholder="输入商户名或渠道（农行/连连）筛选…"
             />
             <button class="icon-btn" type="button" title="刷新商户列表" :disabled="refreshing" @click="onRefreshMerchants">

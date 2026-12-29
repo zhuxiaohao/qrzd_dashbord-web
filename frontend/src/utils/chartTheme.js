@@ -5,9 +5,12 @@ const { graphic } = echarts
 // 统一图表色板与字体规范：品牌主色 + 8 色专业序列色板
 export const CHART_COLORS = {
   primary: '#2563EB',
+  /** 10% 半透明蓝叠层（区别于 CSS 实色 --primary-soft: #EFF6FF） */
   primarySoft: 'rgba(37, 99, 235, 0.10)',
+  /** 预测区间 markArea 轻底纹（5% 透明蓝，避免遮挡折线重心） */
+  primaryAreaTint: 'rgba(37, 99, 235, 0.05)',
   primaryMuted: '#93C5FD',
-  primaryDark: '#1E40AF',
+  primaryDark: '#1D4ED8',
   slate: '#64748B',
   slateLight: '#CBD5E1',
   slateMid: '#94A3B8',
@@ -163,17 +166,18 @@ export function lineSeries(name, data, opts = {}) {
   }
 }
 
-/** 柱状系列：默认圆角 [BAR_RADIUS_MD, BAR_RADIUS_MD, 0, 0] + 逐柱入场延迟 */
+/** 柱状系列：默认圆角 [BAR_RADIUS_MD, BAR_RADIUS_MD, 0, 0] + 逐柱入场延迟（浅合并 itemStyle 防覆盖默认色） */
 export function barSeries(name, data, opts = {}) {
   const {
     color = CHART_COLORS.primary,
     barMaxWidth = 24,
     animationDelay = idx => idx * 30,
+    itemStyle,
     ...rest
   } = opts
   return {
     name, type: 'bar', data, barMaxWidth, animationDelay,
-    itemStyle: { color, borderRadius: [BAR_RADIUS_MD, BAR_RADIUS_MD, 0, 0] },
+    itemStyle: { color, borderRadius: [BAR_RADIUS_MD, BAR_RADIUS_MD, 0, 0], ...(itemStyle || {}) },
     ...rest
   }
 }

@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import * as api from '../api'
 import { showToast } from '../store'
 import Icon from '../components/Icon.vue'
@@ -18,20 +18,27 @@ const loading = ref(false)
 const exporting = ref(false)
 const error = ref('')
 let reqSeq = 0
+let activeCtrl = null
 
 async function load() {
   const mySeq = ++reqSeq
+  if (activeCtrl) { try { activeCtrl.abort() } catch (_) {} }
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null
+  activeCtrl = ctrl
   loading.value = true
   error.value = ''
   try {
-    const r = await api.getAnnualAnalytics()
+    const r = await api.getAnnualAnalytics(ctrl?.signal)
     if (mySeq !== reqSeq) return
     data.value = r.data
   } catch (e) {
-    if (mySeq !== reqSeq) return
+    if (mySeq !== reqSeq || e?.name === 'AbortError') return
     error.value = e.message || '加载失败'
   } finally {
-    if (mySeq === reqSeq) loading.value = false
+    if (mySeq === reqSeq) {
+      if (activeCtrl === ctrl) activeCtrl = null
+      loading.value = false
+    }
   }
 }
 async function exportExcel() {
@@ -46,6 +53,10 @@ async function exportExcel() {
   }
 }
 onMounted(load)
+onUnmounted(() => {
+  reqSeq += 1
+  if (activeCtrl) { try { activeCtrl.abort() } catch (_) {} activeCtrl = null }
+})
 
 const years = computed(() => data.value?.years || [])
 const yearRows = computed(() => years.value.map(r => ({

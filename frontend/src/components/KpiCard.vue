@@ -173,7 +173,7 @@ const deltaInfo = computed(() => {
 }
 .is-active {
   border-color: var(--status-err);
-  box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.14), var(--shadow-card-hover);
+  box-shadow: var(--focus-ring-err), var(--shadow-card-hover);
 }
 .is-danger::before {
   content: '';

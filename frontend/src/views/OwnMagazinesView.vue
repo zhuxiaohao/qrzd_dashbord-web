@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import * as api from '../api'
 import Icon from '../components/Icon.vue'
 import KpiCard from '../components/KpiCard.vue'
@@ -100,6 +100,18 @@ function openNames(group) {
   drawer.value.open = true
   reloadDrawer()
 }
+const barReady = ref(false)
+let barRaf1 = 0
+let barRaf2 = 0
+onMounted(() => {
+  barRaf1 = requestAnimationFrame(() => {
+    barRaf2 = requestAnimationFrame(() => { barReady.value = true })
+  })
+})
+onUnmounted(() => {
+  if (barRaf1) cancelAnimationFrame(barRaf1)
+  if (barRaf2) cancelAnimationFrame(barRaf2)
+})
 watch(data, (d) => {
   if (!drawer.value.open) return
   if (!(d?.items || []).some(x => x.key === drawer.value.group)) {
@@ -177,10 +189,10 @@ watch(data, (d) => {
                 <td class="num">{{ fmtNum(r.quantity) }}</td>
                 <td class="num">¥{{ fmtMoney(r.gmv) }}</td>
                 <td class="num">
-                  <span class="share-cell"><span class="inline-bar-track"><span class="inline-bar-fill" :style="{ transform: 'scaleX(' + Math.max(0, Math.min(1, Number(r.order_share || 0) / 100)) + ')', background: r.color }"></span></span>{{ fmtPct(r.order_share) }}</span>
+                  <span class="share-cell"><span class="inline-bar-track"><span class="inline-bar-fill" :style="{ transform: 'scaleX(' + (barReady ? Math.max(0, Math.min(1, Number(r.order_share || 0) / 100)) : 0) + ')', background: r.color }"></span></span>{{ fmtPct(r.order_share) }}</span>
                 </td>
                 <td class="num">
-                  <span class="share-cell"><span class="inline-bar-track"><span class="inline-bar-fill" :style="{ transform: 'scaleX(' + Math.max(0, Math.min(1, Number(r.gmv_share || 0) / 100)) + ')', background: r.color }"></span></span>{{ fmtPct(r.gmv_share) }}</span>
+                  <span class="share-cell"><span class="inline-bar-track"><span class="inline-bar-fill" :style="{ transform: 'scaleX(' + (barReady ? Math.max(0, Math.min(1, Number(r.gmv_share || 0) / 100)) : 0) + ')', background: r.color }"></span></span>{{ fmtPct(r.gmv_share) }}</span>
                 </td>
                 <td class="num num-pad">{{ r.name_count }}</td>
                 <td class="num"><button class="btn-mini" type="button" @click.stop="openNames(r.key)">查看明细</button></td>

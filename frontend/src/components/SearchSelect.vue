@@ -9,7 +9,7 @@ import { registerEscHandler } from '../composables/useScrollLock'
 const props = defineProps({
   modelValue: { type: String, default: '' },
   options: { type: Array, default: () => [] }, // string[]
-  allLabel: { type: String, default: '【全部商户】 (导出两渠道所有商户)' },
+  allLabel: { type: String, default: '【全部商户】（导出两渠道所有商户）' },
   placeholder: { type: String, default: '输入关键字搜索…' },
   emptyText: { type: String, default: '未找到匹配项' }
 })

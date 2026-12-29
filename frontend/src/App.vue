@@ -205,8 +205,11 @@ function syncView() {
 function onHashChange() {
   const { view, query, redirected } = syncFromHash(allowedKeys(), defaultView())
   current.value = view
-  if (state.user && redirected) {
-    window.history.replaceState(null, '', buildHash(view, query))
+  if (state.user) {
+    const targetHash = buildHash(view, query)
+    if (redirected || window.location.hash !== targetHash) {
+      window.history.replaceState(null, '', targetHash)
+    }
   }
 }
 
@@ -464,10 +467,12 @@ function closePwdModal(force = false) {
   if (releasePwdTrap) { releasePwdTrap(); releasePwdTrap = null }
   if (releasePwdEsc) { releasePwdEsc(); releasePwdEsc = null }
   if (releasePwdScroll) { releasePwdScroll(); releasePwdScroll = null }
-  if (pwdPrevFocus && typeof pwdPrevFocus.focus === 'function') {
+  const containerEl = pwdDialogRef.value
+  const shouldRestore = !containerEl || containerEl.contains(document.activeElement) || document.activeElement === document.body
+  if (shouldRestore && pwdPrevFocus?.isConnected && typeof pwdPrevFocus.focus === 'function') {
     try { pwdPrevFocus.focus() } catch (_) {}
-    pwdPrevFocus = null
   }
+  pwdPrevFocus = null
 }
 
 function onPwdMaskDown(e) { pwdDownOnMask = e.target === e.currentTarget }
@@ -686,7 +691,9 @@ async function submitChangePassword() {
             <div class="card-title"><Icon name="lock" :size="16" />修改密码</div>
             <button class="btn-mini" type="button" :disabled="pwdSaving" @click="closePwdModal()">关闭</button>
           </div>
-          <div v-if="pwdError" class="error-banner">{{ pwdError }}</div>
+          <Transition name="slide-down">
+            <div v-if="pwdError" class="error-banner">{{ pwdError }}</div>
+          </Transition>
           <form class="pwd-form" @submit.prevent="submitChangePassword">
             <label class="pwd-field">
               <span>原密码</span>

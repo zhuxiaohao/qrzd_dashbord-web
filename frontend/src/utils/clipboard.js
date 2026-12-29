@@ -11,16 +11,25 @@ export async function copyToClipboard(text) {
     }
   }
   if (typeof document === 'undefined') return false
+  const prev = document.activeElement
   const ta = document.createElement('textarea')
   ta.value = s
   ta.setAttribute('readonly', '')
   ta.style.position = 'fixed'
   ta.style.left = '-9999px'
   ta.style.opacity = '0'
-  document.body.appendChild(ta)
-  ta.select()
   let ok = false
-  try { ok = document.execCommand('copy') } catch (_) { ok = false }
-  ta.remove()
+  try {
+    document.body.appendChild(ta)
+    ta.select()
+    ok = document.execCommand('copy')
+  } catch (_) {
+    ok = false
+  } finally {
+    ta.remove()
+    if (prev?.isConnected && typeof prev.focus === 'function') {
+      try { prev.focus({ preventScroll: true }) } catch (_) {}
+    }
+  }
   return ok
 }

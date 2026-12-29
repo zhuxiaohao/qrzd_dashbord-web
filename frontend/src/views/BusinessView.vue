@@ -50,7 +50,7 @@ const trendOption = computed(() => {
         return lines.join('<br/>')
       }
     },
-    legend: topLegend(['订单量', 'GMV']),
+    legend: topLegend(['订单数', 'GMV']),
     grid: cartesianGrid(36),
     xAxis: categoryAxis(formatTrendLabels(t.map(x => x.label))),
     yAxis: [
@@ -58,7 +58,7 @@ const trendOption = computed(() => {
       valueAxis({ formatter: v => v >= 10000 ? (v / 10000) + '万' : v, splitLine: false })
     ],
     series: [
-      lineSeries('订单量', t.map(x => x.orders), { area: true }),
+      lineSeries('订单数', t.map(x => x.orders), { area: true }),
       barSeries('GMV', t.map(x => x.gmv), { color: CHART_COLORS.slateLight, yAxisIndex: 1, barMaxWidth: 12 })
     ]
   }

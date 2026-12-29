@@ -76,6 +76,26 @@
   --control-h-md: 36px;
   --control-h-lg: 42px;
   --focus-ring: 0 0 0 3px rgba(37, 99, 235, 0.14);
+  --focus-ring-err: 0 0 0 2px rgba(220, 38, 38, 0.14);
+  --shimmer-highlight: rgba(255, 255, 255, 0.55);
+  --pulse-ok-ring: rgba(16, 185, 129, 0.55);
+  --pulse-err-ring: rgba(220, 38, 38, 0.50);
+  --boot-logo-shadow: 0 8px 24px rgba(37, 99, 235, 0.3);
+  --screen-glow-cyan: rgba(34, 211, 238, 0.14);
+  --screen-glow-indigo: rgba(99, 102, 241, 0.16);
+  --screen-glow-blue: rgba(37, 99, 235, 0.1);
+  --screen-grid-dot: rgba(148, 163, 184, 0.12);
+  --screen-divider-cyan: rgba(34, 211, 238, 0.18);
+  --screen-dot-glow: rgba(34, 211, 238, 0.9);
+  --screen-fill-glow: rgba(34, 211, 238, 0.7);
+  --screen-exit-border: rgba(148, 163, 184, 0.28);
+  --screen-exit-bg: rgba(15, 23, 42, 0.5);
+  --screen-corner-cyan: rgba(34, 211, 238, 0.75);
+  --screen-kpi-cyan-from: #E0F2FE;
+  --screen-kpi-indigo-from: #E0E7FF;
+  --screen-kpi-indigo-to: #818CF8;
+  --screen-kpi-purple-from: #F3E8FF;
+  --screen-kpi-purple-to: #C084FC;
   --scrollbar-thumb: #CBD5E1;
   --dark-bg: #0B1220;
   --dark-canvas: #050B18;
@@ -543,7 +563,7 @@ button, input, select { font-family: inherit; }
   .app-shell.sidebar-collapsed .nav-section-title::after {
     opacity: 1;
     transform: translateY(-50%) scaleX(1);
-    transition-delay: 0.06s;
+    transition-delay: 80ms;
   }
   .app-shell.sidebar-collapsed .nav-section-label,
   .app-shell.sidebar-collapsed .nav-section-chevron,
@@ -1398,6 +1418,7 @@ select.ipt {
   text-align: right;
 }
 .progress-track {
+  position: relative;
   height: 6px;
   background: var(--border-subtle);
   border-radius: var(--radius-pill);
@@ -1405,7 +1426,17 @@ select.ipt {
   flex: 1;
   min-width: 120px;
 }
+.progress-track.is-shimmering::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  background: linear-gradient(90deg, transparent, var(--shimmer-highlight), transparent);
+  animation: progressStream 1.8s var(--ease-out-expo) infinite;
+  pointer-events: none;
+}
 .progress-fill {
+  display: block;
   position: relative;
   width: 100%;
   height: 100%;
@@ -1415,21 +1446,12 @@ select.ipt {
   transform-origin: left center;
   transition: transform 380ms var(--ease-out-expo);
 }
-.progress-fill::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  width: 40%;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
-  animation: progressStream 1.8s var(--ease-out-expo) infinite;
-}
 .progress-fill.indeterminate {
-  width: 32% !important;
   animation: indeterminate 1.3s ease-in-out infinite;
 }
 @keyframes indeterminate {
-  0% { transform: translateX(-100%); }
-  100% { transform: translateX(400%); }
+  0% { transform: translateX(-32%) scaleX(0.32); }
+  100% { transform: translateX(100%) scaleX(0.32); }
 }
 
 /* ============ 控制台（浅色企业级日志面板） ============ */
@@ -1515,14 +1537,14 @@ select.ipt {
   margin-bottom: -4px;
 }
 @keyframes livePulse {
-  0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55); }
-  70% { box-shadow: 0 0 0 8px rgba(16, 185, 129, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+  0% { box-shadow: 0 0 0 0 var(--pulse-ok-ring); }
+  70% { box-shadow: 0 0 0 8px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
 }
 @keyframes dangerPulse {
-  0% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.5); }
-  70% { box-shadow: 0 0 0 7px rgba(220, 38, 38, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0); }
+  0% { box-shadow: 0 0 0 0 var(--pulse-err-ring); }
+  70% { box-shadow: 0 0 0 7px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
 }
 .live-dot {
   width: 7px;
@@ -1735,7 +1757,7 @@ select.ipt {
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 8px 24px rgba(37, 99, 235, 0.3);
+  box-shadow: var(--boot-logo-shadow);
   animation: livePulse 2s infinite;
 }
 .boot-bars { display: flex; gap: 4px; }
@@ -1833,7 +1855,7 @@ select.ipt {
   .sidebar.open {
     transform: translateX(0);
     visibility: visible;
-    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
+    box-shadow: var(--shadow-pop);
     transition: transform 0.28s var(--ease-out-expo), box-shadow 0.28s var(--ease-out-expo), visibility 0s linear 0s;
   }
   .topbar {
@@ -2018,7 +2040,7 @@ select.ipt {
     max-height: calc(100dvh - 24px);
     overflow-y: auto;
     z-index: var(--z-popover);
-    box-shadow: 0 20px 48px rgba(15, 23, 42, 0.28);
+    box-shadow: var(--shadow-modal);
   }
   /* 移动端点击区域放大：复选框 15px 太小，手指不易点中 */
   .check-row { min-height: 32px; font-size: 14px; }
@@ -2229,9 +2251,6 @@ select.ipt {
   display: inline-block;
   vertical-align: middle;
 }
-@keyframes barGrow {
-  from { transform: scaleX(0); }
-}
 .inline-bar-fill {
   display: block;
   width: 100%;
@@ -2239,7 +2258,6 @@ select.ipt {
   border-radius: var(--radius-pill);
   background: var(--primary);
   transform-origin: left center;
-  animation: barGrow 520ms var(--ease-out-expo) backwards;
   transition: transform 380ms var(--ease-out-expo);
 }
 

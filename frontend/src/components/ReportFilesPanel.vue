@@ -111,7 +111,6 @@ async function onDownload(f) {
   if (!f) return
   const key = `${f.category || props.category}:${f.rel_path}`
   if (fileBusy.value.has(key)) return
-  err.value = ''
   const next = new Set(fileBusy.value)
   next.add(key)
   fileBusy.value = next
@@ -119,8 +118,7 @@ async function onDownload(f) {
     await downloadFile(f.category || props.category, f.rel_path)
     showToast('已开始下载文件', 'info')
   } catch (e) {
-    err.value = e.message || '下载失败'
-    showToast(err.value, 'error')
+    showToast(e.message || '下载失败', 'error')
   } finally {
     const done = new Set(fileBusy.value)
     done.delete(key)
@@ -130,14 +128,12 @@ async function onDownload(f) {
 
 async function onDownloadPackage(p) {
   if (!p || pkgBusy.value) return
-  err.value = ''
   pkgBusy.value = p.rel_path
   try {
     await downloadFile(p.category || props.category, p.rel_path)
     showToast('已开始下载压缩包', 'info')
   } catch (e) {
-    err.value = e.message || '打包下载失败'
-    showToast(err.value, 'error')
+    showToast(e.message || '打包下载失败', 'error')
   } finally {
     pkgBusy.value = ''
   }
@@ -199,26 +195,28 @@ watch(() => state.running, (running, prev) => {
           <span>最终报送文件</span>
           <span class="files-subhead-hint">合并去重后的税局标准导入表</span>
         </div>
-        <div v-if="loading && !visibleFiles.length" class="panel-skeleton" aria-hidden="true">
-          <div class="skeleton-shimmer sk-bar"></div>
-          <div class="skeleton-shimmer sk-bar"></div>
-        </div>
-        <div v-else-if="!err && !finalTaxFiles.length" class="file-empty compact-empty">暂无最终报送文件，点击左侧生成按钮后将自动展示</div>
-        <div v-else class="final-file-list">
-          <div v-for="f in finalTaxFiles" :key="f.category + f.rel_path" class="final-file-item">
-            <Icon name="file" :size="16" />
-            <div class="file-main">
-              <div class="final-name-row">
-                <span class="final-tag">{{ taxFinalTag(f.name) }}</span>
-                <span class="fname" :title="f.name">{{ f.name }}</span>
-              </div>
-              <span class="fmeta">{{ fmtSize(f.size) }} · {{ f.mtime }}</span>
-            </div>
-            <button type="button" class="final-dl-btn" :disabled="fileBusy.has(`${f.category || category}:${f.rel_path}`)" @click="onDownload(f)">
-              <Icon name="download" :size="12" />{{ fileBusy.has(`${f.category || category}:${f.rel_path}`) ? '下载中…' : '下载' }}
-            </button>
+        <Transition name="panel-reveal" mode="out-in">
+          <div v-if="loading && !visibleFiles.length" key="tax-skel" class="panel-skeleton" aria-hidden="true">
+            <div class="skeleton-shimmer sk-bar"></div>
+            <div class="skeleton-shimmer sk-bar"></div>
           </div>
-        </div>
+          <div v-else-if="!err && !finalTaxFiles.length" key="tax-empty" class="file-empty compact-empty">暂无最终报送文件，点击左侧生成按钮后将自动展示</div>
+          <div v-else key="tax-list" class="final-file-list">
+            <div v-for="f in finalTaxFiles" :key="f.category + f.rel_path" class="final-file-item">
+              <Icon name="file" :size="16" />
+              <div class="file-main">
+                <div class="final-name-row">
+                  <span class="final-tag">{{ taxFinalTag(f.name) }}</span>
+                  <span class="fname" :title="f.name">{{ f.name }}</span>
+                </div>
+                <span class="fmeta">{{ fmtSize(f.size) }} · {{ f.mtime }}</span>
+              </div>
+              <button type="button" class="final-dl-btn" :disabled="fileBusy.has(`${f.category || category}:${f.rel_path}`)" @click="onDownload(f)">
+                <Icon name="download" :size="12" />{{ fileBusy.has(`${f.category || category}:${f.rel_path}`) ? '下载中…' : '下载' }}
+              </button>
+            </div>
+          </div>
+        </Transition>
 
         <div v-if="packages.length" class="pkg-box tax-pkg-box">
           <div class="pkg-latest">

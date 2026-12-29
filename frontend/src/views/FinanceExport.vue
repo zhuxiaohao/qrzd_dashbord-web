@@ -69,7 +69,7 @@ watch(() => state.running, (running, prev) => {
     <div class="finance-head">
       <div class="card-title"><Icon name="file" :size="16" />财务对账导出（固定商户）</div>
       <div class="finance-channels">
-        <span class="tag active">农行订单流水</span>
+        <span class="tag active">农行订单流水明细</span>
         <span class="tag active">连连提款单明细</span>
         <span class="tag locked"><Icon name="lock" :size="11" />无数据留空目录</span>
       </div>

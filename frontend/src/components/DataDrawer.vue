@@ -53,10 +53,12 @@ function lockScroll(locked) {
     if (unregisterTrap) { unregisterTrap(); unregisterTrap = null }
     if (unregisterEsc) { unregisterEsc(); unregisterEsc = null }
     if (unlockScroll) { unlockScroll(); unlockScroll = null }
-    if (prevFocusEl && typeof prevFocusEl.focus === 'function') {
+    const containerEl = panelRef.value
+    const shouldRestore = !containerEl || containerEl.contains(document.activeElement) || document.activeElement === document.body
+    if (shouldRestore && prevFocusEl?.isConnected && typeof prevFocusEl.focus === 'function') {
       try { prevFocusEl.focus() } catch (_) {}
-      prevFocusEl = null
     }
+    prevFocusEl = null
   }
 }
 
@@ -132,8 +134,8 @@ function cellText(col, row) {
         >
           <header class="drawer-head">
             <div>
-              <h3>{{ title }}</h3>
-              <p v-if="subtitle">{{ subtitle }}</p>
+              <h3 :title="title">{{ title }}</h3>
+              <p v-if="subtitle" :title="subtitle">{{ subtitle }}</p>
             </div>
             <button ref="closeBtnRef" class="icon-btn" type="button" title="关闭" aria-label="关闭" @click="emit('close')">
               <Icon name="close" :size="16" />
@@ -191,6 +193,7 @@ function cellText(col, row) {
                 <td
                   v-for="col in columns"
                   :key="col.key"
+                  :title="cellText(col, row) !== '—' ? String(cellText(col, row)) : undefined"
                   :class="[
                     col.align === 'right' ? 'num' : '',
                     col.mono ? 'mono' : '',
@@ -209,7 +212,7 @@ function cellText(col, row) {
         <footer class="drawer-foot">
           <span class="mono drawer-total">共 {{ Number(total || 0).toLocaleString('zh-CN') }} 条</span>
           <div class="drawer-pager">
-            <select class="btn-mini mono" :value="pageSize" @change="onSizeChange">
+            <select class="btn-mini mono" aria-label="每页显示条数" :value="pageSize" @change="onSizeChange">
               <option :value="20">20 / 页</option>
               <option :value="50">50 / 页</option>
               <option :value="100">100 / 页</option>

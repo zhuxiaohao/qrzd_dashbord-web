@@ -14,6 +14,17 @@ const emit = defineEmits(['toggle'])
 
 const { state, statusClass } = useStore()
 
+const progressPct = computed(() => {
+  const n = Number(state.progress)
+  return Number.isFinite(n) ? Math.round(Math.min(100, Math.max(0, n * 100))) : 0
+})
+const progressScale = computed(() => {
+  const n = Number(state.progress)
+  return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0
+})
+const isIndeterminate = computed(() => Boolean(state.indeterminate && state.running))
+const isShimmering = computed(() => Boolean(state.running && !state.indeterminate && progressPct.value > 0))
+
 const iconName = computed(() => {
   if (state.running) return 'clock'
   if (state.lastSuccess === true) return 'check'
@@ -35,22 +46,22 @@ const iconName = computed(() => {
     <span
       v-if="open || state.running"
       class="progress-track"
+      :class="{ 'is-shimmering': isShimmering }"
       style="display: block"
       role="progressbar"
       :aria-label="state.statusText"
-      :aria-valuenow="state.running && state.indeterminate ? undefined : Math.round(Math.min(100, Math.max(0, state.progress * 100)))"
+      :aria-valuenow="isIndeterminate ? undefined : progressPct"
       aria-valuemin="0"
       aria-valuemax="100"
     >
       <span
         class="progress-fill"
-        style="display: block"
-        :class="{ indeterminate: state.indeterminate && state.running }"
-        :style="{ transform: 'scaleX(' + Math.max(0, Math.min(1, Number(state.progress || 0))) + ')' }"
+        :class="{ indeterminate: isIndeterminate }"
+        :style="isIndeterminate ? undefined : { transform: 'scaleX(' + progressScale + ')' }"
       ></span>
     </span>
     <span v-if="open || state.running" class="status-pct">
-      {{ state.running && state.indeterminate ? '处理中' : Math.round(Math.min(100, Math.max(0, state.progress * 100))) + '%' }}
+      {{ isIndeterminate ? '处理中' : progressPct + '%' }}
     </span>
     <span v-if="!open && logCount > 0" class="status-log-badge mono">{{ logCount }} 条日志</span>
     <span class="status-toggle-cue">
@@ -60,23 +71,24 @@ const iconName = computed(() => {
   </button>
   <div v-else class="card status-card">
     <Icon :name="iconName" :size="18" :class="'status-' + statusClass" class="status-icon" />
-    <div class="status-text" :class="'status-' + statusClass">{{ state.statusText }}</div>
+    <div class="status-text" :class="'status-' + statusClass" :title="state.statusText">{{ state.statusText }}</div>
     <div
       class="progress-track"
+      :class="{ 'is-shimmering': isShimmering }"
       role="progressbar"
       :aria-label="state.statusText"
-      :aria-valuenow="state.running && state.indeterminate ? undefined : Math.round(Math.min(100, Math.max(0, state.progress * 100)))"
+      :aria-valuenow="isIndeterminate ? undefined : progressPct"
       aria-valuemin="0"
       aria-valuemax="100"
     >
       <div
         class="progress-fill"
-        :class="{ indeterminate: state.indeterminate && state.running }"
-        :style="{ transform: 'scaleX(' + Math.max(0, Math.min(1, Number(state.progress || 0))) + ')' }"
+        :class="{ indeterminate: isIndeterminate }"
+        :style="isIndeterminate ? undefined : { transform: 'scaleX(' + progressScale + ')' }"
       ></div>
     </div>
     <span class="status-pct">
-      {{ state.running && state.indeterminate ? '处理中' : Math.round(Math.min(100, Math.max(0, state.progress * 100))) + '%' }}
+      {{ isIndeterminate ? '处理中' : progressPct + '%' }}
     </span>
   </div>
 </template>

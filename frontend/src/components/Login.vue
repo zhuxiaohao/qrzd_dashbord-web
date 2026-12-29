@@ -60,8 +60,8 @@ const ORBIT_MODULES = [
     angleDeg: 135,
     slotClass: 'orbit-node--bl',
     tag: '留存与漏斗',
-    capability: '到期续订 · 支付漏斗 · RFM 分层',
-    detail: '追踪订阅到期续订时效、未支付订单挽回与用户分层留存，沉淀运营跟进闭环。'
+    capability: '期满续订 · 支付漏斗 · RFM 分层',
+    detail: '追踪订阅期满续订时效、未支付订单挽回与用户分层留存，沉淀运营跟进闭环。'
   },
   {
     key: 'finance',

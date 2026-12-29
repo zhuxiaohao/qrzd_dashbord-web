@@ -374,42 +374,45 @@ onMounted(loadAll)
           <div class="card-title"><Icon name="shield" :size="16" />数据质量校验</div>
           <span class="meta-right">每日 02:00 宽表刷新后自动执行</span>
         </div>
-        <SkeletonBlock v-if="dqLoading" preset="table" :count="4" />
-        <EmptyState
-          v-else-if="dqError"
-          title="数据质量模块加载失败"
-          :description="dqError"
-          retry
-          @retry="loadDq"
-        />
-        <template v-else-if="dq && dq.checks && dq.checks.length">
-          <div class="dq-head">
-            <span class="pill" :class="dq.all_ok ? 'ok' : 'bad'">{{ dq.all_ok ? '全部通过' : '存在差异' }}</span>
-            <span class="muted mono">数据日：{{ dq.check_date }}</span>
-            <button v-if="isAdmin" type="button" class="btn-outline" :disabled="reportBusy === 'dq'" @click="runDq">
-              <Icon v-if="reportBusy === 'dq'" name="spin" :size="13" class="spin-icon" />
-              {{ reportBusy === 'dq' ? '校验中…' : '手动校验' }}
-            </button>
+        <Transition name="panel-reveal" mode="out-in">
+          <SkeletonBlock v-if="dqLoading" key="dq-skel" preset="table" :count="4" />
+          <EmptyState
+            v-else-if="dqError"
+            key="dq-err"
+            title="数据质量模块加载失败"
+            :description="dqError"
+            retry
+            @retry="loadDq"
+          />
+          <div v-else-if="dq && dq.checks && dq.checks.length" key="dq-data">
+            <div class="dq-head">
+              <span class="pill" :class="dq.all_ok ? 'ok' : 'bad'">{{ dq.all_ok ? '全部通过' : '存在差异' }}</span>
+              <span class="muted mono">数据日：{{ dq.check_date }}</span>
+              <button v-if="isAdmin" type="button" class="btn-outline" :disabled="reportBusy === 'dq'" @click="runDq">
+                <Icon v-if="reportBusy === 'dq'" name="spin" :size="13" class="spin-icon" />
+                {{ reportBusy === 'dq' ? '校验中…' : '手动校验' }}
+              </button>
+            </div>
+            <div class="table-scroll table-sticky-first">
+              <table class="data-table">
+                <thead>
+                  <tr><th>校验项</th><th class="num">宽表值</th><th class="num">明细值</th><th class="num">差异</th><th>结果</th><th>校验时间</th></tr>
+                </thead>
+                <tbody>
+                  <tr v-for="c in dq.checks" :key="c.check_name">
+                    <td>{{ c.check_name }}</td>
+                    <td class="num">{{ fmtVal(c.wide_value) }}</td>
+                    <td class="num">{{ fmtVal(c.live_value) }}</td>
+                    <td class="num" :class="{ 'diff-bad': !c.ok }">{{ fmtVal(c.diff_value) }}</td>
+                    <td><span class="pill" :class="c.ok ? 'ok' : 'bad'">{{ c.ok ? '通过' : '异常' }}</span></td>
+                    <td class="muted mono">{{ c.checked_at || dq.check_date }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
           </div>
-          <div class="table-scroll table-sticky-first">
-            <table class="data-table">
-              <thead>
-                <tr><th>校验项</th><th class="num">宽表值</th><th class="num">明细值</th><th class="num">差异</th><th>结果</th><th>校验时间</th></tr>
-              </thead>
-              <tbody>
-                <tr v-for="c in dq.checks" :key="c.check_name">
-                  <td>{{ c.check_name }}</td>
-                  <td class="num">{{ fmtVal(c.wide_value) }}</td>
-                  <td class="num">{{ fmtVal(c.live_value) }}</td>
-                  <td class="num" :class="{ 'diff-bad': !c.ok }">{{ fmtVal(c.diff_value) }}</td>
-                  <td><span class="pill" :class="c.ok ? 'ok' : 'bad'">{{ c.ok ? '通过' : '异常' }}</span></td>
-                  <td class="muted mono">{{ c.checked_at || dq.check_date }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </template>
-        <EmptyState v-else compact title="暂无校验记录" description="每日 02:00 自动校验后展示" />
+          <EmptyState v-else key="dq-empty" compact title="暂无校验记录" description="每日 02:00 自动校验后展示" />
+        </Transition>
       </section>
 
       <section class="card">
@@ -417,43 +420,46 @@ onMounted(loadAll)
           <div class="card-title"><Icon name="file" :size="16" />周报 / 月报归档</div>
           <span class="meta-right">周一 08:00 周报 · 每月 1 日 08:00 月报</span>
         </div>
-        <SkeletonBlock v-if="reportsLoading" preset="lines" :count="5" />
-        <EmptyState
-          v-else-if="reportsError"
-          title="报表模块加载失败"
-          :description="reportsError"
-          retry
-          @retry="loadReports"
-        />
-        <template v-else>
-          <div v-if="isOps" class="gen-row">
-            <button type="button" class="btn-primary" :disabled="!!reportBusy" @click="genReport('weekly')">
-              <Icon v-if="reportBusy === 'weekly'" name="spin" :size="13" class="spin-icon" />
-              {{ reportBusy === 'weekly' ? '生成中…' : '生成经营周报' }}
-            </button>
-            <button type="button" class="btn-outline" :disabled="!!reportBusy" @click="genReport('monthly')">
-              <Icon v-if="reportBusy === 'monthly'" name="spin" :size="13" class="spin-icon" />
-              {{ reportBusy === 'monthly' ? '生成中…' : '生成经营月报' }}
-            </button>
+        <Transition name="panel-reveal" mode="out-in">
+          <SkeletonBlock v-if="reportsLoading" key="rep-skel" preset="lines" :count="5" />
+          <EmptyState
+            v-else-if="reportsError"
+            key="rep-err"
+            title="报表模块加载失败"
+            :description="reportsError"
+            retry
+            @retry="loadReports"
+          />
+          <div v-else key="rep-data">
+            <div v-if="isOps" class="gen-row">
+              <button type="button" class="btn-primary" :disabled="!!reportBusy" @click="genReport('weekly')">
+                <Icon v-if="reportBusy === 'weekly'" name="spin" :size="13" class="spin-icon" />
+                {{ reportBusy === 'weekly' ? '生成中…' : '生成经营周报' }}
+              </button>
+              <button type="button" class="btn-outline" :disabled="!!reportBusy" @click="genReport('monthly')">
+                <Icon v-if="reportBusy === 'monthly'" name="spin" :size="13" class="spin-icon" />
+                {{ reportBusy === 'monthly' ? '生成中…' : '生成经营月报' }}
+              </button>
+            </div>
+            <div v-if="reports.length" class="table-scroll table-sticky-first">
+              <table class="data-table">
+                <thead>
+                  <tr><th>文件</th><th>类型</th><th class="num">大小</th><th>生成时间</th><th class="num">操作</th></tr>
+                </thead>
+                <tbody>
+                  <tr v-for="r in reports" :key="r.file">
+                    <td class="mono ellipsis" :title="r.file">{{ r.file }}</td>
+                    <td>{{ r.kind === 'monthly' ? '月报' : '周报' }}</td>
+                    <td class="num">{{ fmtBytes(r.size) }}</td>
+                    <td class="muted mono">{{ r.mtime }}</td>
+                    <td class="num"><button type="button" class="btn-mini" :disabled="busyFiles.has(r.file)" @click="dlReport(r.file)">{{ busyFiles.has(r.file) ? '下载中…' : '下载' }}</button></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <EmptyState v-else compact title="暂无已生成的报表" />
           </div>
-          <div v-if="reports.length" class="table-scroll table-sticky-first">
-            <table class="data-table">
-              <thead>
-                <tr><th>文件</th><th>类型</th><th class="num">大小</th><th>生成时间</th><th class="num">操作</th></tr>
-              </thead>
-              <tbody>
-                <tr v-for="r in reports" :key="r.file">
-                  <td class="mono ellipsis" :title="r.file">{{ r.file }}</td>
-                  <td>{{ r.kind === 'monthly' ? '月报' : '周报' }}</td>
-                  <td class="num">{{ fmtBytes(r.size) }}</td>
-                  <td class="muted mono">{{ r.mtime }}</td>
-                  <td class="num"><button type="button" class="btn-mini" :disabled="busyFiles.has(r.file)" @click="dlReport(r.file)">{{ busyFiles.has(r.file) ? '下载中…' : '下载' }}</button></td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <EmptyState v-else compact title="暂无已生成的报表" />
-        </template>
+        </Transition>
       </section>
     </div>
 
@@ -462,35 +468,38 @@ onMounted(loadAll)
         <div class="card-title"><Icon name="refresh" :size="16" />定时调度矩阵</div>
         <span class="meta-right">调度器状态与高频任务下次执行时间</span>
       </div>
-      <SkeletonBlock v-if="schedLoading" preset="kpi" :count="4" />
-      <EmptyState
-        v-else-if="schedError"
-        title="调度状态加载失败"
-        :description="schedError"
-        retry
-        @retry="loadSched"
-      />
-      <div v-else-if="sched" class="sched-grid">
-        <div class="sub-panel stat">
-          <span class="stat-label">调度器</span>
-          <b :class="sched.started || sched.mode === 'web(no-scheduler)' ? 'ok-text' : ''">
-            {{ sched.started ? '运行中' : (sched.mode === 'web(no-scheduler)' ? '独立 Worker 托管' : '未启动') }}
-          </b>
-          <span class="muted mono" v-if="sched.started_at">{{ sched.started_at }}</span>
-          <span class="muted mono" v-else-if="sched.mode === 'web(no-scheduler)'">Web 不内嵌调度</span>
+      <Transition name="panel-reveal" mode="out-in">
+        <SkeletonBlock v-if="schedLoading" key="sched-skel" preset="kpi" :count="4" />
+        <EmptyState
+          v-else-if="schedError"
+          key="sched-err"
+          title="调度状态加载失败"
+          :description="schedError"
+          retry
+          @retry="loadSched"
+        />
+        <div v-else-if="sched" key="sched-data" class="sched-grid">
+          <div class="sub-panel stat">
+            <span class="stat-label">调度器</span>
+            <b :class="sched.started || sched.mode === 'web(no-scheduler)' ? 'ok-text' : ''">
+              {{ sched.started ? '运行中' : (sched.mode === 'web(no-scheduler)' ? '独立 Worker 托管' : '未启动') }}
+            </b>
+            <span class="muted mono" v-if="sched.started_at">{{ sched.started_at }}</span>
+            <span class="muted mono" v-else-if="sched.mode === 'web(no-scheduler)'">Web 不内嵌调度</span>
+          </div>
+          <div v-for="j in sched.jobs || []" :key="j.id" class="sub-panel stat">
+            <span class="stat-label" :title="j.id">{{ JOB_LABELS[j.id] || j.id }}</span>
+            <b>下次执行</b>
+            <span class="muted mono">{{ j.next_run_time || '—' }}</span>
+          </div>
+          <div v-for="job in schedTasks" :key="job.key" class="sub-panel stat">
+            <span class="stat-label">{{ job.label }}</span>
+            <b :class="job.ok === false ? 'bad-text' : (job.ok === true ? 'ok-text' : '')">{{ job.text }}</b>
+            <span class="muted mono">{{ job.time }}</span>
+          </div>
         </div>
-        <div v-for="j in sched.jobs || []" :key="j.id" class="sub-panel stat">
-          <span class="stat-label" :title="j.id">{{ JOB_LABELS[j.id] || j.id }}</span>
-          <b>下次执行</b>
-          <span class="muted mono">{{ j.next_run_time || '—' }}</span>
-        </div>
-        <div v-for="job in schedTasks" :key="job.key" class="sub-panel stat">
-          <span class="stat-label">{{ job.label }}</span>
-          <b :class="job.ok === false ? 'bad-text' : (job.ok === true ? 'ok-text' : '')">{{ job.text }}</b>
-          <span class="muted mono">{{ job.time }}</span>
-        </div>
-      </div>
-      <EmptyState v-else compact title="调度状态不可用" />
+        <EmptyState v-else key="sched-empty" compact title="调度状态不可用" />
+      </Transition>
     </section>
 
     <section v-if="isAdmin" class="card">
@@ -512,23 +521,26 @@ onMounted(loadAll)
         </div>
         <span class="muted audit-scope-hint">近 100 条内筛选</span>
       </div>
-      <SkeletonBlock v-if="auditLoading" preset="table" :count="5" />
-      <EmptyState
-        v-else-if="auditError"
-        title="审计日志加载失败"
-        :description="auditError"
-        retry
-        @retry="loadAudit"
-      />
-      <EmptyState
-        v-else-if="!visibleAudit.length"
-        compact
-        title="当前筛选下暂无审计记录"
-        :retry="auditFilter !== 'all'"
-        retry-text="查看全部"
-        @retry="auditFilter = 'all'"
-      />
-      <div v-else class="table-scroll table-sticky-first">
+      <Transition name="panel-reveal" mode="out-in">
+        <SkeletonBlock v-if="auditLoading" key="audit-skel" preset="table" :count="5" />
+        <EmptyState
+          v-else-if="auditError"
+          key="audit-err"
+          title="审计日志加载失败"
+          :description="auditError"
+          retry
+          @retry="loadAudit"
+        />
+        <EmptyState
+          v-else-if="!visibleAudit.length"
+          key="audit-empty"
+          compact
+          title="当前筛选下暂无审计记录"
+          :retry="auditFilter !== 'all'"
+          retry-text="查看全部"
+          @retry="auditFilter = 'all'"
+        />
+        <div v-else key="audit-data" class="table-scroll table-sticky-first">
         <table class="data-table">
           <thead>
             <tr><th>时间</th><th>用户</th><th>角色</th><th>方法</th><th>路径</th><th>参数</th><th class="num">状态码</th><th>IP</th></tr>
@@ -547,6 +559,7 @@ onMounted(loadAll)
           </tbody>
         </table>
       </div>
+      </Transition>
     </section>
 
     <DataDrawer

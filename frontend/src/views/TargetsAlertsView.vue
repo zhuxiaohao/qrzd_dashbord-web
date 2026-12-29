@@ -283,15 +283,15 @@ const forecastOption = computed(() => {
       valueAxis({ name: 'GMV', nameGap: 10, nameTextStyle: { color: CHART_COLORS.slate, fontSize: 10 }, formatter: v => v >= 10000 ? (v / 10000) + '万' : v, splitLine: false })
     ],
     series: [
-      barSeries('订单数（实际）', orders, { color: CHART_COLORS.primary, barMaxWidth: 20, itemStyle: { borderRadius: [BAR_RADIUS_MD, BAR_RADIUS_MD, 0, 0] } }),
+      barSeries('订单数（实际）', orders, { color: CHART_COLORS.primary, barMaxWidth: 20 }),
       lineSeries('GMV（实际）', gmv, { yAxisIndex: 1, smooth: false, showSymbol: true, symbolSize: 5, color: CHART_COLORS.slateDark }),
-      barSeries('订单数（预测）', fcOrders, { color: CHART_COLORS.primaryMuted, barMaxWidth: 20, itemStyle: { borderRadius: [BAR_RADIUS_MD, BAR_RADIUS_MD, 0, 0] } }),
+      barSeries('订单数（预测）', fcOrders, { color: CHART_COLORS.primaryMuted, barMaxWidth: 20 }),
       lineSeries('GMV（预测）', fcGmv, {
         yAxisIndex: 1, smooth: false, showSymbol: true, symbolSize: 5, dashed: true, color: CHART_COLORS.slateMid,
         ...(fc.length >= 2 ? {
           markArea: {
             silent: true,
-            itemStyle: { color: CHART_COLORS.primarySoft },
+            itemStyle: { color: CHART_COLORS.primaryAreaTint },
             label: { show: true, position: 'insideTop', color: CHART_COLORS.slate, fontSize: 10, formatter: '预测区间' },
             data: [[{ xAxis: months[splitIndex] }, { xAxis: months[months.length - 1] }]]
           }
@@ -364,11 +364,15 @@ function jumpToAlert(alert) {
 
 <template>
   <div class="analytics-page">
-    <div v-if="error" class="error-banner dash-error-banner">
-      <span>{{ error }}</span>
-      <button type="button" class="btn-mini" @click="loadAll">重试</button>
-    </div>
-    <div v-if="notice" class="ok-banner">{{ notice }}</div>
+    <Transition name="slide-down">
+      <div v-if="error" class="error-banner dash-error-banner">
+        <span>{{ error }}</span>
+        <button type="button" class="btn-mini" @click="loadAll">重试</button>
+      </div>
+    </Transition>
+    <Transition name="slide-down">
+      <div v-if="notice" class="ok-banner">{{ notice }}</div>
+    </Transition>
 
     <Transition name="panel-reveal" mode="out-in">
       <SkeletonBlock v-if="loading && !target" key="ta-skel" preset="charts8_4" height="180px" />
@@ -470,7 +474,9 @@ function jumpToAlert(alert) {
               <div class="card-title"><Icon name="target" :size="16" />调整月度目标</div>
               <button class="btn-mini" type="button" aria-label="关闭" :disabled="saving" @click="closeEditModal()">关闭</button>
             </div>
-            <div v-if="modalError" class="error-banner">{{ modalError }}</div>
+            <Transition name="slide-down">
+              <div v-if="modalError" class="error-banner">{{ modalError }}</div>
+            </Transition>
             <form class="tm-form" @submit.prevent="saveTarget">
               <label class="tm-field">
                 <span>目标月份</span>
@@ -567,7 +573,7 @@ function jumpToAlert(alert) {
   justify-content: center;
   padding: 16px;
 }
-.tm-dialog { width: min(460px, 100%); padding: 20px; box-shadow: var(--shadow-pop); }
+.tm-dialog { width: min(460px, 100%); padding: 20px; box-shadow: var(--shadow-modal); }
 .tm-form { display: flex; flex-direction: column; gap: 14px; margin: 18px 0; }
 .tm-field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--text-sub); font-weight: 500; }
 .tm-field .ipt { width: 100%; height: var(--control-h-md); border: 1px solid var(--border); border-radius: var(--radius-control); padding: 0 12px; font-size: 13px; color: var(--text-main); outline: none; }

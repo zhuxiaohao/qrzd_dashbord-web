@@ -93,7 +93,9 @@ watch(() => state.lastLogId, async () => {
           <span class="log-msg">{{ log.msg }}</span>
         </div>
       </div>
-      <button v-if="showJumpBottom" type="button" class="jump-bottom-btn" @click="jumpToBottom">↓ 回到底部</button>
+      <Transition name="pop-scale">
+        <button v-if="showJumpBottom" type="button" class="jump-bottom-btn" @click="jumpToBottom">↓ 回到底部</button>
+      </Transition>
     </div>
   </div>
 </template>

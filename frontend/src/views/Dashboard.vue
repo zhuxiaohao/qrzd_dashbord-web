@@ -136,7 +136,7 @@ const trendOption = computed(() => ({
       return lines.join('<br/>')
     }
   },
-  legend: { data: ['订单量', '下单用户', 'GMV'], top: 0, left: 0, right: 36, type: 'scroll', textStyle: { color: CHART_COLORS.slate, fontSize: 11 } },
+  legend: { data: ['订单数', '下单用户', 'GMV'], top: 0, left: 0, right: 36, type: 'scroll', textStyle: { color: CHART_COLORS.slate, fontSize: 11 } },
   grid: { left: 8, right: 16, bottom: 8, top: 40, containLabel: true },
   xAxis: {
     type: 'category',
@@ -149,7 +149,7 @@ const trendOption = computed(() => ({
     { type: 'value', axisLabel: { color: CHART_COLORS.slate, fontSize: 11, fontFamily: MONO_FONT, formatter: v => v >= 10000 ? (v / 10000) + '万' : v }, splitLine: { show: false } }
   ],
   series: [
-    lineSeries('订单量', trend.value.map(d => d.orders), { area: true }),
+    lineSeries('订单数', trend.value.map(d => d.orders), { area: true }),
     lineSeries('下单用户', trend.value.map(d => d.users), { color: CHART_COLORS.slateDark, dashed: true }),
     barSeries('GMV', trend.value.map(d => d.gmv), { color: CHART_COLORS.slateLight, yAxisIndex: 1, barMaxWidth: 12 })
   ]
@@ -242,10 +242,12 @@ const hourlyOption = computed(() => ({
 
 <template>
   <div class="analytics-page">
-    <div v-if="statsError" class="error-banner dash-error-banner">
-      <span>{{ statsError }}</span>
-      <button class="btn-mini" type="button" @click="loadStats">重试</button>
-    </div>
+    <Transition name="slide-down">
+      <div v-if="statsError" class="error-banner dash-error-banner">
+        <span>{{ statsError }}</span>
+        <button class="btn-mini" type="button" @click="loadStats">重试</button>
+      </div>
+    </Transition>
 
     <div v-if="overview" class="dash-meta-line">
       <span class="live-dot"></span>
@@ -293,10 +295,12 @@ const hourlyOption = computed(() => ({
         <SkeletonBlock preset="charts2" height="320px" />
       </div>
       <div v-else key="dash-chart-body" class="page-stack">
-      <div v-if="trendError" class="error-banner dash-error-banner">
-        <span>{{ trendError }}</span>
-        <button type="button" class="btn-mini" @click="loadTrend">重试</button>
-      </div>
+      <Transition name="slide-down">
+        <div v-if="trendError" class="error-banner dash-error-banner">
+          <span>{{ trendError }}</span>
+          <button type="button" class="btn-mini" @click="loadTrend">重试</button>
+        </div>
+      </Transition>
       <div class="bento-grid">
         <div class="card chart-card span-8">
           <div class="chart-head">

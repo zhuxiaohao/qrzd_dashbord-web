@@ -1,13 +1,15 @@
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRouteState } from '../composables/useRouteState'
-import { parseLocalDate } from '../utils/format'
+import { parseLocalDate, isValidDateStr } from '../utils/format'
 import { showToast } from '../store'
 import Icon from './Icon.vue'
 
 const { routeView, routeQuery, patchQuery } = useRouteState()
 const ownerView = routeView.value
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+const DATE_MIN = '2020-01-01'
+const DATE_MAX = '2035-12-31'
 const PRESET_DAYS = { today: 1, '7d': 7, '30d': 30, '90d': 90, '365d': 365 }
 
 const props = defineProps({
@@ -132,6 +134,10 @@ function applyCustom() {
     customError.value = '请选择开始与结束日期'
     return
   }
+  if (!isValidDateStr(customStart.value) || !isValidDateStr(customEnd.value)) {
+    customError.value = '请输入有效的日历日期（YYYY-MM-DD）'
+    return
+  }
   let s = customStart.value
   let e = customEnd.value
   if (s > e) {
@@ -141,6 +147,10 @@ function applyCustom() {
     customStart.value = s
     customEnd.value = e
     showToast('已自动交换开始与结束日期', 'info')
+  }
+  if (s < DATE_MIN || e > DATE_MAX) {
+    customError.value = `日期范围须在 ${DATE_MIN} 至 ${DATE_MAX} 之间`
+    return
   }
   const d = diffDays(parseLocalDate(s), parseLocalDate(e))
   if (d > 1095) {
@@ -158,12 +168,13 @@ function applyCustom() {
 
 function syncFromQuery(q = routeQuery.value) {
   const query = q || {}
-  if (DATE_RE.test(query.start || '') && DATE_RE.test(query.end || '')) {
+  if (DATE_RE.test(query.start || '') && DATE_RE.test(query.end || '') &&
+      isValidDateStr(query.start) && isValidDateStr(query.end)) {
     let s = query.start
     let e = query.end
     if (s > e) { const tmp = s; s = e; e = tmp }
     const d = diffDays(parseLocalDate(s), parseLocalDate(e))
-    if (d >= 1 && d <= 1095) {
+    if (s >= DATE_MIN && e <= DATE_MAX && d >= 1 && d <= 1095) {
       active.value = 'custom'
       prevActive.value = 'custom'
       days.value = d
@@ -263,17 +274,17 @@ watch(routeQuery, (q) => {
   opacity: 0;
   margin-top: calc(var(--gap-md, 16px) * -1);
   pointer-events: none;
-  transition: grid-template-rows 220ms var(--ease-out-expo), opacity 180ms var(--ease-out-expo), margin-top 220ms var(--ease-out-expo);
+  transition: grid-template-rows 220ms var(--ease-out-expo), opacity 180ms var(--ease-out-expo);
 }
 .range-custom-collapse.open {
   grid-template-rows: 1fr;
   opacity: 1;
-  margin-top: -8px;
   pointer-events: auto;
 }
 .range-custom-collapse-inner {
   min-height: 0;
   overflow: hidden;
+  padding-top: 8px;
 }
 .range-sep { color: var(--text-muted); font-size: 12px; }
 .freshness-pill {

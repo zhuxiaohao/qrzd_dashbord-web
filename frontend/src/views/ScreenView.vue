@@ -83,7 +83,7 @@ const trendOption = computed(() => {
         return lines.join('<br/>')
       }
     },
-    legend: { data: ['订单量', 'GMV'], top: 0, right: 20, textStyle: { color: darkText, fontSize: 12 } },
+    legend: { data: ['订单数', 'GMV'], top: 0, right: 20, textStyle: { color: darkText, fontSize: 12 } },
     grid: { left: 10, right: 10, bottom: 6, top: 34, containLabel: true },
     xAxis: {
       type: 'category', data: formatTrendLabels(t.map(x => x.label)),
@@ -103,7 +103,7 @@ const trendOption = computed(() => {
     ],
     series: [
       {
-        name: '订单量', type: 'line', smooth: 0.32, showSymbol: false, data: t.map(x => x.orders),
+        name: '订单数', type: 'line', smooth: 0.32, showSymbol: false, data: t.map(x => x.orders),
         lineStyle: { width: 2.4, color: CYAN, shadowColor: CHART_COLORS.cyanGlow, shadowBlur: 10 },
         itemStyle: { color: CYAN },
         areaStyle: { color: verticalGradient(CHART_COLORS.cyanAreaTop, CHART_COLORS.cyanAreaBot) }
@@ -412,25 +412,25 @@ onUnmounted(() => {
 }
 .screen-flagship {
   background:
-    radial-gradient(ellipse 70% 42% at 50% -12%, rgba(34, 211, 238, 0.14), transparent 70%),
-    radial-gradient(ellipse 50% 36% at 88% 4%, rgba(99, 102, 241, 0.16), transparent 70%),
-    radial-gradient(ellipse 40% 30% at 10% 96%, rgba(37, 99, 235, 0.1), transparent 70%),
+    radial-gradient(ellipse 70% 42% at 50% -12%, var(--screen-glow-cyan), transparent 70%),
+    radial-gradient(ellipse 50% 36% at 88% 4%, var(--screen-glow-indigo), transparent 70%),
+    radial-gradient(ellipse 40% 30% at 10% 96%, var(--screen-glow-blue), transparent 70%),
     var(--dark-deep-bg);
 }
 .screen-flagship .screen-stage {
   position: relative;
   background:
-    radial-gradient(circle, rgba(148, 163, 184, 0.12) 1px, transparent 1px) 0 0 / 28px 28px,
+    radial-gradient(circle, var(--screen-grid-dot) 1px, transparent 1px) 0 0 / 28px 28px,
     transparent;
   color: var(--dark-text-sub);
 }
 .screen-flagship .screen-header {
   position: relative;
-  border-bottom-color: rgba(34, 211, 238, 0.18);
+  border-bottom-color: var(--screen-divider-cyan);
   padding-bottom: 14px;
 }
 .screen-title-dot {
-  box-shadow: 0 0 10px rgba(34, 211, 238, 0.9);
+  box-shadow: 0 0 10px var(--screen-dot-glow);
   background: var(--accent-cyan);
 }
 .countdown-track {
@@ -447,7 +447,7 @@ onUnmounted(() => {
   width: 100%;
   transform-origin: left center;
   background: linear-gradient(90deg, var(--accent-cyan), var(--accent-indigo));
-  box-shadow: 0 0 8px rgba(34, 211, 238, 0.7);
+  box-shadow: 0 0 8px var(--screen-fill-glow);
   transition: transform 250ms linear;
 }
 .live-tag {
@@ -486,8 +486,8 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  border-color: rgba(148, 163, 184, 0.28);
-  background: rgba(15, 23, 42, 0.5);
+  border-color: var(--screen-exit-border);
+  background: var(--screen-exit-bg);
   color: var(--dark-text-body);
 }
 .screen-exit:hover:not(:disabled) { border-color: var(--accent-cyan); color: var(--text-on-primary); }
@@ -509,7 +509,7 @@ onUnmounted(() => {
   width: 8px;
   height: 8px;
   pointer-events: none;
-  border-color: rgba(34, 211, 238, 0.75);
+  border-color: var(--screen-corner-cyan);
   border-style: solid;
 }
 .corner-card::before { top: 4px; left: 4px; border-width: 1.5px 0 0 1.5px; border-top-left-radius: var(--radius-control); }
@@ -526,10 +526,10 @@ onUnmounted(() => {
   -webkit-background-clip: text;
   color: transparent;
 }
-.tone-cyan .s-k-value { background-image: linear-gradient(135deg, #E0F2FE, var(--accent-cyan)); }
-.tone-blue .s-k-value { background-image: linear-gradient(135deg, #DBEAFE, var(--dark-accent)); }
-.tone-indigo .s-k-value { background-image: linear-gradient(135deg, #E0E7FF, #818CF8); }
-.tone-violet .s-k-value { background-image: linear-gradient(135deg, #F3E8FF, #C084FC); }
+.tone-cyan .s-k-value { background-image: linear-gradient(135deg, var(--screen-kpi-cyan-from), var(--accent-cyan)); }
+.tone-blue .s-k-value { background-image: linear-gradient(135deg, var(--primary-badge-bg), var(--dark-accent)); }
+.tone-indigo .s-k-value { background-image: linear-gradient(135deg, var(--screen-kpi-indigo-from), var(--screen-kpi-indigo-to)); }
+.tone-violet .s-k-value { background-image: linear-gradient(135deg, var(--screen-kpi-purple-from), var(--screen-kpi-purple-to)); }
 .screen-dark-loading { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: clamp(10px, 1.1vw, 16px); }
 .screen-error {
   display: flex;

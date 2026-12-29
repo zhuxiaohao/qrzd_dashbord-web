@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import * as api from '../api'
 import Icon from '../components/Icon.vue'
 import EChart from '../components/EChart.vue'
@@ -186,7 +186,7 @@ const trendOption = computed(() => {
         return `${escapeHtml(r.date)}<br/>下单 ${fmtNum(r.orders_total)} 笔<br/>已支付 ${fmtNum(r.orders_paid)} 笔<br/>未支付 ${fmtNum(r.orders_unpaid)} 笔<br/>转化率 ${fmtPct(r.conv_rate)}`
       }
     },
-    legend: topLegend(['未支付单量', '支付转化率']),
+    legend: topLegend(['未支付订单数', '支付转化率']),
     grid: cartesianGrid(66, 24),
     xAxis: categoryAxis(formatTrendLabels(t.map(x => x.date))),
     yAxis: [
@@ -202,7 +202,7 @@ const trendOption = computed(() => {
       })
     ],
     series: [
-      barSeries('未支付单量', t.map(x => x.orders_unpaid), {
+      barSeries('未支付订单数', t.map(x => x.orders_unpaid), {
         color: CHART_COLORS.unpaidBar, barMaxWidth: 12
       }),
       lineSeries('支付转化率', t.map(x => x.conv_rate), {
@@ -256,6 +256,18 @@ const channelOption = computed(() => {
   }
 })
 
+const barReady = ref(false)
+let barRaf1 = 0
+let barRaf2 = 0
+onMounted(() => {
+  barRaf1 = requestAnimationFrame(() => {
+    barRaf2 = requestAnimationFrame(() => { barReady.value = true })
+  })
+})
+onUnmounted(() => {
+  if (barRaf1) cancelAnimationFrame(barRaf1)
+  if (barRaf2) cancelAnimationFrame(barRaf2)
+})
 const filteredUnpaid = computed(() => {
   const rows = unpaid.value?.rows || []
   if (!canFollowup.value || followupFilter.value === 'all') return rows
@@ -272,7 +284,7 @@ const filteredUnpaid = computed(() => {
 
     <AnalyticsRange :initial-days="90" initial-key="90d" :loading="loading" :data-as-of="data?.data_as_of || ''" @change="onPayRangeChange" @refresh="refresh">
       <template #actions>
-        <button type="button" class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中…' : '导出明细 Excel' }}</button>
+        <button type="button" class="btn-outline" :disabled="exporting" @click="exportExcel">{{ exporting ? '导出中…' : '导出转化汇总 Excel' }}</button>
       </template>
     </AnalyticsRange>
 
@@ -299,7 +311,7 @@ const filteredUnpaid = computed(() => {
 
       <div class="card chart-card">
         <div class="chart-head">
-          <div class="card-title"><Icon name="chart" />支付转化趋势（未支付单量 / 转化率）</div>
+          <div class="card-title"><Icon name="chart" />支付转化趋势（未支付订单数 / 转化率）</div>
           <span class="pay-axis-note">虚线为 95% 达标线</span>
         </div>
         <div class="kpi-caption sub-note">
@@ -339,7 +351,7 @@ const filteredUnpaid = computed(() => {
                   <td class="num">{{ fmtNum(c.orders_unpaid) }}</td>
                   <td class="num">
                     <div class="conv-cell">
-                      <div class="inline-bar-track"><div class="inline-bar-fill" :style="{ transform: 'scaleX(' + Math.max(0, Math.min(1, Number(c.conv_rate || 0) / 100)) + ')' }"></div></div>
+                      <div class="inline-bar-track"><div class="inline-bar-fill" :style="{ transform: 'scaleX(' + (barReady ? Math.max(0, Math.min(1, Number(c.conv_rate || 0) / 100)) : 0) + ')' }"></div></div>
                       <b class="mono">{{ fmtPct(c.conv_rate) }}</b>
                     </div>
                   </td>
@@ -358,7 +370,7 @@ const filteredUnpaid = computed(() => {
           <div class="card-title"><Icon name="receipt" />未支付订单名单</div>
           <div class="pay-head-actions">
             <button type="button" class="btn-more" @click="openUnpaidDrawer">查看更多 <Icon name="chevron" :size="13" /></button>
-            <button type="button" class="btn-outline" :disabled="exportingUnpaid" @click="exportUnpaid">{{ exportingUnpaid ? '导出中…' : '导出明细 Excel' }}</button>
+            <button type="button" class="btn-outline" :disabled="exportingUnpaid" @click="exportUnpaid">{{ exportingUnpaid ? '导出中…' : '导出未支付名单 Excel' }}</button>
           </div>
         </div>
         <div class="kpi-caption sub-note">按时间倒序展示最近 20 条（导出前 2000 条），手机号已脱敏。</div>
@@ -375,20 +387,23 @@ const filteredUnpaid = computed(() => {
         </div>
         <div v-if="followupError" class="error-banner">{{ followupError }}</div>
 
-        <SkeletonBlock v-if="unpaidLoading && !unpaid" preset="table" :count="5" />
-        <EmptyState
-          v-else-if="unpaidError"
-          title="未支付名单加载失败"
-          :description="unpaidError"
-          retry
-          @retry="loadUnpaid"
-        />
-        <EmptyState
-          v-else-if="!filteredUnpaid.length"
-          compact
-          title="当前区间暂无符合条件的未支付订单"
-        />
-        <div v-else class="table-scroll table-sticky-first" :class="{ 'is-refetching': unpaidLoading && unpaid }">
+        <Transition name="panel-reveal" mode="out-in">
+          <SkeletonBlock v-if="unpaidLoading && !unpaid" key="unpaid-skel" preset="table" :count="5" />
+          <EmptyState
+            v-else-if="unpaidError"
+            key="unpaid-err"
+            title="未支付名单加载失败"
+            :description="unpaidError"
+            retry
+            @retry="loadUnpaid"
+          />
+          <EmptyState
+            v-else-if="!filteredUnpaid.length"
+            key="unpaid-empty"
+            compact
+            title="当前区间暂无符合条件的未支付订单"
+          />
+          <div v-else key="unpaid-data" class="table-scroll table-sticky-first" :class="{ 'is-refetching': unpaidLoading && unpaid }">
           <table class="data-table">
             <thead>
               <tr><th>下单时间</th><th>订单号</th><th class="num num-pad">金额</th><th>渠道</th><th>学校</th><th>年级</th><th>套餐</th><th>手机号（脱敏）</th><th v-if="canFollowup">跟进状态</th></tr>
@@ -410,7 +425,8 @@ const filteredUnpaid = computed(() => {
               </tr>
             </tbody>
           </table>
-        </div>
+          </div>
+        </Transition>
       </div>
       </div>
       <EmptyState v-else key="pay-empty" tone="error" title="支付转化数据加载失败" :description="error || '请检查网络后重试'" retry @retry="refresh" />
@@ -435,7 +451,7 @@ const filteredUnpaid = computed(() => {
       @search="kw => { drawer.q = kw; drawer.page = 1; loadUnpaidDrawer() }"
     >
       <template #tools>
-        <button type="button" class="btn-mini" :disabled="exportingUnpaid" @click="exportUnpaid">{{ exportingUnpaid ? '导出中…' : '导出明细 Excel' }}</button>
+        <button type="button" class="btn-mini" :disabled="exportingUnpaid" @click="exportUnpaid">{{ exportingUnpaid ? '导出中…' : '导出未支付名单 Excel' }}</button>
       </template>
     </DataDrawer>
 

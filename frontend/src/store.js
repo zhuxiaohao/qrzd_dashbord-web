@@ -319,7 +319,10 @@ function startPolling() {
   pollOnce()
 }
 
+let clearLogsInFlight = false
 async function clearLogs() {
+  if (clearLogsInFlight) return
+  clearLogsInFlight = true
   const epoch = sessionEpoch
   try {
     await api.clearLogs()
@@ -330,6 +333,8 @@ async function clearLogs() {
   } catch (e) {
     if (!state.user || epoch !== sessionEpoch) return
     showToast(e.message || '清空日志失败', 'error')
+  } finally {
+    clearLogsInFlight = false
   }
 }
 
