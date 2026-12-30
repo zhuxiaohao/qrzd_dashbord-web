@@ -955,6 +955,10 @@ export function buildApiMock(pathname, method = 'GET', body = null) {
           }))
         },
         items: reconItems,
+        tab_counts: {
+          withdrawals: reconWithdrawals.length,
+          periods: 3
+        },
         unwithdrawn_by_org: [
           {
             group_id: 101,

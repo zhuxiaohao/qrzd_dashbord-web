@@ -438,6 +438,33 @@ class TestReconciliation(unittest.TestCase):
         self.assertEqual(res["orders_updated_at"], "")
         self.assertIn("qrzd_trade", executed[1])
 
+    def test_overview_tab_counts_wide_table(self):
+        orders = [
+            {
+                "group_id": 10, "is_new_divide": 1, "group_name": "甲组织",
+                "order_count": 2, "gross_gmv": Decimal("100.00"), "refund_total": Decimal("0.00"),
+                "platform_fee": Decimal("1.00"), "net_receivable": Decimal("99.00"),
+                "guaranteed_receivable": Decimal("99.00"),
+            },
+        ]
+        wd_abc = [
+            {"group_id": 10, "group_name": "甲组织", "wd_group_name": "甲组织", "total_count": 5, "paid_amount": Decimal("50.00"), "frozen_amount": Decimal("0.00"), "pending_count": 0, "paid_count": 5},
+            {"group_id": None, "group_name": "", "wd_group_name": "", "total_count": 2, "paid_amount": Decimal("1.00"), "frozen_amount": Decimal("0.00"), "pending_count": 0, "paid_count": 2},
+        ]
+        wd_llpay = [
+            {"group_id": 20, "group_name": "乙组织", "wd_group_name": "乙组织", "total_count": 3, "paid_amount": Decimal("10.00"), "applied_paid_amount": Decimal("10.00"), "reply_diff": Decimal("0.00"), "llpay_fee_total": Decimal("0.00"), "frozen_amount": Decimal("0.00"), "pending_count": 0, "paid_count": 3},
+        ]
+        pk_orders = [{"period_key": "2026 秋季", "group_id": 10, "is_new_divide": 1}]
+        pk_abc = [{"period_key": "2026 秋季", "group_id": 10}, {"period_key": "2026 春季", "group_id": 10}]
+        pk_llpay = [{"period_key": "未知时间", "group_id": 20}]
+        conn, _, _ = _make_conn_with_results([
+            [{"row_cnt": 10, "max_updated_at": "2026-12-30 13:35:00"}],
+            orders, wd_abc, wd_llpay, [], [], [], pk_orders, pk_abc, pk_llpay,
+        ])
+        with patch.object(reconciliation_service.core_service, "get_db_connection", return_value=conn):
+            res = reconciliation_service.get_overview()
+        self.assertEqual(res["tab_counts"], {"withdrawals": 10, "periods": 3})
+
 
 if __name__ == "__main__":
     unittest.main()

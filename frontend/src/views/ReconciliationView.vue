@@ -31,6 +31,7 @@ const ledgerPage = ref(1)
 const ledgerPageSize = ref(20)
 
 const wdLoading = ref(false)
+const wdLoaded = ref(false)
 const wdError = ref('')
 const wdData = ref({ items: [], total: 0, page: 1, page_size: 20 })
 const wdChannel = ref('all')
@@ -77,6 +78,21 @@ let orgUnregisterEsc = null
 let orgUnregisterTrap = null
 let orgPrevFocusEl = null
 let orgDownOnMask = false
+
+const frozenDrawerOpen = ref(false)
+const frozenDrawerLoading = ref(false)
+const frozenDrawerError = ref('')
+const frozenItems = ref([])
+const frozenScope = ref('merchant')
+const frozenDrawerCloseRef = ref(null)
+const frozenDrawerPanelRef = ref(null)
+let frozenSeq = 0
+let frozenCtrl = null
+let frozenUnlockScroll = null
+let frozenUnregisterEsc = null
+let frozenUnregisterTrap = null
+let frozenPrevFocusEl = null
+let frozenDownOnMask = false
 
 let overviewSeq = 0
 let overviewCtrl = null
@@ -154,6 +170,34 @@ const orgTotals = computed(() => {
   }
   return { abc, llpay, total, posCount }
 })
+
+const frozenSummary = computed(() => {
+  let merchantAmt = 0
+  let merchantCnt = 0
+  let abcAmt = 0
+  let abcCnt = 0
+  let llpayAmt = 0
+  let llpayCnt = 0
+  let platformAmt = 0
+  let platformCnt = 0
+  for (const w of frozenItems.value) {
+    const amt = Number(w.actual_amount ?? w.draw_money ?? 0)
+    if (Number(w.group_id || 0) <= 0) {
+      platformAmt += amt
+      platformCnt += 1
+    } else {
+      merchantAmt += amt
+      merchantCnt += 1
+      if (w.channel === 'abc') { abcAmt += amt; abcCnt += 1 }
+      else { llpayAmt += amt; llpayCnt += 1 }
+    }
+  }
+  return { merchantAmt, merchantCnt, abcAmt, abcCnt, llpayAmt, llpayCnt, platformAmt, platformCnt }
+})
+const frozenDisplayItems = computed(() => {
+  if (frozenScope.value === 'all') return frozenItems.value
+  return frozenItems.value.filter(w => Number(w.group_id || 0) > 0)
+})
 const rows = computed(() => data.value?.items || [])
 const ledgerTotal = computed(() => Number(data.value?.total_rows ?? rows.value.length))
 const ledgerTotalPages = computed(() => Math.max(1, Math.ceil(ledgerTotal.value / ledgerPageSize.value)))
@@ -161,6 +205,8 @@ const perRows = computed(() => perData.value?.items || [])
 const perTotal = computed(() => Number(perData.value?.total_rows ?? perRows.value.length))
 const perTotalPages = computed(() => Math.max(1, Math.ceil(perTotal.value / perPageSize.value)))
 const wdTotalPages = computed(() => Math.max(1, Math.ceil((wdData.value.total || 0) / wdPageSize.value)))
+const wdTabCount = computed(() => wdLoaded.value ? Number(wdData.value.total || 0) : (data.value?.tab_counts?.withdrawals ?? null))
+const perTabCount = computed(() => perData.value ? Number(perData.value.total_rows ?? 0) : (data.value?.tab_counts?.periods ?? null))
 const drawerTotalPages = computed(() => Math.max(1, Math.ceil((drawerData.value?.withdrawals?.total || 0) / 20)))
 
 function buildPageList(cur, total) {
@@ -235,7 +281,8 @@ async function loadWithdrawals() {
     }
     const r = await api.getReconciliationWithdrawals(params, ctrl?.signal)
     if (mySeq !== wdSeq || unmounted) return
-    wdData.value = r.data || { items: [], total: 0, page: wdPage.value, page_size: wdPageSize.value }
+    wdData.value = r.data
+    wdLoaded.value = true || { items: [], total: 0, page: wdPage.value, page_size: wdPageSize.value }
   } catch (e) {
     if (mySeq !== wdSeq || unmounted || e?.name === 'AbortError') return
     wdError.value = e.message || '提款记录加载失败'
@@ -557,6 +604,108 @@ function openOrgChannelDetail(org, ch) {
   })
 }
 
+async function loadFrozenWithdrawals() {
+  const mySeq = ++frozenSeq
+  if (frozenCtrl) { try { frozenCtrl.abort() } catch (_) {} }
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null
+  frozenCtrl = ctrl
+  frozenDrawerLoading.value = true
+  frozenDrawerError.value = ''
+  try {
+    const r = await api.getReconciliationWithdrawals({
+      channel: channel.value,
+      status: 'processing',
+      page: 1,
+      page_size: 200
+    }, ctrl?.signal)
+    if (mySeq !== frozenSeq || unmounted) return
+    frozenItems.value = r.data?.items || []
+  } catch (e) {
+    if (mySeq !== frozenSeq || unmounted || e?.name === 'AbortError') return
+    frozenDrawerError.value = e.message || '在途提款单加载失败'
+  } finally {
+    if (mySeq === frozenSeq && !unmounted) {
+      if (frozenCtrl === ctrl) frozenCtrl = null
+      frozenDrawerLoading.value = false
+    }
+  }
+}
+
+function openFrozenDrawer() {
+  if (!frozenDrawerOpen.value) {
+    if (drawerOpen.value) closeDrawer()
+    if (orgDrawerOpen.value) closeOrgDrawer()
+    frozenPrevFocusEl = typeof document !== 'undefined' ? document.activeElement : null
+    frozenDrawerOpen.value = true
+    if (!frozenUnlockScroll) frozenUnlockScroll = lockBodyScroll()
+    if (!frozenUnregisterEsc) frozenUnregisterEsc = registerEscHandler(closeFrozenDrawer)
+    if (!frozenUnregisterTrap) frozenUnregisterTrap = createFocusTrap(() => frozenDrawerPanelRef.value)
+    nextTick(() => frozenDrawerCloseRef.value?.focus())
+  }
+  loadFrozenWithdrawals()
+}
+
+function closeFrozenDrawer() {
+  frozenDrawerOpen.value = false
+  frozenSeq += 1
+  if (frozenCtrl) { try { frozenCtrl.abort() } catch (_) {}; frozenCtrl = null }
+  if (frozenUnregisterTrap) { frozenUnregisterTrap(); frozenUnregisterTrap = null }
+  if (frozenUnregisterEsc) { frozenUnregisterEsc(); frozenUnregisterEsc = null }
+  if (frozenUnlockScroll) { frozenUnlockScroll(); frozenUnlockScroll = null }
+  if (frozenPrevFocusEl?.isConnected && typeof frozenPrevFocusEl.focus === 'function') {
+    try { frozenPrevFocusEl.focus() } catch (_) {}
+  }
+  frozenPrevFocusEl = null
+}
+
+function onFrozenMaskMouseDown(e) { frozenDownOnMask = e.target === e.currentTarget }
+function onFrozenMaskClick(e) {
+  const shouldClose = frozenDownOnMask && e.target === e.currentTarget
+  frozenDownOnMask = false
+  if (shouldClose) closeFrozenDrawer()
+}
+
+function openFrozenOrgDetail(w) {
+  if (Number(w.group_id || 0) <= 0) return
+  closeFrozenDrawer()
+  openDetail({
+    group_id: w.group_id,
+    group_name: w.group_name,
+    channel: w.channel,
+    channel_label: w.channel_label
+  })
+}
+
+function goWithdrawalsProcessing() {
+  closeFrozenDrawer()
+  wdChannel.value = channel.value
+  wdStatus.value = 'processing'
+  wdPage.value = 1
+  activeTab.value = 'withdrawals'
+  loadWithdrawals()
+}
+
+function stayDaysInfo(createdAt) {
+  if (!createdAt || String(createdAt).startsWith('0000')) return { text: '时间未知', warn: false }
+  const d = new Date(String(createdAt).replace(' ', 'T'))
+  if (Number.isNaN(d.getTime())) return { text: '', warn: false }
+  const diffMs = Math.max(0, Date.now() - d.getTime())
+  const hours = Math.floor(diffMs / 3600000)
+  if (hours < 24) return { text: hours < 1 ? '刚刚申请' : `已停留 ${hours} 小时`, warn: false }
+  const days = Math.floor(hours / 24)
+  return { text: `已停留 ${days} 天`, warn: days >= 2 }
+}
+
+async function copyWithdrawNo(no) {
+  if (!no) return
+  try {
+    await navigator.clipboard.writeText(no)
+    showToast(`已复制单号 ${no}`, 'ok')
+  } catch (_) {
+    showToast('复制失败，请手动选中复制', 'error')
+  }
+}
+
 function goDrawerPage(p) {
   const next = Math.max(1, Math.min(p, drawerTotalPages.value))
   if (next === drawerPage.value) return
@@ -705,6 +854,7 @@ onUnmounted(() => {
   if (drawerCtrl) { try { drawerCtrl.abort() } catch (_) {}; drawerCtrl = null }
   if (drawerOpen.value) closeDrawer()
   if (orgDrawerOpen.value) closeOrgDrawer()
+  if (frozenDrawerOpen.value) closeFrozenDrawer()
 })
 </script>
 
@@ -780,11 +930,13 @@ onUnmounted(() => {
           <KpiCard
             label="在途 / 冻结金额"
             icon="clock"
+            interactive
             :value="kpi.total_frozen || 0"
             prefix="¥"
             :decimals="2"
-            :caption="`${fmtNum(kpi.frozen_count || 0)} 笔在途提款`"
+            :caption="`${fmtNum(kpi.frozen_count || 0)} 笔在途提款 · 点击查看单据`"
             :stagger-index="3"
+            @click="openFrozenDrawer"
           />
           <KpiCard
             label="账实差异预警"
@@ -873,7 +1025,7 @@ onUnmounted(() => {
                 :class="{ active: activeTab === 'withdrawals' }"
                 :aria-selected="activeTab === 'withdrawals'"
                 @click="switchTab('withdrawals')"
-              >提款记录明细 <span v-if="wdData.total" class="tab-count mono">{{ wdData.total }}</span></button>
+              >提款记录明细 <span v-if="wdTabCount !== null" class="tab-count mono">{{ wdTabCount }}</span></button>
               <button
                 type="button"
                 role="tab"
@@ -881,7 +1033,7 @@ onUnmounted(() => {
                 :class="{ active: activeTab === 'periods' }"
                 :aria-selected="activeTab === 'periods'"
                 @click="switchTab('periods')"
-              >学期 / 年度结算 <span v-if="perData?.total_rows" class="tab-count mono">{{ perData.total_rows }}</span></button>
+              >学期 / 年度结算 <span v-if="perTabCount !== null" class="tab-count mono">{{ perTabCount }}</span></button>
             </div>
             <span class="meta-right recon-readonly-tip">只读汇总 · 不含审批操作</span>
           </div>
@@ -1481,6 +1633,112 @@ onUnmounted(() => {
         </div>
       </Transition>
     </Teleport>
+
+    <Teleport to="body">
+      <Transition name="drawer-slide">
+        <div
+          v-if="frozenDrawerOpen"
+          class="drawer-mask"
+          @mousedown.stop="onFrozenMaskMouseDown"
+          @click.stop="onFrozenMaskClick"
+          @wheel.prevent.stop
+          @touchmove.prevent.stop
+        >
+          <aside
+            ref="frozenDrawerPanelRef"
+            class="drawer-panel frozen-drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-label="在途冻结提款单"
+            @click.stop @mousedown.stop @wheel.stop @touchmove.stop
+          >
+            <header class="drawer-head">
+              <div>
+                <h3>在途 / 冻结提款单</h3>
+                <p class="mono">实时直查上游提款表 · 含申请中、受理中、复核中、内部记账中等状态</p>
+              </div>
+              <button ref="frozenDrawerCloseRef" class="icon-btn" type="button" aria-label="关闭" @click="closeFrozenDrawer">
+                <Icon name="close" :size="16" />
+              </button>
+            </header>
+
+            <div class="drawer-body">
+              <div v-if="frozenDrawerError" class="error-banner" role="alert">
+                <span>{{ frozenDrawerError }}</span>
+                <button type="button" class="btn-mini" @click="loadFrozenWithdrawals">重试</button>
+              </div>
+              <SkeletonBlock v-else-if="frozenDrawerLoading && !frozenItems.length" preset="lines" :count="6" />
+              <template v-else>
+                <div class="eq-card">
+                  <div class="eq-grid org-sum-grid">
+                    <div class="eq-item is-strong"><span>商户在途冻结</span><b class="mono amt-bal">{{ fmtMoneyFull(frozenSummary.merchantAmt) }}</b></div>
+                    <div class="eq-item"><span>农行新版在途</span><b class="mono">{{ fmtMoneyFull(frozenSummary.abcAmt) }}</b><span class="sub-cnt mono">{{ frozenSummary.abcCnt }} 笔</span></div>
+                    <div class="eq-item"><span>连连支付在途</span><b class="mono">{{ fmtMoneyFull(frozenSummary.llpayAmt) }}</b><span class="sub-cnt mono">{{ frozenSummary.llpayCnt }} 笔</span></div>
+                    <div class="eq-item"><span>平台服务费在途</span><b class="mono">{{ fmtMoneyFull(frozenSummary.platformAmt) }}</b><span class="sub-cnt mono">{{ frozenSummary.platformCnt }} 笔</span></div>
+                  </div>
+                </div>
+
+                <div class="frozen-toolbar">
+                  <div class="seg-track" role="group" aria-label="在途范围切换">
+                    <button type="button" class="seg-btn" :class="{ active: frozenScope === 'merchant' }" :aria-pressed="frozenScope === 'merchant'" @click="frozenScope = 'merchant'">商户在途 <span class="tab-count mono">{{ frozenSummary.merchantCnt }}</span></button>
+                    <button type="button" class="seg-btn" :class="{ active: frozenScope === 'all' }" :aria-pressed="frozenScope === 'all'" @click="frozenScope = 'all'">全部含平台 <span class="tab-count mono">{{ frozenItems.length }}</span></button>
+                  </div>
+                  <button type="button" class="btn-mini" @click="goWithdrawalsProcessing">在「提款记录明细」中查看</button>
+                </div>
+
+                <EmptyState v-if="!frozenDisplayItems.length" compact title="当前无在途提款单" description="所有提款单均已打款或已关闭" />
+                <div v-else class="frozen-list">
+                  <article v-for="w in frozenDisplayItems" :key="w.source_key" class="frozen-card">
+                    <div class="fc-head">
+                      <div class="fc-no-wrap">
+                        <span class="mono wd-no">{{ w.withdraw_no || '—' }}</span>
+                        <button v-if="w.withdraw_no" type="button" class="copy-no-btn" @click="copyWithdrawNo(w.withdraw_no)">复制</button>
+                        <span class="ch-tag" :class="w.channel === 'abc' ? 'ch-abc' : 'ch-llpay'">{{ w.channel_label }}</span>
+                        <span v-if="Number(w.group_id || 0) <= 0" class="status-pill badge-neutral">平台手续费</span>
+                      </div>
+                      <div class="fc-badges">
+                        <span v-if="stayDaysInfo(w.created_at).text" class="status-pill" :class="stayDaysInfo(w.created_at).warn ? 'badge-warn' : 'badge-neutral'">
+                          {{ stayDaysInfo(w.created_at).text }}
+                        </span>
+                        <span class="status-pill badge-warn">{{ w.raw_status_label }}</span>
+                      </div>
+                    </div>
+
+                    <div class="fc-amt-row">
+                      <div class="fc-amt-main">
+                        <span class="fc-lbl">冻结金额</span>
+                        <b class="mono fc-money">{{ fmtMoneyFull(w.actual_amount ?? w.draw_money) }}</b>
+                      </div>
+                      <span v-if="w.channel === 'llpay' && Math.abs((w.actual_amount || 0) - (w.draw_money || 0)) >= 0.01" class="fc-meta-inline mono">
+                        申请取整 {{ fmtMoneyFull(w.draw_money) }}
+                      </span>
+                      <span v-if="(w.fee_amount || 0) > 0" class="fc-meta-inline mono">
+                        手续费 {{ fmtMoneyFull(w.fee_amount) }}
+                      </span>
+                    </div>
+
+                    <div class="fc-meta-grid">
+                      <div><span class="fc-lbl">组织</span><span class="fc-val">{{ w.group_id > 0 ? `${w.group_name}（ID ${w.group_id}）` : '杭州微校互联（平台账户）' }}</span></div>
+                      <div><span class="fc-lbl">商户号</span><span class="fc-val mono">{{ w.merchant_no || '—' }}</span></div>
+                      <div><span class="fc-lbl">收款户名 / 开户行</span><span class="fc-val">{{ w.account_name || '—' }}{{ w.bank_name ? ` · ${w.bank_name}` : '' }}</span></div>
+                      <div><span class="fc-lbl">脱敏账号</span><span class="fc-val mono">{{ w.account_mask || '—' }}</span></div>
+                      <div><span class="fc-lbl">申请时间</span><span class="fc-val mono">{{ w.created_at || '—' }}</span></div>
+                      <div><span class="fc-lbl">银行流水号</span><span class="fc-val mono">{{ w.order_no || '待回填' }}</span></div>
+                    </div>
+
+                    <div v-if="w.group_id > 0 || w.reason" class="fc-foot">
+                      <span v-if="w.reason" class="fc-reason" :title="w.reason">{{ w.reason }}</span>
+                      <span v-else class="fc-reason muted-cell">等待渠道清算或复核完成</span>
+                      <button v-if="w.group_id > 0" type="button" class="btn-mini" @click="openFrozenOrgDetail(w)">查看组织明细</button>
+                    </div>
+                  </article>
+                </div>
+              </template>
+            </div>
+          </aside>
+        </div>
+      </Transition>
+    </Teleport>
   </div>
 </template>
 
@@ -1630,6 +1888,41 @@ onUnmounted(() => {
 .drawer-head p { margin: 2px 0 0; font-size: 12px; color: var(--text-muted); }
 .recon-drawer { width: min(760px, 100vw); }
 .org-bal-drawer { width: min(920px, 100vw); }
+.frozen-drawer { width: min(820px, 100vw); }
+.sub-cnt { font-size: 11px; color: var(--text-muted); }
+.frozen-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.frozen-list { display: flex; flex-direction: column; gap: 10px; }
+.frozen-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--card-bg);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.fc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.fc-no-wrap, .fc-badges { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.copy-no-btn {
+  padding: 1px 6px;
+  font-size: 11px;
+  color: var(--primary);
+  background: var(--primary-soft);
+  border: 1px solid var(--primary-border);
+  border-radius: var(--radius-badge);
+  cursor: pointer;
+}
+.copy-no-btn:hover { background: var(--primary-border); }
+.fc-amt-row { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.fc-amt-main { display: inline-flex; align-items: baseline; gap: 8px; }
+.fc-money { font-size: 18px; font-weight: 700; color: var(--text-main); }
+.fc-lbl { font-size: 11px; color: var(--text-muted); }
+.fc-meta-inline { font-size: 12px; color: var(--text-sub); }
+.fc-meta-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 12px; }
+.fc-meta-grid > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.fc-val { font-size: 12px; color: var(--text-main); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fc-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 8px; border-top: 1px solid var(--border); flex-wrap: wrap; }
+.fc-reason { font-size: 12px; color: var(--text-sub); }
 .org-sum-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .only-pos-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-sub); cursor: pointer; user-select: none; white-space: nowrap; }
 .org-detail-btns { display: inline-flex; align-items: center; gap: 4px; }
@@ -1662,6 +1955,7 @@ onUnmounted(() => {
 @media (max-width: 768px) {
   .recon-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .eq-grid, .org-sum-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fc-meta-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .filter-search { max-width: none; width: 100%; }
   .date-ipt { width: calc(50% - 14px); min-width: 0; }
 }

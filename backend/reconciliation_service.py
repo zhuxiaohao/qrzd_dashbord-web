@@ -264,6 +264,7 @@ def _load_full_snapshot_uncached(trend_months):
             wd.group_id,
             MAX(g.name) AS group_name,
             MAX(wd.group_name) AS wd_group_name,
+            COUNT(*) AS total_count,
             SUM(CASE WHEN wd.draw_status = 3 THEN IFNULL(wd.draw_money, 0) ELSE 0 END) AS paid_amount,
             SUM(CASE WHEN wd.draw_status IN (1, 2, 7, 8, 9, 10) THEN IFNULL(wd.draw_money, 0) ELSE 0 END) AS frozen_amount,
             SUM(CASE WHEN wd.draw_status IN (1, 2, 7, 8, 9, 10) THEN 1 ELSE 0 END) AS pending_count,
@@ -279,6 +280,7 @@ def _load_full_snapshot_uncached(trend_months):
             wd.group_id,
             MAX(g.name) AS group_name,
             MAX(wd.group_name) AS wd_group_name,
+            COUNT(*) AS total_count,
             SUM(CASE WHEN wd.draw_status = 3 THEN IFNULL(wd.draw_money, 0) ELSE 0 END) AS paid_amount,
             SUM(CASE WHEN wd.draw_status = 3 THEN IFNULL(wd.reply_draw_money, IFNULL(wd.draw_money, 0)) ELSE 0 END) AS applied_paid_amount,
             SUM(CASE WHEN wd.draw_status = 3 THEN ABS(IFNULL(wd.draw_money, 0) - IFNULL(wd.reply_draw_money, IFNULL(wd.draw_money, 0))) ELSE 0 END) AS reply_diff,
@@ -344,6 +346,7 @@ def _load_full_snapshot_uncached(trend_months):
         GROUP BY DATE_FORMAT(wd.created_at, '%%Y-%%m')
     """
 
+    period_count_sem = None
     conn = core_service.get_db_connection(core_service.DB_CONFIG)
     try:
         with conn.cursor() as cur:
@@ -360,6 +363,22 @@ def _load_full_snapshot_uncached(trend_months):
             trend_abc_rows = cur.fetchall() or []
             cur.execute(sql_trend_llpay, (month_start,))
             trend_llpay_rows = cur.fetchall() or []
+            if use_wide:
+                d_expr = _period_sql_expr("d.stat_date", "semester")
+                w_expr = _period_sql_expr("wd.created_at", "semester")
+                pk_set = set()
+                cur.execute(f"SELECT DISTINCT {d_expr} AS period_key, d.group_id, d.is_new_divide FROM qrzd_stats_recon_daily d WHERE d.is_new_divide IN (1, 2)")
+                for r in (cur.fetchall() or []):
+                    div = int(r.get("is_new_divide") or 0)
+                    if div in (1, 2):
+                        pk_set.add((str(r.get("period_key") or "未知时间"), int(r["group_id"]) if r.get("group_id") is not None else 0, "abc" if div == 1 else "llpay"))
+                cur.execute(f"SELECT DISTINCT {w_expr} AS period_key, wd.group_id FROM qrzd_with_draw_abc wd WHERE wd.`status` = 0 AND wd.is_new_divide = 1 AND wd.group_id IS NOT NULL AND wd.group_id > 0")
+                for r in (cur.fetchall() or []):
+                    pk_set.add((str(r.get("period_key") or "未知时间"), int(r["group_id"]), "abc"))
+                cur.execute(f"SELECT DISTINCT {w_expr} AS period_key, wd.group_id FROM qrzd_with_draw_llpay wd WHERE wd.`status` = 0 AND wd.group_id IS NOT NULL AND wd.group_id > 0")
+                for r in (cur.fetchall() or []):
+                    pk_set.add((str(r.get("period_key") or "未知时间"), int(r["group_id"]), "llpay"))
+                period_count_sem = len(pk_set)
     finally:
         conn.close()
 
@@ -551,8 +570,13 @@ def _load_full_snapshot_uncached(trend_months):
             for ym in months
         ]
 
+    wd_total_count = sum(int(r.get("total_count") or 0) for r in wd_abc_rows) + sum(int(r.get("total_count") or 0) for r in wd_llpay_rows)
     return {
         "items": items,
+        "tab_counts": {
+            "withdrawals": wd_total_count,
+            "periods": period_count_sem,
+        },
         "legacy_abc": {
             "order_count": legacy_abc["order_count"],
             "gross_gmv": _to_float(legacy_abc["gross_gmv"]),
@@ -808,6 +832,7 @@ def get_overview(channel="all", status="all", q="", sort_by="available_balance",
         },
         "items": paged_rows,
         "unwithdrawn_by_org": unwithdrawn_by_org,
+        "tab_counts": snap.get("tab_counts") or {"withdrawals": 0, "periods": None},
         "total_rows": total_rows,
         "page": cur_page,
         "page_size": cur_page_size,
