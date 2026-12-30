@@ -922,6 +922,13 @@ export function buildApiMock(pathname, method = 'GET', body = null) {
           diff_group_count: 1,
           diff_total_amount: 1198
         },
+        legacy_abc: {
+          order_count: 1760962,
+          gross_gmv: 214569750.48,
+          refund_total: 342366.6,
+          platform_fee: 2142278.48,
+          net_receivable: 212085105.4
+        },
         charts: {
           top_structure: reconItems.map(r => ({
             group_id: r.group_id,

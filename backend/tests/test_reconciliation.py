@@ -76,6 +76,13 @@ class TestReconciliation(unittest.TestCase):
 
     def test_overview_identity_union_and_status_thresholds(self):
         orders = [
+            # 0) 旧版农行(is_new_divide=0)：仅写入 legacy_abc 参考字段，不得进入台账或主 KPI
+            {
+                "group_id": 99, "is_new_divide": 0, "group_name": "旧版组织",
+                "order_count": 50, "gross_gmv": Decimal("5000.00"), "refund_total": Decimal("100.00"),
+                "platform_fee": Decimal("49.00"), "net_receivable": Decimal("4851.00"),
+                "guaranteed_receivable": Decimal("0.00"),
+            },
             # 1) 农行新版：有订单 + 有在途(7) + 有已提款
             {
                 "group_id": 10, "is_new_divide": 1, "group_name": "甲组织",
@@ -136,8 +143,9 @@ class TestReconciliation(unittest.TestCase):
         with patch.object(reconciliation_service.core_service, "get_db_connection", return_value=conn):
             res = reconciliation_service.get_overview()
 
-        # SQL 必须限定分账口径并排除旧版农行(0)，且连连实付采用 draw_money
-        self.assertIn("is_new_divide IN (1, 2)", sqls[0])
+        # SQL 单次扫描同时分离旧版农行(0)参考汇总，趋势 SQL 仍限定分账口径(1,2)，且连连实付采用 draw_money
+        self.assertIn("is_new_divide IN (0, 1, 2)", sqls[0])
+        self.assertIn("is_new_divide IN (1, 2)", sqls[3])
         self.assertIn("is_new_divide = 1", sqls[1])
         self.assertIn("THEN IFNULL(wd.draw_money, 0) ELSE 0 END) AS paid_amount", sqls[2])
         self.assertIn("THEN IFNULL(wd.reply_draw_money, IFNULL(wd.draw_money, 0)) ELSE 0 END) AS applied_paid_amount", sqls[2])
@@ -163,6 +171,13 @@ class TestReconciliation(unittest.TestCase):
         self.assertEqual(res["kpi"]["total_receivable"], 1683.0)
         self.assertEqual(res["kpi"]["total_paid"], 843.99)
         self.assertEqual(res["kpi"]["total_frozen"], 100.0)
+        self.assertEqual(res["legacy_abc"], {
+            "order_count": 50,
+            "gross_gmv": 5000.0,
+            "refund_total": 100.0,
+            "platform_fee": 49.0,
+            "net_receivable": 4851.0,
+        })
 
     def test_list_withdrawals_merges_status_and_masks_account(self):
         abc_rows = [

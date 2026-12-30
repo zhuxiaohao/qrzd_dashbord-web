@@ -5,7 +5,8 @@
 口径约束（2026-12-30 确认）：
 1. 纯只读查询上游表：qrzd_trade / qrzd_admin_group / qrzd_with_draw_abc / qrzd_with_draw_llpay；
    禁止任何写操作与 DDL。
-2. 仅统计分账订单：qrzd_trade.is_new_divide IN (1, 2)，剔除旧版农行(0)及 qrzd_trade_divide；
+2. 仅统计分账订单：qrzd_trade.is_new_divide IN (1, 2)，剔除旧版农行(0)及 qrzd_trade_divide
+   （旧版农行(0)仅在单次聚合中汇总为只读参考字段 legacy_abc，不进入台账与余额核算）；
    qrzd_with_draw_abc 仅取 is_new_divide = 1。
 3. 聚合主键为 (group_id, channel)，避免连连未提款订单 merchant_no 为空及跨通道商户号不一致。
 4. 连连 draw_status = 3 实际打款额采用 IFNULL(draw_money, 0)（对齐上游 getDrawMoney()），
@@ -221,7 +222,7 @@ def _load_full_snapshot_uncached(trend_months):
         LEFT JOIN qrzd_admin_group g ON g.id = t.group_id
         WHERE t.`status` = 0
           AND t.trade_status IN {STATUS_SQL}
-          AND t.is_new_divide IN (1, 2)
+          AND t.is_new_divide IN (0, 1, 2)
         GROUP BY t.group_id, t.is_new_divide
     """
 
@@ -340,9 +341,23 @@ def _load_full_snapshot_uncached(trend_months):
             }
         return buckets[key]
 
+    legacy_abc = {
+        "order_count": 0,
+        "gross_gmv": _ZERO,
+        "refund_total": _ZERO,
+        "platform_fee": _ZERO,
+        "net_receivable": _ZERO,
+    }
     for r in order_rows:
         gid = int(r["group_id"]) if r.get("group_id") is not None else 0
         div = int(r.get("is_new_divide") or 0)
+        if div == 0:
+            legacy_abc["order_count"] += int(r.get("order_count") or 0)
+            legacy_abc["gross_gmv"] += _to_dec(r.get("gross_gmv"))
+            legacy_abc["refund_total"] += _to_dec(r.get("refund_total"))
+            legacy_abc["platform_fee"] += _to_dec(r.get("platform_fee"))
+            legacy_abc["net_receivable"] += _to_dec(r.get("net_receivable"))
+            continue
         if div not in (1, 2):
             continue
         ch = "abc" if div == 1 else "llpay"
@@ -470,6 +485,13 @@ def _load_full_snapshot_uncached(trend_months):
 
     return {
         "items": items,
+        "legacy_abc": {
+            "order_count": legacy_abc["order_count"],
+            "gross_gmv": _to_float(legacy_abc["gross_gmv"]),
+            "refund_total": _to_float(legacy_abc["refund_total"]),
+            "platform_fee": _to_float(legacy_abc["platform_fee"]),
+            "net_receivable": _to_float(legacy_abc["net_receivable"]),
+        },
         "months": months,
         "trend_by_channel": trend_by_channel,
         "as_of": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
@@ -622,6 +644,13 @@ def get_overview(channel="all", status="all", q="", sort_by="available_balance",
             "frozen_count": frozen_count,
             "diff_group_count": len(diff_rows),
             "diff_total_amount": _to_float(diff_total),
+        },
+        "legacy_abc": snap.get("legacy_abc") or {
+            "order_count": 0,
+            "gross_gmv": 0.0,
+            "refund_total": 0.0,
+            "platform_fee": 0.0,
+            "net_receivable": 0.0,
         },
         "charts": {
             "top_structure": top_structure,

@@ -119,6 +119,7 @@ const PERIOD_SORT_OPTIONS = [
 ]
 
 const kpi = computed(() => data.value?.kpi || {})
+const legacyAbc = computed(() => data.value?.legacy_abc || {})
 const rows = computed(() => data.value?.items || [])
 const ledgerTotal = computed(() => Number(data.value?.total_rows ?? rows.value.length))
 const ledgerTotalPages = computed(() => Math.max(1, Math.ceil(ledgerTotal.value / ledgerPageSize.value)))
@@ -663,7 +664,7 @@ onUnmounted(() => {
     <Transition name="panel-reveal" mode="out-in">
       <div v-if="!data && !error" key="recon-skel" class="page-stack">
         <div class="kpi-grid recon-kpi-grid">
-          <SkeletonBlock preset="kpi" :count="5" />
+          <SkeletonBlock preset="kpi" :count="6" />
         </div>
         <SkeletonBlock preset="charts2" height="290px" />
         <SkeletonBlock preset="table" :count="6" />
@@ -720,6 +721,18 @@ onUnmounted(() => {
             :caption="(kpi.diff_group_count || 0) > 0 ? `差异额 ¥${fmtMoney(kpi.diff_total_amount || 0)} · 点击筛选` : '账实一致'"
             :stagger-index="4"
             @click="toggleDiffFilter"
+          />
+          <KpiCard
+            label="已剔除旧版农行"
+            icon="info"
+            badge="未纳入"
+            badge-tone="neutral"
+            tone="neutral"
+            :value="legacyAbc.gross_gmv || 0"
+            prefix="¥"
+            :decimals="2"
+            :caption="`${fmtNum(legacyAbc.order_count || 0)} 笔 · 退款 ¥${fmtMoney(legacyAbc.refund_total || 0)}`"
+            :stagger-index="5"
           />
         </div>
 
@@ -1290,7 +1303,7 @@ onUnmounted(() => {
   border: 1px solid var(--primary-border);
   border-radius: var(--radius-pill);
 }
-.recon-kpi-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.recon-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .recon-tab-bar {
   display: flex;
   align-items: center;
@@ -1433,9 +1446,6 @@ onUnmounted(() => {
 .period-sum-row:hover td { background: var(--surface-hover); }
 .period-sum-row.is-active td { background: var(--primary-soft); }
 .period-cell { white-space: nowrap; font-weight: 500; color: var(--text-sub); }
-@media (max-width: 1200px) {
-  .recon-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
 @media (max-width: 768px) {
   .recon-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .eq-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
