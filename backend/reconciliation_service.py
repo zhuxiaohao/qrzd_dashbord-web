@@ -325,6 +325,8 @@ def _load_full_snapshot_uncached(trend_months):
         WHERE wd.`status` = 0
           AND wd.is_new_divide = 1
           AND wd.draw_status = 3
+          AND wd.group_id IS NOT NULL
+          AND wd.group_id > 0
           AND wd.created_at >= %s
         GROUP BY DATE_FORMAT(wd.created_at, '%%Y-%%m')
     """
@@ -336,6 +338,8 @@ def _load_full_snapshot_uncached(trend_months):
         FROM qrzd_with_draw_llpay wd
         WHERE wd.`status` = 0
           AND wd.draw_status = 3
+          AND wd.group_id IS NOT NULL
+          AND wd.group_id > 0
           AND wd.created_at >= %s
         GROUP BY DATE_FORMAT(wd.created_at, '%%Y-%%m')
     """
@@ -393,6 +397,10 @@ def _load_full_snapshot_uncached(trend_months):
         "platform_fee": _ZERO,
         "net_receivable": _ZERO,
     }
+    platform_fee_wd = {
+        ch: {"receivable_fee": _ZERO, "paid_amount": _ZERO, "frozen_amount": _ZERO, "paid_count": 0, "pending_count": 0}
+        for ch in ("abc", "llpay")
+    }
     for r in order_rows:
         gid = int(r["group_id"]) if r.get("group_id") is not None else 0
         div = int(r.get("is_new_divide") or 0)
@@ -406,6 +414,7 @@ def _load_full_snapshot_uncached(trend_months):
         if div not in (1, 2):
             continue
         ch = "abc" if div == 1 else "llpay"
+        platform_fee_wd[ch]["receivable_fee"] += _to_dec(r.get("platform_fee"))
         b = ensure_bucket(gid, ch)
         if r.get("group_name") and not b["group_name"]:
             b["group_name"] = str(r["group_name"]).strip()
@@ -418,6 +427,13 @@ def _load_full_snapshot_uncached(trend_months):
 
     for r in wd_abc_rows:
         gid = int(r["group_id"]) if r.get("group_id") is not None else 0
+        if gid <= 0:
+            pf = platform_fee_wd["abc"]
+            pf["paid_amount"] += _to_dec(r.get("paid_amount"))
+            pf["frozen_amount"] += _to_dec(r.get("frozen_amount"))
+            pf["paid_count"] += int(r.get("paid_count") or 0)
+            pf["pending_count"] += int(r.get("pending_count") or 0)
+            continue
         b = ensure_bucket(gid, "abc")
         if r.get("group_name") and not b["group_name"]:
             b["group_name"] = str(r["group_name"]).strip()
@@ -432,6 +448,13 @@ def _load_full_snapshot_uncached(trend_months):
 
     for r in wd_llpay_rows:
         gid = int(r["group_id"]) if r.get("group_id") is not None else 0
+        if gid <= 0:
+            pf = platform_fee_wd["llpay"]
+            pf["paid_amount"] += _to_dec(r.get("paid_amount"))
+            pf["frozen_amount"] += _to_dec(r.get("frozen_amount"))
+            pf["paid_count"] += int(r.get("paid_count") or 0)
+            pf["pending_count"] += int(r.get("pending_count") or 0)
+            continue
         b = ensure_bucket(gid, "llpay")
         if r.get("group_name") and not b["group_name"]:
             b["group_name"] = str(r["group_name"]).strip()
@@ -536,6 +559,16 @@ def _load_full_snapshot_uncached(trend_months):
             "refund_total": _to_float(legacy_abc["refund_total"]),
             "platform_fee": _to_float(legacy_abc["platform_fee"]),
             "net_receivable": _to_float(legacy_abc["net_receivable"]),
+        },
+        "platform_fee_by_channel": {
+            c: {
+                "receivable_fee": _to_float(v["receivable_fee"]),
+                "paid_amount": _to_float(v["paid_amount"]),
+                "frozen_amount": _to_float(v["frozen_amount"]),
+                "paid_count": v["paid_count"],
+                "pending_count": v["pending_count"],
+            }
+            for c, v in platform_fee_wd.items()
         },
         "months": months,
         "trend_by_channel": trend_by_channel,
@@ -675,11 +708,19 @@ def get_overview(channel="all", status="all", q="", sort_by="available_balance",
             "paid_amount": _to_float(paid_v),
         })
 
+    pf_by_ch = snap.get("platform_fee_by_channel") or {}
+    pf_keys = ("abc", "llpay") if ch == "all" else (ch,)
+    pf_rec = sum((_to_dec((pf_by_ch.get(k) or {}).get("receivable_fee")) for k in pf_keys), _ZERO)
+    pf_paid = sum((_to_dec((pf_by_ch.get(k) or {}).get("paid_amount")) for k in pf_keys), _ZERO)
+    pf_frozen = sum((_to_dec((pf_by_ch.get(k) or {}).get("frozen_amount")) for k in pf_keys), _ZERO)
+    pf_paid_cnt = sum(int((pf_by_ch.get(k) or {}).get("paid_count") or 0) for k in pf_keys)
+    pf_pend_cnt = sum(int((pf_by_ch.get(k) or {}).get("pending_count") or 0) for k in pf_keys)
+
     return {
         "as_of": snap["as_of"],
         "data_source": snap.get("data_source", "realtime"),
         "orders_updated_at": snap.get("orders_updated_at", ""),
-        "scope_label": "全量累计（分账口径：农行新版 + 连连）",
+        "scope_label": "全量累计（纯商户分账口径：农行新版 + 连连）",
         "filters": {"channel": ch, "status": st, "q": str(q or "").strip(), "sort_by": sb, "sort_dir": sd, "trend_months": tm},
         "kpi": {
             "total_receivable": _to_float(total_rec),
@@ -700,6 +741,14 @@ def get_overview(channel="all", status="all", q="", sort_by="available_balance",
             "refund_total": 0.0,
             "platform_fee": 0.0,
             "net_receivable": 0.0,
+        },
+        "platform_fee_summary": {
+            "receivable_fee": _to_float(pf_rec),
+            "paid_amount": _to_float(pf_paid),
+            "frozen_amount": _to_float(pf_frozen),
+            "paid_count": pf_paid_cnt,
+            "pending_count": pf_pend_cnt,
+            "by_channel": pf_by_ch,
         },
         "charts": {
             "top_structure": top_structure,
@@ -1083,6 +1132,22 @@ def _load_period_snapshot_uncached(granularity):
             }
         return buckets[key]
 
+    platform_by_period = {}
+
+    def ensure_platform_bucket(pkey, ch):
+        key = (pkey, ch)
+        if key not in platform_by_period:
+            platform_by_period[key] = {
+                "period_key": pkey,
+                "channel": ch,
+                "receivable_fee": _ZERO,
+                "paid_amount": _ZERO,
+                "frozen_amount": _ZERO,
+                "paid_count": 0,
+                "pending_count": 0,
+            }
+        return platform_by_period[key]
+
     for r in order_rows:
         pkey = str(r.get("period_key") or "未知时间")
         gid = int(r["group_id"]) if r.get("group_id") is not None else 0
@@ -1090,6 +1155,7 @@ def _load_period_snapshot_uncached(granularity):
         if div not in (1, 2):
             continue
         ch = "abc" if div == 1 else "llpay"
+        ensure_platform_bucket(pkey, ch)["receivable_fee"] += _to_dec(r.get("platform_fee"))
         b = ensure_bucket(pkey, gid, ch)
         if r.get("group_name") and not b["group_name"]:
             b["group_name"] = str(r["group_name"]).strip()
@@ -1103,6 +1169,13 @@ def _load_period_snapshot_uncached(granularity):
         for r in src_rows:
             pkey = str(r.get("period_key") or "未知时间")
             gid = int(r["group_id"]) if r.get("group_id") is not None else 0
+            if gid <= 0:
+                pf = ensure_platform_bucket(pkey, ch)
+                pf["paid_amount"] += _to_dec(r.get("paid_amount"))
+                pf["frozen_amount"] += _to_dec(r.get("frozen_amount"))
+                pf["paid_count"] += int(r.get("paid_count") or 0)
+                pf["pending_count"] += int(r.get("pending_count") or 0)
+                continue
             b = ensure_bucket(pkey, gid, ch)
             if r.get("group_name") and not b["group_name"]:
                 b["group_name"] = str(r["group_name"]).strip()
@@ -1144,6 +1217,18 @@ def _load_period_snapshot_uncached(granularity):
     return {
         "granularity": granularity,
         "items": items,
+        "platform_by_period": [
+            {
+                "period_key": v["period_key"],
+                "channel": v["channel"],
+                "receivable_fee": _to_float(v["receivable_fee"]),
+                "paid_amount": _to_float(v["paid_amount"]),
+                "frozen_amount": _to_float(v["frozen_amount"]),
+                "paid_count": v["paid_count"],
+                "pending_count": v["pending_count"],
+            }
+            for v in platform_by_period.values()
+        ],
         "data_source": "wide_table" if use_wide else "realtime",
         "orders_updated_at": orders_updated_at,
         "as_of": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
@@ -1289,14 +1374,31 @@ def get_period_settlement(granularity="semester", period="all", channel="all", q
     k_orders = sum(int(r["order_count"] or 0) for r in rows)
     k_rate = float(((k_paid / k_net) * Decimal("100")).quantize(_CENT, rounding=ROUND_HALF_UP)) if k_net > _ZERO else 0.0
 
+    pf_rows = [
+        v for v in (snap.get("platform_by_period") or [])
+        if (ch == "all" or v["channel"] == ch) and (per == "all" or v["period_key"] == per)
+    ]
+    pf_rec = sum((_to_dec(v["receivable_fee"]) for v in pf_rows), _ZERO)
+    pf_paid = sum((_to_dec(v["paid_amount"]) for v in pf_rows), _ZERO)
+    pf_frozen = sum((_to_dec(v["frozen_amount"]) for v in pf_rows), _ZERO)
+    pf_paid_cnt = sum(int(v["paid_count"] or 0) for v in pf_rows)
+    pf_pend_cnt = sum(int(v["pending_count"] or 0) for v in pf_rows)
+
     return {
         "as_of": snap["as_of"],
         "data_source": snap.get("data_source", "realtime"),
         "orders_updated_at": snap.get("orders_updated_at", ""),
         "granularity": gran,
-        "scope_label": "按发生时间对照：订单按订单创建时间归属学期/年份，已结算按提款单创建时间归属（跨期提款会导致当期净差额为正或负）",
+        "scope_label": "按发生时间对照（纯商户口径，已拆出平台 1% 服务费提款）：订单按订单创建时间归属学期/年份，已结算按提款单创建时间归属",
         "available_periods": available_periods,
         "period_totals": period_totals,
+        "platform_summary": {
+            "receivable_fee": _to_float(pf_rec),
+            "paid_amount": _to_float(pf_paid),
+            "frozen_amount": _to_float(pf_frozen),
+            "paid_count": pf_paid_cnt,
+            "pending_count": pf_pend_cnt,
+        },
         "kpi": {
             "gross_gmv": _to_float(k_gmv),
             "net_receivable": _to_float(k_net),

@@ -120,6 +120,7 @@ const PERIOD_SORT_OPTIONS = [
 
 const kpi = computed(() => data.value?.kpi || {})
 const legacyAbc = computed(() => data.value?.legacy_abc || {})
+const platformFee = computed(() => data.value?.platform_fee_summary || null)
 const rows = computed(() => data.value?.items || [])
 const ledgerTotal = computed(() => Number(data.value?.total_rows ?? rows.value.length))
 const ledgerTotalPages = computed(() => Math.max(1, Math.ceil(ledgerTotal.value / ledgerPageSize.value)))
@@ -736,6 +737,15 @@ onUnmounted(() => {
           />
         </div>
 
+        <div v-if="platformFee && (platformFee.paid_amount > 0 || platformFee.frozen_amount > 0 || platformFee.receivable_fee > 0)" class="card platform-fee-strip">
+          <div class="pf-title"><Icon name="info" :size="14" />平台 1% 服务费账户（已从商户台账拆出，不计入差异预警）</div>
+          <div class="pf-metrics mono">
+            <span>应收服务费参考 <b>{{ fmtMoneyFull(platformFee.receivable_fee) }}</b></span>
+            <span>平台已提款 <b class="amt-bal">{{ fmtMoneyFull(platformFee.paid_amount) }}</b>（{{ fmtNum(platformFee.paid_count || 0) }} 笔）</span>
+            <span>在途冻结 <b>{{ fmtMoneyFull(platformFee.frozen_amount) }}</b>（{{ fmtNum(platformFee.pending_count || 0) }} 笔）</span>
+          </div>
+        </div>
+
         <div class="two-col">
           <div class="card chart-card">
             <div class="chart-head">
@@ -1093,6 +1103,10 @@ onUnmounted(() => {
                 </table>
               </div>
 
+              <p v-if="perData.platform_summary && (perData.platform_summary.paid_amount > 0 || perData.platform_summary.frozen_amount > 0 || perData.platform_summary.receivable_fee > 0)" class="wd-scope-note mono">
+                纯商户口径：已拆出平台 1% 服务费提款（已提款 {{ fmtMoneyFull(perData.platform_summary.paid_amount) }} · 在途 {{ fmtMoneyFull(perData.platform_summary.frozen_amount) }} · 应收服务费参考 {{ fmtMoneyFull(perData.platform_summary.receivable_fee) }}）。
+              </p>
+
               <div class="table-scroll" :class="{ 'is-refetching': perLoading }">
                 <table class="data-table">
                   <thead>
@@ -1304,6 +1318,19 @@ onUnmounted(() => {
   border-radius: var(--radius-pill);
 }
 .recon-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.platform-fee-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 18px;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+}
+.pf-title { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: var(--text-sub); }
+.pf-metrics { display: inline-flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; font-size: 12px; color: var(--text-muted); }
+.pf-metrics b { color: var(--text-main); font-weight: 600; }
 .recon-tab-bar {
   display: flex;
   align-items: center;

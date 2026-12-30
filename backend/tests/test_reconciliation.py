@@ -124,6 +124,12 @@ class TestReconciliation(unittest.TestCase):
                 "paid_amount": Decimal("50.00"), "frozen_amount": Decimal("0.00"),
                 "pending_count": 0, "paid_count": 1,
             },
+            # 平台自身 1% 服务费提款（group_id=None）：必须拆出到 platform_fee_summary，不得进入台账或触发预警
+            {
+                "group_id": None, "group_name": "", "wd_group_name": "",
+                "paid_amount": Decimal("12.00"), "frozen_amount": Decimal("3.00"),
+                "pending_count": 1, "paid_count": 2,
+            },
         ]
         wd_llpay = [
             {
@@ -181,6 +187,12 @@ class TestReconciliation(unittest.TestCase):
             "platform_fee": 49.0,
             "net_receivable": 4851.0,
         })
+        self.assertNotIn((0, "abc"), by_key)
+        self.assertEqual(res["platform_fee_summary"]["receivable_fee"], 17.0)
+        self.assertEqual(res["platform_fee_summary"]["paid_amount"], 12.0)
+        self.assertEqual(res["platform_fee_summary"]["frozen_amount"], 3.0)
+        self.assertEqual(res["platform_fee_summary"]["paid_count"], 2)
+        self.assertEqual(res["platform_fee_summary"]["pending_count"], 1)
 
     def test_list_withdrawals_merges_status_and_masks_account(self):
         abc_rows = [
@@ -303,6 +315,11 @@ class TestReconciliation(unittest.TestCase):
                 "paid_amount": Decimal("600.00"), "frozen_amount": Decimal("100.00"),
                 "paid_count": 1, "pending_count": 1,
             },
+            {
+                "period_key": "2026 秋季", "group_id": None, "group_name": "", "wd_group_name": "",
+                "paid_amount": Decimal("8.00"), "frozen_amount": Decimal("2.00"),
+                "paid_count": 1, "pending_count": 1,
+            },
         ]
         wd_llpay = [
             {
@@ -333,6 +350,13 @@ class TestReconciliation(unittest.TestCase):
         self.assertEqual(res["kpi"]["paid_amount"], 650.0)
         self.assertEqual(res["kpi"]["frozen_amount"], 100.0)
         self.assertEqual(res["kpi"]["net_diff"], 735.0)
+        self.assertEqual(res["platform_summary"], {
+            "receivable_fee": 15.0,
+            "paid_amount": 8.0,
+            "frozen_amount": 2.0,
+            "paid_count": 1,
+            "pending_count": 1,
+        })
 
         # 校验单学期过滤、后端分页与非法参数
         res_2026 = reconciliation_service.get_period_settlement(granularity="semester", period="2026 秋季")

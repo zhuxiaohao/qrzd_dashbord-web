@@ -929,6 +929,13 @@ export function buildApiMock(pathname, method = 'GET', body = null) {
           platform_fee: 2142278.48,
           net_receivable: 212085105.4
         },
+        platform_fee_summary: {
+          receivable_fee: 5841,
+          paid_amount: 4200,
+          frozen_amount: 500,
+          paid_count: 2,
+          pending_count: 1
+        },
         charts: {
           top_structure: reconItems.map(r => ({
             group_id: r.group_id,

@@ -32,7 +32,7 @@ export function fmtMoneyFull(n) {
   const v = toFiniteNum(n)
   if (v === null) return '—'
   const rounded = Number(v.toFixed(2))
-  return '¥' + (rounded === 0 ? 0 : rounded).toLocaleString('zh-CN', { maximumFractionDigits: 2 })
+  return '¥' + (rounded === 0 ? 0 : rounded).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
 export function fmtPct(n) {
