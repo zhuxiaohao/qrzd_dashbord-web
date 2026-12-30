@@ -20,7 +20,7 @@ export const MOCK_ADMIN_USER = {
   pages: [
     'dashboard', 'business', 'annual', 'product', 'own_magazines', 'user', 'region', 'channel',
     'subscription', 'pay', 'school', 'targets', 'silent_merchants', 'screen', 'platform', 'users',
-    'tax', 'detail', 'finance'
+    'tax', 'detail', 'finance', 'reconciliation'
   ]
 }
 
@@ -43,7 +43,8 @@ export const MENU_CATALOG = [
   { key: 'users', label: '账号与权限', group: 'ops', group_label: '平台运维' },
   { key: 'tax', label: '税局报送', group: 'reports', group_label: '报表与导出' },
   { key: 'detail', label: '商户明细对账', group: 'reports', group_label: '报表与导出' },
-  { key: 'finance', label: '财务对账导出', group: 'reports', group_label: '报表与导出' }
+  { key: 'finance', label: '财务对账导出', group: 'reports', group_label: '报表与导出' },
+  { key: 'reconciliation', label: '资金对账中心', group: 'reports', group_label: '报表与导出' }
 ]
 
 const MENU_PRESETS = [
@@ -55,7 +56,7 @@ const MENU_PRESETS = [
       'subscription', 'pay', 'school', 'targets', 'silent_merchants', 'screen', 'platform'
     ]
   },
-  { key: 'finance', label: '财务预设', pages: ['tax', 'detail', 'finance'] },
+  { key: 'finance', label: '财务预设', pages: ['tax', 'detail', 'finance', 'reconciliation'] },
   { key: 'readonly', label: '管理层看板', pages: ['dashboard', 'business', 'annual', 'screen'] }
 ]
 
@@ -768,6 +769,192 @@ export function buildApiMock(pathname, method = 'GET', body = null) {
           created_at: '2026-12-25 09:30:00'
         }
       ]
+    }
+  }
+  const reconItems = [
+    {
+      group_id: 101,
+      group_name: LONG_MERCHANT,
+      channel: 'abc',
+      channel_label: '农行新版',
+      order_count: 1840,
+      gross_gmv: 320000,
+      refund_total: 4200,
+      platform_fee: 3158,
+      net_receivable: 312642,
+      guaranteed_receivable: 298000,
+      paid_amount: 240000,
+      applied_paid_amount: 240000,
+      frozen_amount: 18000,
+      available_balance: 54642,
+      pending_count: 1,
+      paid_count: 6,
+      reply_diff: 0,
+      llpay_fee_total: 0,
+      diff_amount: 0,
+      diff_reason: '',
+      payout_rate: 76.76,
+      status: 'pending',
+      status_label: '提款在途'
+    },
+    {
+      group_id: 102,
+      group_name: '杭州经纬图书有限公司',
+      channel: 'llpay',
+      channel_label: '连连支付',
+      order_count: 960,
+      gross_gmv: 180000,
+      refund_total: 1500,
+      platform_fee: 1785,
+      net_receivable: 176715,
+      guaranteed_receivable: 176715,
+      paid_amount: 176715,
+      applied_paid_amount: 176715,
+      frozen_amount: 0,
+      available_balance: 0,
+      pending_count: 0,
+      paid_count: 4,
+      reply_diff: 0,
+      llpay_fee_total: 120.5,
+      diff_amount: 0,
+      diff_reason: '',
+      payout_rate: 100,
+      status: 'balanced',
+      status_label: '账实平账'
+    },
+    {
+      group_id: 103,
+      group_name: '浙江示范教材发行中心',
+      channel: 'llpay',
+      channel_label: '连连支付',
+      order_count: 610,
+      gross_gmv: 95000,
+      refund_total: 5200,
+      platform_fee: 898,
+      net_receivable: 88902,
+      guaranteed_receivable: 84000,
+      paid_amount: 90100,
+      applied_paid_amount: 90200,
+      frozen_amount: 0,
+      available_balance: -1198,
+      pending_count: 0,
+      paid_count: 3,
+      reply_diff: 100,
+      llpay_fee_total: 68,
+      diff_amount: -1198,
+      diff_reason: '账面余额为负（¥-1198.00），可能存在超提或提款后退款；连连申请与实付存在差额（¥100.00）',
+      payout_rate: 101.35,
+      status: 'diff',
+      status_label: '差异预警'
+    }
+  ]
+  const reconWithdrawals = [
+    {
+      id: 9001,
+      source_key: 'abc-9001',
+      withdraw_no: 'WDABC202612250001',
+      created_at: '2026-12-25 14:12:00',
+      updated_at: '2026-12-25 14:12:00',
+      group_id: 101,
+      group_name: LONG_MERCHANT,
+      channel: 'abc',
+      channel_label: '农行新版',
+      merchant_no: '1039919240AEHCM',
+      account_mask: '3301 **** **** 8899',
+      account_name: LONG_MERCHANT,
+      bank_name: '中国农业银行',
+      draw_money: 18000,
+      actual_amount: 18000,
+      reply_diff: 0,
+      fee_amount: 0,
+      is_transfer: 0,
+      order_no: '',
+      raw_status: 7,
+      raw_status_label: '提款复核中',
+      status: 'processing',
+      status_label: '在途冻结',
+      reason: ''
+    },
+    {
+      id: 9002,
+      source_key: 'llpay-9002',
+      withdraw_no: 'WDLL202612200002',
+      created_at: '2026-12-20 10:05:00',
+      updated_at: '2026-12-20 11:20:00',
+      group_id: 103,
+      group_name: '浙江示范教材发行中心',
+      channel: 'llpay',
+      channel_label: '连连支付',
+      merchant_no: 'weixiao_8',
+      account_mask: '6222 **** **** 1024',
+      account_name: '浙江示范教材发行中心',
+      bank_name: '中国工商银行',
+      draw_money: 90200,
+      actual_amount: 90100,
+      reply_diff: 100,
+      fee_amount: 68,
+      is_transfer: 1,
+      order_no: 'LLTXN202612200099',
+      raw_status: 3,
+      raw_status_label: '已提款',
+      status: 'paid',
+      status_label: '已打款',
+      reason: ''
+    }
+  ]
+  if (pathname === '/api/reconciliation/overview') {
+    return {
+      ok: true,
+      data: {
+        as_of: '2026-12-30 11:00:00',
+        scope_label: '全量累计（分账口径：农行新版 + 连连）',
+        filters: { channel: 'all', status: 'all', q: '', sort_by: 'available_balance', sort_dir: 'desc', trend_months: 6 },
+        kpi: {
+          total_receivable: 578259,
+          total_guaranteed: 558715,
+          total_orders: 3410,
+          total_paid: 506815,
+          payout_rate: 87.65,
+          total_available: 53444,
+          groups_with_balance: 1,
+          total_frozen: 18000,
+          frozen_count: 1,
+          diff_group_count: 1,
+          diff_total_amount: 1198
+        },
+        charts: {
+          top_structure: reconItems.map(r => ({
+            group_id: r.group_id,
+            group_name: r.group_name,
+            channel: r.channel,
+            channel_label: r.channel_label,
+            label: `${r.group_name} (${r.channel === 'abc' ? '农行' : '连连'})`,
+            paid_amount: r.paid_amount,
+            available_balance: Math.max(0, r.available_balance),
+            frozen_amount: r.frozen_amount
+          })),
+          monthly_trend: ['2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12'].map((ym, i) => ({
+            month: ym,
+            net_receivable: 65000 + i * 12000,
+            paid_amount: 58000 + i * 10500
+          }))
+        },
+        items: reconItems,
+        total_rows: reconItems.length
+      }
+    }
+  }
+  if (pathname === '/api/reconciliation/withdrawals') {
+    return { ok: true, data: { items: reconWithdrawals, total: reconWithdrawals.length, page: 1, page_size: 20 } }
+  }
+  if (/^\/api\/reconciliation\/groups\/\d+$/.test(pathname)) {
+    return {
+      ok: true,
+      data: {
+        as_of: '2026-12-30 11:00:00',
+        summary: reconItems[0],
+        withdrawals: { items: reconWithdrawals, total: reconWithdrawals.length, page: 1, page_size: 20 }
+      }
     }
   }
   console.warn('[mock_fixtures] 未显式 mock 路由:', method, pathname)

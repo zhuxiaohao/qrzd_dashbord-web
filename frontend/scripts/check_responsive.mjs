@@ -22,7 +22,7 @@ const AUTH_ROUTES = [
   'dashboard', 'business', 'annual', 'product', 'own_magazines',
   'user', 'region', 'channel', 'subscription', 'pay', 'school',
   'targets', 'silent_merchants', 'screen', 'platform', 'users',
-  'tax', 'detail', 'finance'
+  'tax', 'detail', 'finance', 'reconciliation'
 ]
 
 async function waitForServer(url, timeoutMs = 15000) {

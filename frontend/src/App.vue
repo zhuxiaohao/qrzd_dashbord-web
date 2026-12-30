@@ -38,7 +38,8 @@ const viewLoaders = {
   targets: () => import('./views/TargetsAlertsView.vue'),
   tax: () => import('./views/TaxReport.vue'),
   detail: () => import('./views/MerchantDetail.vue'),
-  finance: () => import('./views/FinanceExport.vue')
+  finance: () => import('./views/FinanceExport.vue'),
+  reconciliation: () => import('./views/ReconciliationView.vue')
 }
 
 const Dashboard = asyncView(viewLoaders.dashboard)
@@ -61,6 +62,7 @@ const TargetsAlertsView = asyncView(viewLoaders.targets)
 const TaxReport = asyncView(viewLoaders.tax)
 const MerchantDetail = asyncView(viewLoaders.detail)
 const FinanceExport = asyncView(viewLoaders.finance)
+const ReconciliationView = asyncView(viewLoaders.reconciliation)
 
 const { state, bootstrap, logout } = useStore()
 const { routeView, navigateTo, syncFromHash, buildHash } = useRouteState()
@@ -174,7 +176,8 @@ const ALL_NAV_GROUPS = [
     items: [
       { key: 'tax', label: '税局报送', icon: 'file' },
       { key: 'detail', label: '商户明细对账', icon: 'receipt' },
-      { key: 'finance', label: '财务对账导出', icon: 'file' }
+      { key: 'finance', label: '财务对账导出', icon: 'file' },
+      { key: 'reconciliation', label: '资金对账中心', icon: 'wallet' }
     ]
   }
 ]
@@ -231,7 +234,8 @@ const currentView = computed(() => ({
   targets: TargetsAlertsView,
   tax: TaxReport,
   detail: MerchantDetail,
-  finance: FinanceExport
+  finance: FinanceExport,
+  reconciliation: ReconciliationView
 })[current.value])
 
 const currentNav = computed(() => visibleNav.value.find(n => n.key === current.value) || { label: '运营概览', icon: 'grid' })

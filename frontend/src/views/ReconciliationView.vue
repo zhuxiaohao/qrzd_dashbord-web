@@ -1,0 +1,1085 @@
+<script setup>
+import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
+import * as api from '../api'
+import { showToast } from '../store'
+import Icon from '../components/Icon.vue'
+import KpiCard from '../components/KpiCard.vue'
+import EChart from '../components/EChart.vue'
+import SkeletonBlock from '../components/SkeletonBlock.vue'
+import EmptyState from '../components/EmptyState.vue'
+import { fmtNum, fmtMoney, fmtMoneyFull, fmtPct, escapeHtml, isValidDateStr } from '../utils/format'
+import {
+  CHART_COLORS, BASE_TOOLTIP, BAR_RADIUS_MD, categoryAxis, valueAxis,
+  topLegend, cartesianGrid, lineSeries, barSeries
+} from '../utils/chartTheme'
+import { lockBodyScroll, registerEscHandler, createFocusTrap } from '../composables/useScrollLock'
+
+const loading = ref(true)
+const error = ref('')
+const data = ref(null)
+const exporting = ref('')
+
+const activeTab = ref('ledger')
+const channel = ref('all')
+const status = ref('all')
+const q = ref('')
+const appliedQ = ref('')
+const sortBy = ref('available_balance')
+const sortDir = ref('desc')
+const trendMonths = ref(6)
+
+const wdLoading = ref(false)
+const wdError = ref('')
+const wdData = ref({ items: [], total: 0, page: 1, page_size: 20 })
+const wdChannel = ref('all')
+const wdStatus = ref('all')
+const wdQ = ref('')
+const wdAppliedQ = ref('')
+const wdStart = ref('')
+const wdEnd = ref('')
+const wdAppliedStart = ref('')
+const wdAppliedEnd = ref('')
+const wdDateError = ref('')
+const wdPage = ref(1)
+const wdPageSize = ref(20)
+
+const drawerOpen = ref(false)
+const drawerLoading = ref(false)
+const drawerError = ref('')
+const drawerTarget = ref({ group_id: 0, group_name: '', channel: 'abc', channel_label: '' })
+const drawerData = ref(null)
+const drawerPage = ref(1)
+const drawerCloseRef = ref(null)
+const drawerPanelRef = ref(null)
+
+let overviewSeq = 0
+let overviewCtrl = null
+let wdSeq = 0
+let wdCtrl = null
+let drawerSeq = 0
+let drawerCtrl = null
+let unmounted = false
+let unlockScroll = null
+let unregisterEsc = null
+let unregisterTrap = null
+let prevFocusEl = null
+let downOnMask = false
+
+const CHANNEL_OPTIONS = [
+  { value: 'all', label: '全部渠道' },
+  { value: 'abc', label: '农行新版' },
+  { value: 'llpay', label: '连连支付' }
+]
+const LEDGER_STATUS_OPTIONS = [
+  { value: 'all', label: '全部状态' },
+  { value: 'balanced', label: '账实平账' },
+  { value: 'pending', label: '提款在途' },
+  { value: 'diff', label: '差异预警' }
+]
+const WD_STATUS_OPTIONS = [
+  { value: 'all', label: '全部状态' },
+  { value: 'paid', label: '已打款' },
+  { value: 'processing', label: '在途冻结' },
+  { value: 'closed', label: '已拒绝/失败/取消' }
+]
+const SORT_OPTIONS = [
+  { value: 'available_balance', label: '账面可提余额' },
+  { value: 'net_receivable', label: '应结算净入账' },
+  { value: 'paid_amount', label: '已提款总额' },
+  { value: 'frozen_amount', label: '在途冻结金额' },
+  { value: 'payout_rate', label: '提款完成率' },
+  { value: 'diff_amount', label: '差异金额' },
+  { value: 'order_count', label: '订单笔数' }
+]
+
+const kpi = computed(() => data.value?.kpi || {})
+const rows = computed(() => data.value?.items || [])
+const wdTotalPages = computed(() => Math.max(1, Math.ceil((wdData.value.total || 0) / wdPageSize.value)))
+const drawerTotalPages = computed(() => Math.max(1, Math.ceil((drawerData.value?.withdrawals?.total || 0) / 20)))
+
+function buildOverviewParams() {
+  return {
+    channel: channel.value,
+    status: status.value,
+    q: appliedQ.value,
+    sort_by: sortBy.value,
+    sort_dir: sortDir.value,
+    trend_months: trendMonths.value
+  }
+}
+
+async function loadOverview() {
+  const mySeq = ++overviewSeq
+  if (overviewCtrl) { try { overviewCtrl.abort() } catch (_) {} }
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null
+  overviewCtrl = ctrl
+  loading.value = true
+  error.value = ''
+  try {
+    const r = await api.getReconciliationOverview(buildOverviewParams(), ctrl?.signal)
+    if (mySeq !== overviewSeq || unmounted) return
+    data.value = r.data
+  } catch (e) {
+    if (mySeq !== overviewSeq || unmounted || e?.name === 'AbortError') return
+    error.value = e.message || '加载失败'
+  } finally {
+    if (mySeq === overviewSeq && !unmounted) {
+      if (overviewCtrl === ctrl) overviewCtrl = null
+      loading.value = false
+    }
+  }
+}
+
+async function loadWithdrawals() {
+  const mySeq = ++wdSeq
+  if (wdCtrl) { try { wdCtrl.abort() } catch (_) {} }
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null
+  wdCtrl = ctrl
+  wdLoading.value = true
+  wdError.value = ''
+  try {
+    const params = {
+      channel: wdChannel.value,
+      status: wdStatus.value,
+      q: wdAppliedQ.value,
+      page: wdPage.value,
+      page_size: wdPageSize.value
+    }
+    if (wdAppliedStart.value && wdAppliedEnd.value) {
+      params.start = wdAppliedStart.value
+      params.end = wdAppliedEnd.value
+    }
+    const r = await api.getReconciliationWithdrawals(params, ctrl?.signal)
+    if (mySeq !== wdSeq || unmounted) return
+    wdData.value = r.data || { items: [], total: 0, page: wdPage.value, page_size: wdPageSize.value }
+  } catch (e) {
+    if (mySeq !== wdSeq || unmounted || e?.name === 'AbortError') return
+    wdError.value = e.message || '提款记录加载失败'
+  } finally {
+    if (mySeq === wdSeq && !unmounted) {
+      if (wdCtrl === ctrl) wdCtrl = null
+      wdLoading.value = false
+    }
+  }
+}
+
+async function loadDrawer() {
+  if (!drawerOpen.value) return
+  const mySeq = ++drawerSeq
+  if (drawerCtrl) { try { drawerCtrl.abort() } catch (_) {} }
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null
+  drawerCtrl = ctrl
+  drawerLoading.value = true
+  drawerError.value = ''
+  try {
+    const r = await api.getReconciliationGroupDetail(
+      drawerTarget.value.group_id,
+      { channel: drawerTarget.value.channel, page: drawerPage.value, page_size: 20 },
+      ctrl?.signal
+    )
+    if (mySeq !== drawerSeq || unmounted) return
+    drawerData.value = r.data
+  } catch (e) {
+    if (mySeq !== drawerSeq || unmounted || e?.name === 'AbortError') return
+    drawerError.value = e.message || '明细加载失败'
+  } finally {
+    if (mySeq === drawerSeq && !unmounted) {
+      if (drawerCtrl === ctrl) drawerCtrl = null
+      drawerLoading.value = false
+    }
+  }
+}
+
+function switchTab(tab) {
+  activeTab.value = tab
+  if (tab === 'withdrawals' && !wdData.value.items.length && !wdLoading.value) {
+    loadWithdrawals()
+  }
+}
+
+function applyLedgerFilters() {
+  appliedQ.value = q.value.trim()
+  loadOverview()
+}
+
+function toggleDiffFilter() {
+  status.value = status.value === 'diff' ? 'all' : 'diff'
+  activeTab.value = 'ledger'
+  loadOverview()
+}
+
+function toggleSortDir() {
+  sortDir.value = sortDir.value === 'desc' ? 'asc' : 'desc'
+  loadOverview()
+}
+
+function changeTrendMonths(m) {
+  if (trendMonths.value === m) return
+  trendMonths.value = m
+  loadOverview()
+}
+
+function refreshAll() {
+  loadOverview()
+  if (activeTab.value === 'withdrawals') loadWithdrawals()
+  if (drawerOpen.value) loadDrawer()
+}
+
+function applyWdFilters() {
+  wdDateError.value = ''
+  const s = wdStart.value.trim()
+  const e = wdEnd.value.trim()
+  if ((s && !e) || (!s && e)) {
+    wdDateError.value = '请同时填写开始日期和结束日期'
+    return
+  }
+  if (s && e) {
+    if (!isValidDateStr(s) || !isValidDateStr(e)) {
+      wdDateError.value = '日期格式无效，请重新选择'
+      return
+    }
+    if (s > e) {
+      wdDateError.value = '开始日期不能晚于结束日期'
+      return
+    }
+  }
+  wdAppliedQ.value = wdQ.value.trim()
+  wdAppliedStart.value = s
+  wdAppliedEnd.value = e
+  wdPage.value = 1
+  loadWithdrawals()
+}
+
+function resetWdFilters() {
+  wdChannel.value = 'all'
+  wdStatus.value = 'all'
+  wdQ.value = ''
+  wdAppliedQ.value = ''
+  wdStart.value = ''
+  wdEnd.value = ''
+  wdAppliedStart.value = ''
+  wdAppliedEnd.value = ''
+  wdDateError.value = ''
+  wdPage.value = 1
+  loadWithdrawals()
+}
+
+function goWdPage(p) {
+  const next = Math.max(1, Math.min(p, wdTotalPages.value))
+  if (next === wdPage.value) return
+  wdPage.value = next
+  loadWithdrawals()
+}
+
+function onWdPageSize(e) {
+  wdPageSize.value = Number(e.target.value)
+  wdPage.value = 1
+  loadWithdrawals()
+}
+
+function openDetail(row) {
+  drawerTarget.value = {
+    group_id: row.group_id,
+    group_name: row.group_name,
+    channel: row.channel,
+    channel_label: row.channel_label
+  }
+  drawerData.value = null
+  drawerError.value = ''
+  drawerPage.value = 1
+  if (!drawerOpen.value) {
+    prevFocusEl = typeof document !== 'undefined' ? document.activeElement : null
+    drawerOpen.value = true
+    if (!unlockScroll) unlockScroll = lockBodyScroll()
+    if (!unregisterEsc) unregisterEsc = registerEscHandler(closeDrawer)
+    if (!unregisterTrap) unregisterTrap = createFocusTrap(() => drawerPanelRef.value)
+    nextTick(() => drawerCloseRef.value?.focus())
+  }
+  loadDrawer()
+}
+
+function closeDrawer() {
+  drawerOpen.value = false
+  drawerSeq += 1
+  if (drawerCtrl) { try { drawerCtrl.abort() } catch (_) {}; drawerCtrl = null }
+  if (unregisterTrap) { unregisterTrap(); unregisterTrap = null }
+  if (unregisterEsc) { unregisterEsc(); unregisterEsc = null }
+  if (unlockScroll) { unlockScroll(); unlockScroll = null }
+  if (prevFocusEl?.isConnected && typeof prevFocusEl.focus === 'function') {
+    try { prevFocusEl.focus() } catch (_) {}
+  }
+  prevFocusEl = null
+}
+
+function onMaskMouseDown(e) { downOnMask = e.target === e.currentTarget }
+function onMaskClick(e) {
+  const shouldClose = downOnMask && e.target === e.currentTarget
+  downOnMask = false
+  if (shouldClose) closeDrawer()
+}
+
+function goDrawerPage(p) {
+  const next = Math.max(1, Math.min(p, drawerTotalPages.value))
+  if (next === drawerPage.value) return
+  drawerPage.value = next
+  loadDrawer()
+}
+
+async function exportLedger() {
+  if (exporting.value) return
+  exporting.value = 'ledger'
+  try {
+    const extra = `&channel=${encodeURIComponent(channel.value)}&status=${encodeURIComponent(status.value)}&q=${encodeURIComponent(appliedQ.value)}`
+    await api.downloadExport('reconciliation', 365, null, null, extra)
+    showToast('资金对账台账已开始下载', 'ok')
+  } catch (e) {
+    showToast(e.message || '导出失败', 'error')
+  } finally {
+    exporting.value = ''
+  }
+}
+
+async function exportWithdrawals() {
+  if (exporting.value) return
+  exporting.value = 'wd'
+  try {
+    const extra = `&channel=${encodeURIComponent(wdChannel.value)}&status=${encodeURIComponent(wdStatus.value)}&q=${encodeURIComponent(wdAppliedQ.value)}`
+    const s = wdAppliedStart.value || null
+    const e = wdAppliedEnd.value || null
+    await api.downloadExport('reconciliation_withdrawals', 365, s, e, extra)
+    showToast('提款记录明细已开始下载', 'ok')
+  } catch (err) {
+    showToast(err.message || '导出失败', 'error')
+  } finally {
+    exporting.value = ''
+  }
+}
+
+const structureOption = computed(() => {
+  const list = data.value?.charts?.top_structure || []
+  const labels = list.map(it => it.label)
+  return {
+    tooltip: {
+      ...BASE_TOOLTIP,
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+      formatter(params) {
+        if (!Array.isArray(params) || !params.length) return ''
+        const lines = [`<div style="font-weight:600;margin-bottom:4px;">${escapeHtml(params[0].axisValue)}</div>`]
+        for (const p of params) {
+          lines.push(`<div>${p.marker}${escapeHtml(p.seriesName)}：<b>${escapeHtml(fmtMoneyFull(p.value))}</b></div>`)
+        }
+        return lines.join('')
+      }
+    },
+    legend: topLegend(['已提款', '可提余额', '在途冻结']),
+    grid: cartesianGrid(34, 16),
+    xAxis: categoryAxis(labels, {
+      axisLabel: {
+        color: CHART_COLORS.slate,
+        fontSize: 11,
+        width: 88,
+        overflow: 'truncate',
+        hideOverlap: false,
+        interval: 0,
+        rotate: list.length > 5 ? 20 : 0
+      }
+    }),
+    yAxis: valueAxis({ formatter: v => fmtMoney(v) }),
+    series: [
+      barSeries('已提款', list.map(it => it.paid_amount), {
+        stack: 'funds',
+        color: CHART_COLORS.successLight,
+        itemStyle: { color: CHART_COLORS.successLight, borderRadius: 0 }
+      }),
+      barSeries('可提余额', list.map(it => it.available_balance), {
+        stack: 'funds',
+        color: CHART_COLORS.primary,
+        itemStyle: { color: CHART_COLORS.primary, borderRadius: 0 }
+      }),
+      barSeries('在途冻结', list.map(it => it.frozen_amount), {
+        stack: 'funds',
+        color: CHART_COLORS.warnLine,
+        itemStyle: { color: CHART_COLORS.warnLine, borderRadius: [BAR_RADIUS_MD, BAR_RADIUS_MD, 0, 0] }
+      })
+    ]
+  }
+})
+
+const trendOption = computed(() => {
+  const list = data.value?.charts?.monthly_trend || []
+  return {
+    tooltip: {
+      ...BASE_TOOLTIP,
+      trigger: 'axis',
+      formatter(params) {
+        if (!Array.isArray(params) || !params.length) return ''
+        const lines = [`<div style="font-weight:600;margin-bottom:4px;">${escapeHtml(params[0].axisValue)}</div>`]
+        for (const p of params) {
+          lines.push(`<div>${p.marker}${escapeHtml(p.seriesName)}：<b>${escapeHtml(fmtMoneyFull(p.value))}</b></div>`)
+        }
+        return lines.join('')
+      }
+    },
+    legend: topLegend(['应结算净入账', '实际已打款']),
+    grid: cartesianGrid(34, 18),
+    xAxis: categoryAxis(list.map(it => it.month)),
+    yAxis: valueAxis({ formatter: v => fmtMoney(v) }),
+    series: [
+      lineSeries('应结算净入账', list.map(it => it.net_receivable), {
+        color: CHART_COLORS.primary,
+        area: true
+      }),
+      lineSeries('实际已打款', list.map(it => it.paid_amount), {
+        color: CHART_COLORS.success,
+        dashed: false
+      })
+    ]
+  }
+})
+
+function statusBadgeClass(st) {
+  if (st === 'diff') return 'badge-err'
+  if (st === 'pending') return 'badge-warn'
+  if (st === 'closed') return 'badge-neutral'
+  return 'badge-ok'
+}
+
+function progressRatio(row) {
+  if (!row || !Number.isFinite(Number(row.payout_rate))) return 0
+  return Math.max(0, Math.min(1, Number(row.payout_rate) / 100))
+}
+
+onMounted(() => {
+  loadOverview()
+})
+
+onUnmounted(() => {
+  unmounted = true
+  overviewSeq += 1
+  wdSeq += 1
+  drawerSeq += 1
+  if (overviewCtrl) { try { overviewCtrl.abort() } catch (_) {}; overviewCtrl = null }
+  if (wdCtrl) { try { wdCtrl.abort() } catch (_) {}; wdCtrl = null }
+  if (drawerCtrl) { try { drawerCtrl.abort() } catch (_) {}; drawerCtrl = null }
+  if (drawerOpen.value) closeDrawer()
+})
+</script>
+
+<template>
+  <div class="analytics-page">
+    <Transition name="slide-down">
+      <div v-if="error" class="error-banner" role="alert">
+        <span>{{ error }}</span>
+        <button type="button" class="btn-mini" @click="loadOverview">重试</button>
+      </div>
+    </Transition>
+
+    <div class="card range-bar recon-toolbar">
+      <div class="recon-head-info">
+        <span class="rl"><Icon name="wallet" :size="15" />资金对账中心</span>
+        <span class="scope-pill">分账口径 · 全量累计</span>
+        <span class="range-period mono">{{ data?.as_of ? `更新于 ${data.as_of}` : '农行新版 + 连连分账（已剔除旧版农行）' }}</span>
+      </div>
+      <div class="range-actions">
+        <button type="button" class="btn-outline" :disabled="loading || wdLoading" @click="refreshAll">
+          <Icon name="refresh" :size="13" :class="{ 'spin-icon': loading || wdLoading }" />{{ loading || wdLoading ? '刷新中…' : '刷新' }}
+        </button>
+        <button type="button" class="btn-outline" :disabled="Boolean(exporting)" @click="exportLedger">
+          <Icon name="download" :size="13" />{{ exporting === 'ledger' ? '导出中…' : '导出台账' }}
+        </button>
+        <button type="button" class="btn-outline" :disabled="Boolean(exporting)" @click="exportWithdrawals">
+          <Icon name="download" :size="13" />{{ exporting === 'wd' ? '导出中…' : '导出提款明细' }}
+        </button>
+      </div>
+    </div>
+
+    <Transition name="panel-reveal" mode="out-in">
+      <div v-if="!data && !error" key="recon-skel" class="page-stack">
+        <div class="kpi-grid recon-kpi-grid">
+          <SkeletonBlock preset="kpi" :count="5" />
+        </div>
+        <SkeletonBlock preset="charts2" height="290px" />
+        <SkeletonBlock preset="table" :count="6" />
+      </div>
+
+      <div v-else-if="data" key="recon-body" class="analytics-body" :class="{ 'is-refetching': loading }">
+        <div class="kpi-grid recon-kpi-grid">
+          <KpiCard
+            label="累计应结算净入账"
+            icon="wallet"
+            :value="kpi.total_receivable || 0"
+            prefix="¥"
+            :decimals="2"
+            :caption="`已担保 ¥${fmtMoney(kpi.total_guaranteed || 0)} · ${fmtNum(kpi.total_orders || 0)} 笔`"
+            :stagger-index="0"
+          />
+          <KpiCard
+            label="累计已提款总额"
+            icon="check"
+            :value="kpi.total_paid || 0"
+            prefix="¥"
+            :decimals="2"
+            :caption="`提款完成率 ${fmtPct(kpi.payout_rate || 0)}`"
+            :stagger-index="1"
+          />
+          <KpiCard
+            label="账面可提余额"
+            icon="receipt"
+            tone="primary"
+            :value="kpi.total_available || 0"
+            prefix="¥"
+            :decimals="2"
+            :caption="`${fmtNum(kpi.groups_with_balance || 0)} 个组织渠道仍有余额`"
+            :stagger-index="2"
+          />
+          <KpiCard
+            label="在途 / 冻结金额"
+            icon="clock"
+            :value="kpi.total_frozen || 0"
+            prefix="¥"
+            :decimals="2"
+            :caption="`${fmtNum(kpi.frozen_count || 0)} 笔在途提款`"
+            :stagger-index="3"
+          />
+          <KpiCard
+            label="账实差异预警"
+            icon="alert"
+            :value="kpi.diff_group_count || 0"
+            unit=" 项"
+            :danger="(kpi.diff_group_count || 0) > 0"
+            :pulse="(kpi.diff_group_count || 0) > 0"
+            interactive
+            :active="status === 'diff'"
+            :caption="(kpi.diff_group_count || 0) > 0 ? `差异额 ¥${fmtMoney(kpi.diff_total_amount || 0)} · 点击筛选` : '账实一致'"
+            :stagger-index="4"
+            @click="toggleDiffFilter"
+          />
+        </div>
+
+        <div class="two-col">
+          <div class="card chart-card">
+            <div class="chart-head">
+              <div class="card-title"><Icon name="chart" :size="16" />Top 8 组织渠道资金结构</div>
+              <span class="meta-right">已提款 / 可提余额 / 在途冻结</span>
+            </div>
+            <EChart
+              :option="structureOption"
+              :empty="!(data.charts?.top_structure || []).length"
+              height="280px"
+              mobile-height="240px"
+              name="资金对账-Top8资金结构"
+            />
+          </div>
+
+          <div class="card chart-card">
+            <div class="chart-head">
+              <div class="card-title"><Icon name="calendar" :size="16" />入账与提款月度趋势</div>
+              <div class="seg-track" role="group" aria-label="趋势月份切换">
+                <button type="button" class="seg-btn" :class="{ active: trendMonths === 6 }" :aria-pressed="trendMonths === 6" @click="changeTrendMonths(6)">近6月</button>
+                <button type="button" class="seg-btn" :class="{ active: trendMonths === 12 }" :aria-pressed="trendMonths === 12" @click="changeTrendMonths(12)">近12月</button>
+              </div>
+            </div>
+            <EChart
+              :option="trendOption"
+              :empty="!(data.charts?.monthly_trend || []).length"
+              height="280px"
+              mobile-height="240px"
+              name="资金对账-入账提款趋势"
+            />
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="recon-tab-bar">
+            <div class="seg-track" role="tablist" aria-label="对账视图切换">
+              <button
+                type="button"
+                role="tab"
+                class="seg-btn"
+                :class="{ active: activeTab === 'ledger' }"
+                :aria-selected="activeTab === 'ledger'"
+                @click="switchTab('ledger')"
+              >组织渠道资金台账 <span class="tab-count mono">{{ data.total_rows || 0 }}</span></button>
+              <button
+                type="button"
+                role="tab"
+                class="seg-btn"
+                :class="{ active: activeTab === 'withdrawals' }"
+                :aria-selected="activeTab === 'withdrawals'"
+                @click="switchTab('withdrawals')"
+              >提款记录明细 <span v-if="wdData.total" class="tab-count mono">{{ wdData.total }}</span></button>
+            </div>
+            <span class="meta-right recon-readonly-tip">只读汇总 · 不含审批操作</span>
+          </div>
+
+          <div v-show="activeTab === 'ledger'" class="recon-panel">
+            <div class="filter-bar">
+              <input
+                v-model="q"
+                class="ipt filter-search"
+                type="search"
+                aria-label="搜索组织名称或ID"
+                placeholder="搜索组织名称 / ID"
+                @keyup.enter="applyLedgerFilters"
+              />
+              <select v-model="channel" class="ipt" aria-label="筛选渠道" @change="loadOverview">
+                <option v-for="opt in CHANNEL_OPTIONS" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+              </select>
+              <select v-model="status" class="ipt" aria-label="筛选对账状态" @change="loadOverview">
+                <option v-for="opt in LEDGER_STATUS_OPTIONS" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+              </select>
+              <select v-model="sortBy" class="ipt" aria-label="选择排序字段" @change="loadOverview">
+                <option v-for="opt in SORT_OPTIONS" :key="opt.value" :value="opt.value">按{{ opt.label }}</option>
+              </select>
+              <button type="button" class="btn-outline sort-dir-btn" :aria-label="sortDir === 'desc' ? '当前降序，点击切换升序' : '当前升序，点击切换降序'" @click="toggleSortDir">
+                {{ sortDir === 'desc' ? '降序 ↓' : '升序 ↑' }}
+              </button>
+              <button type="button" class="btn-primary-sm" @click="applyLedgerFilters">查询</button>
+            </div>
+
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>组织 / 渠道</th>
+                    <th class="num">订单笔数</th>
+                    <th class="num">应结算净入账</th>
+                    <th class="num">已担保净入账</th>
+                    <th class="num">已提款总额</th>
+                    <th class="num">在途冻结</th>
+                    <th class="num">账面可提余额</th>
+                    <th>提款进度</th>
+                    <th class="num">差异金额</th>
+                    <th>状态</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-if="!rows.length">
+                    <td colspan="11" class="table-empty">
+                      <EmptyState compact title="暂无符合条件的组织渠道记录" description="可调整筛选条件后重试" />
+                    </td>
+                  </tr>
+                  <tr v-for="row in rows" :key="`${row.group_id}-${row.channel}`" :class="{ 'row-diff': row.status === 'diff' }">
+                    <td>
+                      <div class="org-cell">
+                        <span class="org-name" :title="row.group_name">{{ row.group_name }}</span>
+                        <span class="org-meta">
+                          <span class="mono">ID {{ row.group_id }}</span>
+                          <span class="ch-tag" :class="row.channel === 'abc' ? 'ch-abc' : 'ch-llpay'">{{ row.channel_label }}</span>
+                        </span>
+                      </div>
+                    </td>
+                    <td class="num mono">{{ fmtNum(row.order_count) }}</td>
+                    <td class="num mono">{{ fmtMoneyFull(row.net_receivable) }}</td>
+                    <td class="num mono muted-cell">{{ fmtMoneyFull(row.guaranteed_receivable) }}</td>
+                    <td class="num mono">{{ fmtMoneyFull(row.paid_amount) }}</td>
+                    <td class="num mono">{{ fmtMoneyFull(row.frozen_amount) }}</td>
+                    <td class="num mono" :class="row.available_balance < 0 ? 'amt-neg' : 'amt-bal'">{{ fmtMoneyFull(row.available_balance) }}</td>
+                    <td>
+                      <div class="prog-cell">
+                        <div class="prog-track">
+                          <div class="prog-fill" :style="{ transform: `scaleX(${progressRatio(row)})` }"></div>
+                        </div>
+                        <span class="mono prog-text">{{ fmtPct(row.payout_rate) }}</span>
+                      </div>
+                    </td>
+                    <td class="num mono" :class="row.status === 'diff' ? 'amt-neg' : 'muted-cell'">
+                      {{ row.status === 'diff' ? fmtMoneyFull(row.diff_amount) : '—' }}
+                    </td>
+                    <td>
+                      <span class="status-pill" :class="statusBadgeClass(row.status)" :title="row.diff_reason || row.status_label">{{ row.status_label }}</span>
+                    </td>
+                    <td>
+                      <button type="button" class="btn-mini" @click="openDetail(row)">明细</button>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div v-show="activeTab === 'withdrawals'" class="recon-panel">
+            <div class="filter-bar">
+              <input
+                v-model="wdQ"
+                class="ipt filter-search"
+                type="search"
+                aria-label="搜索提款单号、组织、商户号或流水号"
+                placeholder="单号 / 组织 / 商户号 / 流水号"
+                @keyup.enter="applyWdFilters"
+              />
+              <select v-model="wdChannel" class="ipt" aria-label="筛选提款渠道" @change="applyWdFilters">
+                <option v-for="opt in CHANNEL_OPTIONS" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+              </select>
+              <select v-model="wdStatus" class="ipt" aria-label="筛选提款状态" @change="applyWdFilters">
+                <option v-for="opt in WD_STATUS_OPTIONS" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+              </select>
+              <input v-model="wdStart" class="ipt mono date-ipt" type="date" aria-label="开始日期" />
+              <span class="date-sep">至</span>
+              <input v-model="wdEnd" class="ipt mono date-ipt" type="date" aria-label="结束日期" />
+              <button type="button" class="btn-primary-sm" @click="applyWdFilters">筛选</button>
+              <button type="button" class="btn-outline" @click="resetWdFilters">重置</button>
+            </div>
+            <p class="wd-scope-note">时间筛选仅作用于提款流水与月度趋势，不影响台账累计余额与恒等式校验。</p>
+            <div v-if="wdDateError" class="error-banner inline-err" role="alert">{{ wdDateError }}</div>
+            <div v-if="wdError" class="error-banner inline-err" role="alert">
+              <span>{{ wdError }}</span>
+              <button type="button" class="btn-mini" @click="loadWithdrawals">重试</button>
+            </div>
+
+            <div v-if="wdLoading && !wdData.items.length" class="wd-skel">
+              <SkeletonBlock preset="table" :count="5" />
+            </div>
+            <div v-else class="table-scroll" :class="{ 'is-refetching': wdLoading }">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>提款单号 / 时间</th>
+                    <th>组织 / 渠道</th>
+                    <th>商户号 / 脱敏账号</th>
+                    <th class="num">申请/订单额</th>
+                    <th class="num">实际打款额</th>
+                    <th class="num">手续费</th>
+                    <th>银行流水号</th>
+                    <th>状态</th>
+                    <th>说明 / 原因</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-if="!wdData.items.length">
+                    <td colspan="9" class="table-empty">
+                      <EmptyState compact title="暂无提款记录" description="可调整时间或筛选条件" />
+                    </td>
+                  </tr>
+                  <tr v-for="w in wdData.items" :key="w.source_key">
+                    <td>
+                      <div class="org-cell">
+                        <span class="mono wd-no">{{ w.withdraw_no || '—' }}</span>
+                        <span class="org-meta mono">{{ w.created_at || '—' }}</span>
+                      </div>
+                    </td>
+                    <td>
+                      <div class="org-cell">
+                        <span class="org-name" :title="w.group_name">{{ w.group_name }}</span>
+                        <span class="org-meta">
+                          <span class="ch-tag" :class="w.channel === 'abc' ? 'ch-abc' : 'ch-llpay'">{{ w.channel_label }}</span>
+                        </span>
+                      </div>
+                    </td>
+                    <td>
+                      <div class="org-cell">
+                        <span class="mono">{{ w.merchant_no || '—' }}</span>
+                        <span class="org-meta mono">{{ w.account_mask || '—' }}</span>
+                      </div>
+                    </td>
+                    <td class="num mono">{{ fmtMoneyFull(w.draw_money) }}</td>
+                    <td class="num mono" :class="w.reply_diff >= 0.02 ? 'amt-neg' : ''">{{ fmtMoneyFull(w.actual_amount) }}</td>
+                    <td class="num mono muted-cell">{{ fmtMoneyFull(w.fee_amount) }}</td>
+                    <td class="mono">{{ w.order_no || '—' }}</td>
+                    <td>
+                      <span class="status-pill" :class="statusBadgeClass(w.status === 'paid' ? 'balanced' : (w.status === 'processing' ? 'pending' : 'closed'))">
+                        {{ w.raw_status_label }}
+                      </span>
+                    </td>
+                    <td class="reason-cell" :title="w.reason">{{ w.reason || '—' }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="pager">
+              <span>共 <b class="mono">{{ wdData.total }}</b> 条 · 每页
+                <select class="ipt-small" aria-label="每页显示条数" :value="wdPageSize" @change="onWdPageSize">
+                  <option :value="20">20</option>
+                  <option :value="50">50</option>
+                  <option :value="100">100</option>
+                </select> 条
+              </span>
+              <div class="pager-btns">
+                <button type="button" class="btn-mini" :disabled="wdPage <= 1" @click="goWdPage(wdPage - 1)">上一页</button>
+                <span class="pager-compact mono">{{ wdPage }} / {{ wdTotalPages }}</span>
+                <button type="button" class="btn-mini" :disabled="wdPage >= wdTotalPages" @click="goWdPage(wdPage + 1)">下一页</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <EmptyState v-else-if="error" key="recon-empty" tone="error" title="资金对账数据加载失败" :description="error" retry @retry="loadOverview" />
+    </Transition>
+
+    <Teleport to="body">
+      <Transition name="drawer-slide">
+        <div
+          v-if="drawerOpen"
+          class="drawer-mask"
+          @mousedown.stop="onMaskMouseDown"
+          @click.stop="onMaskClick"
+          @wheel.prevent.stop
+          @touchmove.prevent.stop
+        >
+          <aside
+            ref="drawerPanelRef"
+            class="drawer-panel recon-drawer"
+            role="dialog"
+            aria-modal="true"
+            :aria-label="`${drawerTarget.group_name} 对账明细`"
+            @click.stop @mousedown.stop @wheel.stop @touchmove.stop
+          >
+            <header class="drawer-head">
+              <div>
+                <h3>{{ drawerTarget.group_name }}</h3>
+                <p class="mono">组织 ID {{ drawerTarget.group_id }} · {{ drawerTarget.channel_label }} · 只读明细</p>
+              </div>
+              <button ref="drawerCloseRef" class="icon-btn" type="button" aria-label="关闭" @click="closeDrawer">
+                <Icon name="close" :size="16" />
+              </button>
+            </header>
+
+            <div class="drawer-body">
+              <div v-if="drawerError" class="error-banner" role="alert">
+                <span>{{ drawerError }}</span>
+                <button type="button" class="btn-mini" @click="loadDrawer">重试</button>
+              </div>
+              <SkeletonBlock v-else-if="drawerLoading && !drawerData" preset="lines" :count="6" />
+              <template v-else-if="drawerData">
+                <div class="eq-card" :class="{ 'is-diff': drawerData.summary.status === 'diff' }">
+                  <div class="eq-title">
+                    <span>资金恒等式校验（全量累计分账口径）</span>
+                    <span class="status-pill" :class="statusBadgeClass(drawerData.summary.status)">{{ drawerData.summary.status_label }}</span>
+                  </div>
+                  <div class="eq-grid">
+                    <div class="eq-item"><span>收款总额</span><b class="mono">{{ fmtMoneyFull(drawerData.summary.gross_gmv) }}</b></div>
+                    <div class="eq-item"><span>退款总额</span><b class="mono">-{{ fmtMoneyFull(drawerData.summary.refund_total) }}</b></div>
+                    <div class="eq-item"><span>平台服务费(1%)</span><b class="mono">-{{ fmtMoneyFull(drawerData.summary.platform_fee) }}</b></div>
+                    <div class="eq-item is-strong"><span>应结算净入账</span><b class="mono">{{ fmtMoneyFull(drawerData.summary.net_receivable) }}</b></div>
+                    <div class="eq-item"><span>其中已担保应收</span><b class="mono">{{ fmtMoneyFull(drawerData.summary.guaranteed_receivable) }}</b></div>
+                    <div class="eq-item"><span>已提款总额</span><b class="mono">-{{ fmtMoneyFull(drawerData.summary.paid_amount) }}</b></div>
+                    <div class="eq-item"><span>在途冻结</span><b class="mono">-{{ fmtMoneyFull(drawerData.summary.frozen_amount) }}</b></div>
+                    <div class="eq-item is-strong">
+                      <span>账面可提余额</span>
+                      <b class="mono" :class="drawerData.summary.available_balance < 0 ? 'amt-neg' : 'amt-bal'">{{ fmtMoneyFull(drawerData.summary.available_balance) }}</b>
+                    </div>
+                  </div>
+                  <div v-if="drawerData.summary.diff_reason" class="eq-diff-note" role="alert">
+                    {{ drawerData.summary.diff_reason }}
+                  </div>
+                  <div v-if="drawerData.summary.channel === 'llpay'" class="eq-extra-note mono">
+                    连连实付差额累计：{{ fmtMoneyFull(drawerData.summary.reply_diff) }} · 手续费累计：{{ fmtMoneyFull(drawerData.summary.llpay_fee_total) }}
+                  </div>
+                </div>
+
+                <div class="drawer-section-title">历史提款流水（共 {{ drawerData.withdrawals.total }} 笔）</div>
+                <div class="table-scroll">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>单号 / 时间</th>
+                        <th>脱敏账号</th>
+                        <th class="num">申请额</th>
+                        <th class="num">实际打款</th>
+                        <th>状态</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr v-if="!drawerData.withdrawals.items.length">
+                        <td colspan="5" class="table-empty"><EmptyState compact title="暂无提款流水" /></td>
+                      </tr>
+                      <tr v-for="w in drawerData.withdrawals.items" :key="w.source_key">
+                        <td>
+                          <div class="org-cell">
+                            <span class="mono wd-no">{{ w.withdraw_no || '—' }}</span>
+                            <span class="org-meta mono">{{ w.created_at || '—' }}</span>
+                          </div>
+                        </td>
+                        <td class="mono">{{ w.account_mask || '—' }}</td>
+                        <td class="num mono">{{ fmtMoneyFull(w.draw_money) }}</td>
+                        <td class="num mono">{{ fmtMoneyFull(w.actual_amount) }}</td>
+                        <td>
+                          <span class="status-pill" :class="statusBadgeClass(w.status === 'paid' ? 'balanced' : (w.status === 'processing' ? 'pending' : 'closed'))">
+                            {{ w.raw_status_label }}
+                          </span>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+                <div v-if="drawerTotalPages > 1" class="pager">
+                  <span class="mono">{{ drawerPage }} / {{ drawerTotalPages }}</span>
+                  <div class="pager-btns">
+                    <button type="button" class="btn-mini" :disabled="drawerPage <= 1" @click="goDrawerPage(drawerPage - 1)">上一页</button>
+                    <button type="button" class="btn-mini" :disabled="drawerPage >= drawerTotalPages" @click="goDrawerPage(drawerPage + 1)">下一页</button>
+                  </div>
+                </div>
+              </template>
+            </div>
+          </aside>
+        </div>
+      </Transition>
+    </Teleport>
+  </div>
+</template>
+
+<style scoped>
+.recon-toolbar { gap: 12px; align-items: center; }
+.recon-head-info { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.recon-head-info .rl { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--text-main); }
+.scope-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--primary);
+  background: var(--primary-soft);
+  border: 1px solid var(--primary-border);
+  border-radius: var(--radius-pill);
+}
+.recon-kpi-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.recon-tab-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.recon-readonly-tip { font-size: 12px; color: var(--text-muted); }
+.tab-count {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 5px;
+  font-size: 11px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-hover);
+  color: var(--text-muted);
+}
+.seg-btn.active .tab-count { background: var(--primary-soft); color: var(--primary); }
+.filter-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.filter-search { min-width: 190px; flex: 1 1 190px; max-width: 280px; }
+.date-ipt { width: 146px; }
+.date-sep { font-size: 12px; color: var(--text-muted); }
+.sort-dir-btn { white-space: nowrap; }
+.btn-primary-sm {
+  height: var(--control-h-md);
+  padding: 0 14px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-on-primary);
+  background: var(--primary);
+  border: 1px solid var(--primary);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.btn-primary-sm:hover { background: var(--primary-hover); border-color: var(--primary-hover); }
+.wd-scope-note { margin: 0 0 10px; font-size: 12px; color: var(--text-muted); }
+.inline-err { margin-bottom: 10px; }
+.wd-skel { padding: 8px 0; }
+.org-cell { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.org-name { font-weight: 500; color: var(--text-main); max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.org-meta { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-muted); }
+.ch-tag {
+  padding: 1px 6px;
+  border-radius: var(--radius-badge);
+  font-size: 11px;
+  font-weight: 500;
+}
+.ch-abc { color: var(--status-ok); background: var(--status-ok-bg); border: 1px solid var(--status-ok-border); }
+.ch-llpay { color: var(--primary); background: var(--primary-soft); border: 1px solid var(--primary-border); }
+.amt-bal { font-weight: 600; color: var(--primary); }
+.amt-neg { font-weight: 600; color: var(--status-err-text); }
+.muted-cell { color: var(--text-muted); }
+.row-diff td { background: var(--row-danger-bg); }
+.row-diff:hover td { background: var(--row-danger-hover-bg); }
+.prog-cell { display: inline-flex; align-items: center; gap: 8px; min-width: 104px; }
+.prog-track { width: 58px; height: 6px; background: var(--surface-hover); border-radius: var(--radius-pill); overflow: hidden; }
+.prog-fill {
+  width: 100%;
+  height: 100%;
+  background: var(--primary);
+  transform-origin: left center;
+  transition: transform 0.36s var(--ease-out-expo);
+}
+.prog-text { font-size: 11px; color: var(--text-sub); }
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.badge-ok { color: var(--status-ok); background: var(--status-ok-bg); border: 1px solid var(--status-ok-border); }
+.badge-warn { color: var(--status-warn); background: var(--status-warn-bg); border: 1px solid var(--status-warn-border); }
+.badge-err { color: var(--status-err-text); background: var(--status-err-bg); border: 1px solid var(--status-err-border); }
+.badge-neutral { color: var(--text-muted); background: var(--surface-hover); border: 1px solid var(--border); }
+.wd-no { font-weight: 500; color: var(--text-main); }
+.reason-cell { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-sub); font-size: 12px; }
+.table-empty { text-align: center; padding: 16px 8px; }
+.drawer-mask {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-drawer);
+  background: var(--backdrop-dim);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  display: flex;
+  justify-content: flex-end;
+  pointer-events: auto;
+  overscroll-behavior: contain;
+}
+.drawer-panel {
+  max-width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  background: var(--card-bg);
+  border-left: 1px solid var(--border);
+  box-shadow: var(--shadow-drawer);
+  display: flex;
+  flex-direction: column;
+  overscroll-behavior: contain;
+}
+.drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border);
+}
+.drawer-head h3 { margin: 0; font-size: 15px; font-weight: 600; color: var(--text-main); }
+.drawer-head p { margin: 2px 0 0; font-size: 12px; color: var(--text-muted); }
+.recon-drawer { width: min(760px, 100vw); }
+.drawer-body { flex: 1; overflow-y: auto; padding: 16px 20px 24px; display: flex; flex-direction: column; gap: 14px; }
+.eq-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface-subtle);
+  padding: 14px 16px;
+}
+.eq-card.is-diff { border-color: var(--status-err-border); background: var(--status-err-bg); }
+.eq-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 600; font-size: 13px; color: var(--text-main); margin-bottom: 10px; }
+.eq-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.eq-item { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--text-muted); }
+.eq-item b { font-size: 14px; color: var(--text-main); font-weight: 600; }
+.eq-item.is-strong b { font-size: 15px; }
+.eq-diff-note { margin-top: 10px; font-size: 12px; color: var(--status-err-text); font-weight: 500; }
+.eq-extra-note { margin-top: 6px; font-size: 11px; color: var(--text-muted); }
+.drawer-section-title { font-size: 13px; font-weight: 600; color: var(--text-main); }
+@media (max-width: 1200px) {
+  .recon-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 768px) {
+  .recon-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .eq-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .filter-search { max-width: none; width: 100%; }
+  .date-ipt { width: calc(50% - 14px); min-width: 0; }
+}
+@media (max-width: 480px) {
+  .recon-kpi-grid { grid-template-columns: minmax(0, 1fr); }
+}
+</style>
