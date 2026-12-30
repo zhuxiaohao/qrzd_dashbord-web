@@ -675,6 +675,57 @@ def get_overview(channel="all", status="all", q="", sort_by="available_balance",
     diff_total = sum((abs(_to_dec(r["diff_amount"])) for r in diff_rows), _ZERO)
     payout_rate = float(((total_paid / total_rec) * Decimal("100")).quantize(_CENT, rounding=ROUND_HALF_UP)) if total_rec > _ZERO else 0.0
 
+    org_agg = {}
+    for r in rows:
+        gid = r["group_id"]
+        if gid not in org_agg:
+            org_agg[gid] = {
+                "group_id": gid,
+                "group_name": r["group_name"],
+                "abc_available": _ZERO,
+                "llpay_available": _ZERO,
+                "has_abc": False,
+                "has_llpay": False,
+                "total_available": _ZERO,
+                "paid_amount": _ZERO,
+                "frozen_amount": _ZERO,
+                "net_receivable": _ZERO,
+                "order_count": 0,
+            }
+        o = org_agg[gid]
+        avail = _to_dec(r["available_balance"])
+        if r["channel"] == "abc":
+            o["abc_available"] += avail
+            o["has_abc"] = True
+        else:
+            o["llpay_available"] += avail
+            o["has_llpay"] = True
+        o["total_available"] += avail
+        o["paid_amount"] += _to_dec(r["paid_amount"])
+        o["frozen_amount"] += _to_dec(r["frozen_amount"])
+        o["net_receivable"] += _to_dec(r["net_receivable"])
+        o["order_count"] += int(r["order_count"] or 0)
+    org_list = sorted(org_agg.values(), key=lambda x: (x["total_available"], x["net_receivable"]), reverse=True)
+    pos_org_total = sum((o["total_available"] for o in org_list if o["total_available"] > _ZERO), _ZERO)
+    orgs_with_balance = sum(1 for o in org_list if o["total_available"] > _ZERO)
+    unwithdrawn_by_org = [
+        {
+            "group_id": o["group_id"],
+            "group_name": o["group_name"],
+            "abc_available": _to_float(o["abc_available"]),
+            "llpay_available": _to_float(o["llpay_available"]),
+            "has_abc": o["has_abc"],
+            "has_llpay": o["has_llpay"],
+            "total_available": _to_float(o["total_available"]),
+            "share_pct": float(((o["total_available"] / pos_org_total) * Decimal("100")).quantize(_CENT, rounding=ROUND_HALF_UP)) if (pos_org_total > _ZERO and o["total_available"] > _ZERO) else 0.0,
+            "paid_amount": _to_float(o["paid_amount"]),
+            "frozen_amount": _to_float(o["frozen_amount"]),
+            "net_receivable": _to_float(o["net_receivable"]),
+            "order_count": o["order_count"],
+        }
+        for o in org_list
+    ]
+
     top_sorted = sorted(rows, key=lambda r: _to_dec(r["net_receivable"]), reverse=True)[:8]
     top_structure = [
         {
@@ -730,6 +781,7 @@ def get_overview(channel="all", status="all", q="", sort_by="available_balance",
             "payout_rate": payout_rate,
             "total_available": _to_float(total_available),
             "groups_with_balance": groups_with_balance,
+            "orgs_with_balance": orgs_with_balance,
             "total_frozen": _to_float(total_frozen),
             "frozen_count": frozen_count,
             "diff_group_count": len(diff_rows),
@@ -755,6 +807,7 @@ def get_overview(channel="all", status="all", q="", sort_by="available_balance",
             "monthly_trend": monthly_trend,
         },
         "items": paged_rows,
+        "unwithdrawn_by_org": unwithdrawn_by_org,
         "total_rows": total_rows,
         "page": cur_page,
         "page_size": cur_page_size,

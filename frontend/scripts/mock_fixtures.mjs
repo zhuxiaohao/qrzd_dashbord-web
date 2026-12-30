@@ -917,6 +917,7 @@ export function buildApiMock(pathname, method = 'GET', body = null) {
           payout_rate: 87.65,
           total_available: 53444,
           groups_with_balance: 1,
+          orgs_with_balance: 1,
           total_frozen: 18000,
           frozen_count: 1,
           diff_group_count: 1,
@@ -954,6 +955,36 @@ export function buildApiMock(pathname, method = 'GET', body = null) {
           }))
         },
         items: reconItems,
+        unwithdrawn_by_org: [
+          {
+            group_id: 101,
+            group_name: LONG_MERCHANT,
+            abc_available: 54642,
+            llpay_available: 0,
+            has_abc: true,
+            has_llpay: false,
+            total_available: 54642,
+            share_pct: 100,
+            paid_amount: 240000,
+            frozen_amount: 18000,
+            net_receivable: 312642,
+            order_count: 1840
+          },
+          {
+            group_id: 102,
+            group_name: '杭州经纬图书有限公司',
+            abc_available: 0,
+            llpay_available: 0,
+            has_abc: false,
+            has_llpay: true,
+            total_available: 0,
+            share_pct: 0,
+            paid_amount: 176715,
+            frozen_amount: 0,
+            net_receivable: 176715,
+            order_count: 960
+          }
+        ],
         total_rows: reconItems.length
       }
     }

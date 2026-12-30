@@ -67,6 +67,17 @@ const drawerPage = ref(1)
 const drawerCloseRef = ref(null)
 const drawerPanelRef = ref(null)
 
+const orgDrawerOpen = ref(false)
+const orgDrawerQ = ref('')
+const orgOnlyPositive = ref(true)
+const orgDrawerCloseRef = ref(null)
+const orgDrawerPanelRef = ref(null)
+let orgUnlockScroll = null
+let orgUnregisterEsc = null
+let orgUnregisterTrap = null
+let orgPrevFocusEl = null
+let orgDownOnMask = false
+
 let overviewSeq = 0
 let overviewCtrl = null
 let wdSeq = 0
@@ -121,6 +132,28 @@ const PERIOD_SORT_OPTIONS = [
 const kpi = computed(() => data.value?.kpi || {})
 const legacyAbc = computed(() => data.value?.legacy_abc || {})
 const platformFee = computed(() => data.value?.platform_fee_summary || null)
+const allOrgBalances = computed(() => data.value?.unwithdrawn_by_org || [])
+const filteredOrgBalances = computed(() => {
+  const kw = orgDrawerQ.value.trim().toLowerCase()
+  return allOrgBalances.value.filter(o => {
+    if (orgOnlyPositive.value && !(o.total_available > 0)) return false
+    if (!kw) return true
+    return `${o.group_id} ${o.group_name}`.toLowerCase().includes(kw)
+  })
+})
+const orgTotals = computed(() => {
+  let abc = 0
+  let llpay = 0
+  let total = 0
+  let posCount = 0
+  for (const o of allOrgBalances.value) {
+    abc += Number(o.abc_available || 0)
+    llpay += Number(o.llpay_available || 0)
+    total += Number(o.total_available || 0)
+    if (o.total_available > 0) posCount += 1
+  }
+  return { abc, llpay, total, posCount }
+})
 const rows = computed(() => data.value?.items || [])
 const ledgerTotal = computed(() => Number(data.value?.total_rows ?? rows.value.length))
 const ledgerTotalPages = computed(() => Math.max(1, Math.ceil(ledgerTotal.value / ledgerPageSize.value)))
@@ -484,6 +517,46 @@ function onMaskClick(e) {
   if (shouldClose) closeDrawer()
 }
 
+function openOrgDrawer() {
+  if (!orgDrawerOpen.value) {
+    if (drawerOpen.value) closeDrawer()
+    orgPrevFocusEl = typeof document !== 'undefined' ? document.activeElement : null
+    orgDrawerOpen.value = true
+    if (!orgUnlockScroll) orgUnlockScroll = lockBodyScroll()
+    if (!orgUnregisterEsc) orgUnregisterEsc = registerEscHandler(closeOrgDrawer)
+    if (!orgUnregisterTrap) orgUnregisterTrap = createFocusTrap(() => orgDrawerPanelRef.value)
+    nextTick(() => orgDrawerCloseRef.value?.focus())
+  }
+}
+
+function closeOrgDrawer() {
+  orgDrawerOpen.value = false
+  if (orgUnregisterTrap) { orgUnregisterTrap(); orgUnregisterTrap = null }
+  if (orgUnregisterEsc) { orgUnregisterEsc(); orgUnregisterEsc = null }
+  if (orgUnlockScroll) { orgUnlockScroll(); orgUnlockScroll = null }
+  if (orgPrevFocusEl?.isConnected && typeof orgPrevFocusEl.focus === 'function') {
+    try { orgPrevFocusEl.focus() } catch (_) {}
+  }
+  orgPrevFocusEl = null
+}
+
+function onOrgMaskMouseDown(e) { orgDownOnMask = e.target === e.currentTarget }
+function onOrgMaskClick(e) {
+  const shouldClose = orgDownOnMask && e.target === e.currentTarget
+  orgDownOnMask = false
+  if (shouldClose) closeOrgDrawer()
+}
+
+function openOrgChannelDetail(org, ch) {
+  closeOrgDrawer()
+  openDetail({
+    group_id: org.group_id,
+    group_name: org.group_name,
+    channel: ch,
+    channel_label: ch === 'abc' ? '农行新版' : '连连支付'
+  })
+}
+
 function goDrawerPage(p) {
   const next = Math.max(1, Math.min(p, drawerTotalPages.value))
   if (next === drawerPage.value) return
@@ -631,6 +704,7 @@ onUnmounted(() => {
   if (perCtrl) { try { perCtrl.abort() } catch (_) {}; perCtrl = null }
   if (drawerCtrl) { try { drawerCtrl.abort() } catch (_) {}; drawerCtrl = null }
   if (drawerOpen.value) closeDrawer()
+  if (orgDrawerOpen.value) closeOrgDrawer()
 })
 </script>
 
@@ -695,11 +769,13 @@ onUnmounted(() => {
             label="账面可提余额"
             icon="receipt"
             tone="primary"
+            interactive
             :value="kpi.total_available || 0"
             prefix="¥"
             :decimals="2"
-            :caption="`${fmtNum(kpi.groups_with_balance || 0)} 个组织渠道仍有余额`"
+            :caption="`${fmtNum(kpi.orgs_with_balance ?? kpi.groups_with_balance ?? 0)} 个组织 · ${fmtNum(kpi.groups_with_balance || 0)} 个渠道 · 点击查看明细`"
             :stagger-index="2"
+            @click="openOrgDrawer"
           />
           <KpiCard
             label="在途 / 冻结金额"
@@ -1299,6 +1375,112 @@ onUnmounted(() => {
         </div>
       </Transition>
     </Teleport>
+
+    <Teleport to="body">
+      <Transition name="drawer-slide">
+        <div
+          v-if="orgDrawerOpen"
+          class="drawer-mask"
+          @mousedown.stop="onOrgMaskMouseDown"
+          @click.stop="onOrgMaskClick"
+          @wheel.prevent.stop
+          @touchmove.prevent.stop
+        >
+          <aside
+            ref="orgDrawerPanelRef"
+            class="drawer-panel org-bal-drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-label="按组织未提余额汇总"
+            @click.stop @mousedown.stop @wheel.stop @touchmove.stop
+          >
+            <header class="drawer-head">
+              <div>
+                <h3>按组织未提余额汇总</h3>
+                <p class="mono">合并农行新版 + 连连支付（纯商户口径）· 共 {{ fmtNum(orgTotals.posCount) }} 个组织仍有余额</p>
+              </div>
+              <button ref="orgDrawerCloseRef" class="icon-btn" type="button" aria-label="关闭" @click="closeOrgDrawer">
+                <Icon name="close" :size="16" />
+              </button>
+            </header>
+
+            <div class="drawer-body">
+              <div class="eq-card">
+                <div class="eq-grid org-sum-grid">
+                  <div class="eq-item is-strong"><span>合计未提余额</span><b class="mono amt-bal">{{ fmtMoneyFull(orgTotals.total) }}</b></div>
+                  <div class="eq-item"><span>农行新版可提</span><b class="mono">{{ fmtMoneyFull(orgTotals.abc) }}</b></div>
+                  <div class="eq-item"><span>连连支付可提</span><b class="mono">{{ fmtMoneyFull(orgTotals.llpay) }}</b></div>
+                  <div class="eq-item"><span>有余额组织数</span><b class="mono">{{ fmtNum(orgTotals.posCount) }} 个</b></div>
+                </div>
+              </div>
+
+              <div class="filter-bar">
+                <input
+                  v-model="orgDrawerQ"
+                  class="ipt filter-search"
+                  type="search"
+                  aria-label="搜索组织名称或ID"
+                  placeholder="搜索组织名称 / ID"
+                />
+                <label class="only-pos-toggle">
+                  <input v-model="orgOnlyPositive" type="checkbox" />
+                  <span>仅看有余额</span>
+                </label>
+              </div>
+
+              <div class="table-scroll">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th class="num">#</th>
+                      <th>组织名称</th>
+                      <th class="num">农行新版可提</th>
+                      <th class="num">连连支付可提</th>
+                      <th class="num">合计未提余额</th>
+                      <th>占比</th>
+                      <th class="num">已提款总额</th>
+                      <th>明细</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-if="!filteredOrgBalances.length">
+                      <td colspan="8" class="table-empty"><EmptyState compact title="无匹配组织" description="可调整搜索词或取消勾选仅看有余额" /></td>
+                    </tr>
+                    <tr v-for="(org, idx) in filteredOrgBalances" :key="org.group_id">
+                      <td class="num mono muted-cell">{{ idx + 1 }}</td>
+                      <td>
+                        <div class="org-cell">
+                          <span class="org-name" :title="org.group_name">{{ org.group_name }}</span>
+                          <span class="org-meta mono">ID {{ org.group_id }}</span>
+                        </div>
+                      </td>
+                      <td class="num mono">{{ org.has_abc ? fmtMoneyFull(org.abc_available) : '—' }}</td>
+                      <td class="num mono">{{ org.has_llpay ? fmtMoneyFull(org.llpay_available) : '—' }}</td>
+                      <td class="num mono" :class="org.total_available > 0 ? 'amt-bal' : 'muted-cell'">{{ fmtMoneyFull(org.total_available) }}</td>
+                      <td>
+                        <div class="prog-cell">
+                          <div class="prog-track">
+                            <div class="prog-fill" :style="{ transform: `scaleX(${Math.max(0, Math.min(1, (org.share_pct || 0) / 100))})` }"></div>
+                          </div>
+                          <span class="mono prog-text">{{ fmtPct(org.share_pct) }}</span>
+                        </div>
+                      </td>
+                      <td class="num mono muted-cell">{{ fmtMoneyFull(org.paid_amount) }}</td>
+                      <td>
+                        <div class="org-detail-btns">
+                          <button v-if="org.has_abc" type="button" class="btn-mini" @click="openOrgChannelDetail(org, 'abc')">农行</button>
+                          <button v-if="org.has_llpay" type="button" class="btn-mini" @click="openOrgChannelDetail(org, 'llpay')">连连</button>
+                        </div>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </Transition>
+    </Teleport>
   </div>
 </template>
 
@@ -1447,6 +1629,10 @@ onUnmounted(() => {
 .drawer-head h3 { margin: 0; font-size: 15px; font-weight: 600; color: var(--text-main); }
 .drawer-head p { margin: 2px 0 0; font-size: 12px; color: var(--text-muted); }
 .recon-drawer { width: min(760px, 100vw); }
+.org-bal-drawer { width: min(920px, 100vw); }
+.org-sum-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.only-pos-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-sub); cursor: pointer; user-select: none; white-space: nowrap; }
+.org-detail-btns { display: inline-flex; align-items: center; gap: 4px; }
 .drawer-body { flex: 1; overflow-y: auto; padding: 16px 20px 24px; display: flex; flex-direction: column; gap: 14px; }
 .eq-card {
   border: 1px solid var(--border);
@@ -1475,7 +1661,7 @@ onUnmounted(() => {
 .period-cell { white-space: nowrap; font-weight: 500; color: var(--text-sub); }
 @media (max-width: 768px) {
   .recon-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .eq-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .eq-grid, .org-sum-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .filter-search { max-width: none; width: 100%; }
   .date-ipt { width: calc(50% - 14px); min-width: 0; }
 }

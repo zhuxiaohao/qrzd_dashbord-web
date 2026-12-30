@@ -193,6 +193,15 @@ class TestReconciliation(unittest.TestCase):
         self.assertEqual(res["platform_fee_summary"]["frozen_amount"], 3.0)
         self.assertEqual(res["platform_fee_summary"]["paid_count"], 2)
         self.assertEqual(res["platform_fee_summary"]["pending_count"], 1)
+        self.assertEqual(res["kpi"]["orgs_with_balance"], 4)
+        org_map = {o["group_id"]: o for o in res["unwithdrawn_by_org"]}
+        self.assertEqual(org_map[20]["total_available"], 495.0)
+        self.assertEqual(org_map[10]["abc_available"], 291.0)
+        self.assertNotIn(0, org_map)
+        self.assertEqual(
+            round(sum(o["total_available"] for o in res["unwithdrawn_by_org"]), 2),
+            res["kpi"]["total_available"],
+        )
 
     def test_list_withdrawals_merges_status_and_masks_account(self):
         abc_rows = [
