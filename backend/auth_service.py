@@ -67,7 +67,7 @@ AUTH_UNAVAILABLE = "unavailable"    # 认证服务暂不可用（数据库异常
 class AuthUnavailableError(RuntimeError):
     """Token 复核期间数据库暂不可用（映射 HTTP 503，避免误踢全站用户）。"""
 
-# 权威菜单目录（19 个菜单键，沿用线上 App.vue 菜单名称）
+# 权威菜单目录（20 个菜单键，沿用线上 App.vue 菜单名称）
 MENU_CATALOG = [
     {"key": "dashboard", "label": "运营概览", "group": "analytics", "group_label": "数据分析"},
     {"key": "business", "label": "经营分析", "group": "analytics", "group_label": "数据分析"},
@@ -88,11 +88,12 @@ MENU_CATALOG = [
     {"key": "tax", "label": "税局报送", "group": "reports", "group_label": "报表与导出"},
     {"key": "detail", "label": "商户明细对账", "group": "reports", "group_label": "报表与导出"},
     {"key": "finance", "label": "财务对账导出", "group": "reports", "group_label": "报表与导出"},
+    {"key": "reconciliation", "label": "资金对账中心", "group": "reports", "group_label": "报表与导出"},
 ]
 
 ALL_MENU_KEYS = [m["key"] for m in MENU_CATALOG]
 _MENU_KEY_SET = set(ALL_MENU_KEYS)
-REPORT_MENU_KEYS = ("tax", "detail", "finance")
+REPORT_MENU_KEYS = ("tax", "detail", "finance", "reconciliation")
 _OPS_PRESET_KEYS = [m["key"] for m in MENU_CATALOG if m["key"] not in (*REPORT_MENU_KEYS, "users")]
 _FINANCE_PRESET_KEYS = list(REPORT_MENU_KEYS)
 _READONLY_PRESET_KEYS = ["dashboard", "business", "annual", "screen"]
@@ -798,6 +799,9 @@ _EXPORT_TOPIC_PAGES = {
     "school": {"school"},
     "silent_merchants": {"silent_merchants"},
     "silent-merchants": {"silent_merchants"},
+    "reconciliation": {"reconciliation"},
+    "reconciliation_withdrawals": {"reconciliation"},
+    "reconciliation-withdrawals": {"reconciliation"},
 }
 
 
@@ -834,6 +838,10 @@ def api_allowed(user: dict, method: str, path: str) -> bool:
     # 目标管理
     if path == "/api/targets" or path.startswith("/api/targets/"):
         return "targets" in pages
+
+    # 资金对账中心（纯只读）
+    if path.startswith("/api/reconciliation/"):
+        return m == "GET" and "reconciliation" in pages
 
     # 跟进记录：沉默商户 / 期满续订 / 支付转化 任一菜单可读写
     if path == "/api/ops/followups" or path.startswith("/api/ops/followups/"):

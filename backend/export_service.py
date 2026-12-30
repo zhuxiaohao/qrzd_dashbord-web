@@ -390,7 +390,7 @@ class ExportBusyError(RuntimeError):
     """导出并发信号量超时（映射 HTTP 429）。"""
 
 
-def build_export(topic, days=90, start=None, end=None, month=None, q="", channel="", level="", min_days=30):
+def build_export(topic, days=90, start=None, end=None, month=None, q="", channel="", level="", min_days=30, status="", group_id=None):
     norm_topic = str(topic or "").strip().lower().replace("-", "_")
     fn = _BUILDERS.get(norm_topic)
     if not fn:
@@ -407,6 +407,10 @@ def build_export(topic, days=90, start=None, end=None, month=None, q="", channel
             return fn(days_i, start=start, end=end, month=month)
         if norm_topic == "silent_merchants":
             return fn(days_i, start=start, end=end, q=q, channel=channel, level=level, min_days=min_days)
+        if norm_topic == "reconciliation":
+            return fn(channel=channel or "all", status=status or "all", q=q or "")
+        if norm_topic == "reconciliation_withdrawals":
+            return fn(group_id=group_id, channel=channel or "all", status=status or "all", q=q or "", start=start, end=end)
         return fn(days_i, start=start, end=end)
     finally:
         _EXPORT_SEMAPHORE.release()
@@ -513,3 +517,81 @@ def _build_annual(days=90, start=None, end=None):
 
 
 _BUILDERS["annual"] = _build_annual
+
+
+def _build_reconciliation(channel="all", status="all", q=""):
+    """组织渠道资金台账导出（全量累计分账口径，纯只读）。"""
+    import reconciliation_service
+    d = reconciliation_service.get_overview(channel=channel or "all", status=status or "all", q=q or "")
+    k = d["kpi"]
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "组织渠道资金台账"
+    headers = [
+        "组织ID", "组织名称", "渠道", "订单笔数", "收款总额(元)", "退款总额(元)",
+        "平台服务费(元)", "应结算净入账(元)", "已担保净入账(元)", "已提款总额(元)",
+        "在途冻结金额(元)", "账面可提余额(元)", "提款完成率(%)", "差异金额(元)", "对账状态", "差异说明",
+    ]
+    rows = [
+        [
+            r["group_id"], r["group_name"], r["channel_label"], r["order_count"],
+            r["gross_gmv"], r["refund_total"], r["platform_fee"], r["net_receivable"],
+            r["guaranteed_receivable"], r["paid_amount"], r["frozen_amount"],
+            r["available_balance"], r["payout_rate"], r["diff_amount"],
+            r["status_label"], r["diff_reason"],
+        ]
+        for r in d["items"]
+    ]
+    _style_sheet(ws, headers, rows)
+
+    ws2 = wb.create_sheet("资金汇总")
+    _style_sheet(ws2, ["指标", "数值"], [
+        ["口径说明", d["scope_label"]],
+        ["统计时间", d["as_of"]],
+        ["组织渠道数", d["total_rows"]],
+        ["订单笔数", k["total_orders"]],
+        ["累计应结算净入账(元)", k["total_receivable"]],
+        ["其中已担保净入账(元)", k["total_guaranteed"]],
+        ["累计已提款总额(元)", k["total_paid"]],
+        ["提款完成率(%)", k["payout_rate"]],
+        ["账面可提余额(元)", k["total_available"]],
+        ["在途冻结金额(元)", k["total_frozen"]],
+        ["在途笔数", k["frozen_count"]],
+        ["差异预警数", k["diff_group_count"]],
+        ["差异总额(元)", k["diff_total_amount"]],
+    ])
+    return _save(wb), f"资金对账台账_{_today_str()}.xlsx"
+
+
+def _build_reconciliation_withdrawals(group_id=None, channel="all", status="all", q="", start=None, end=None):
+    """组织提款记录明细导出（农行新版 + 连连，账号已脱敏）。"""
+    import reconciliation_service
+    rows_raw, truncated = reconciliation_service.list_withdrawals_all(
+        group_id=group_id, channel=channel or "all", status=status or "all", q=q or "", start=start, end=end,
+    )
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "提款记录明细"
+    headers = [
+        "提款单号", "提款时间", "组织ID", "组织名称", "渠道", "商户号",
+        "收款账号(脱敏)", "申请/订单额(元)", "实际打款额(元)", "手续费(元)",
+        "银行流水号", "原始状态", "汇总状态", "拒绝/失败原因",
+    ]
+    rows = [
+        [
+            r["withdraw_no"], r["created_at"], r["group_id"], r["group_name"],
+            r["channel_label"], r["merchant_no"], r["account_mask"],
+            r["draw_money"], r["actual_amount"], r["fee_amount"],
+            r["order_no"], r["raw_status_label"], r["status_label"], r["reason"],
+        ]
+        for r in rows_raw
+    ]
+    _style_sheet(ws, headers, rows)
+    if truncated:
+        ws2 = wb.create_sheet("说明")
+        _style_sheet(ws2, ["提示"], [[f"导出数据超过上限 {reconciliation_service.EXPORT_WITHDRAWALS_MAX_ROWS} 条，请缩小时间或渠道范围后重试。"]])
+    return _save(wb), f"提款记录明细_{_today_str()}.xlsx"
+
+
+_BUILDERS["reconciliation"] = _build_reconciliation
+_BUILDERS["reconciliation_withdrawals"] = _build_reconciliation_withdrawals

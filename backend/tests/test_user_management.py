@@ -31,8 +31,19 @@ class TestUserManagement(unittest.TestCase):
         self.admin_h = {"Authorization": f"Bearer {self.admin_tok}"}
 
     def test_menu_catalog_and_api_allowed_matrix(self):
-        self.assertEqual(len(auth_service.MENU_CATALOG), 19)
+        self.assertEqual(len(auth_service.MENU_CATALOG), 20)
         self.assertIn("users", auth_service.ALL_MENU_KEYS)
+        self.assertIn("reconciliation", auth_service.ALL_MENU_KEYS)
+        fin_preset = next(p["pages"] for p in auth_service.MENU_PRESETS if p["key"] == "finance")
+        self.assertIn("reconciliation", fin_preset)
+        rec_u = {"is_superadmin": False, "pages": ["reconciliation"]}
+        self.assertTrue(auth_service.api_allowed(rec_u, "GET", "/api/reconciliation/overview"))
+        self.assertTrue(auth_service.api_allowed(rec_u, "GET", "/api/reconciliation/withdrawals"))
+        self.assertTrue(auth_service.api_allowed(rec_u, "GET", "/api/reconciliation/groups/101"))
+        self.assertTrue(auth_service.api_allowed(rec_u, "GET", "/api/export/reconciliation"))
+        self.assertTrue(auth_service.api_allowed(rec_u, "GET", "/api/export/reconciliation-withdrawals"))
+        self.assertFalse(auth_service.api_allowed(rec_u, "POST", "/api/reconciliation/withdrawals"))
+        self.assertFalse(auth_service.api_allowed({"is_superadmin": False, "pages": ["dashboard"]}, "GET", "/api/reconciliation/overview"))
 
         # 仅授予 dashboard + business
         u = {"is_superadmin": False, "pages": ["dashboard", "business"]}

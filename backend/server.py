@@ -51,6 +51,7 @@ import user_service  # noqa: E402
 import export_service  # noqa: E402
 import audit_service  # noqa: E402
 import followup_service  # noqa: E402
+import reconciliation_service  # noqa: E402
 import dq as dq_mod  # noqa: E402
 import report_service  # noqa: E402
 import scheduler as scheduler_mod  # noqa: E402
@@ -1345,11 +1346,14 @@ def api_export(
     channel: Optional[str] = Query("", max_length=32),
     level: Optional[str] = Query("", max_length=32),
     min_days: int = Query(30, ge=1, le=3650),
+    status: Optional[str] = Query("", max_length=32),
+    group_id: Optional[int] = Query(None, ge=1),
 ):
     try:
         content, filename = export_service.build_export(
             topic, days=days, start=start, end=end, month=month,
             q=q or "", channel=channel or "", level=level or "", min_days=min_days,
+            status=status or "", group_id=group_id,
         )
     except ValueError as ex:
         raise HTTPException(status_code=400, detail=str(ex))
@@ -1588,6 +1592,70 @@ def api_ops_followups_history(
         raise HTTPException(status_code=400, detail=str(ex))
     except Exception:
         traceback.print_exc(); raise HTTPException(status_code=500, detail="跟进历史查询失败，请稍后重试")
+
+
+# ==============================================================================
+# 组织渠道资金对账中心（纯只读：农行新版 + 连连分账口径）
+# ==============================================================================
+@app.get("/api/reconciliation/overview")
+def api_reconciliation_overview(
+    channel: str = Query("all", max_length=16),
+    status: str = Query("all", max_length=16),
+    q: str = Query("", max_length=100),
+    sort_by: str = Query("available_balance", max_length=32),
+    sort_dir: str = Query("desc", max_length=8),
+    trend_months: int = Query(6, ge=1, le=24),
+):
+    """查询组织渠道资金台账汇总、KPI 与图表数据（全量累计分账口径）。"""
+    try:
+        return {"ok": True, "data": reconciliation_service.get_overview(
+            channel=channel, status=status, q=q, sort_by=sort_by, sort_dir=sort_dir, trend_months=trend_months,
+        )}
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
+    except Exception:
+        traceback.print_exc(); raise HTTPException(status_code=500, detail="资金对账汇总查询失败，请稍后重试")
+
+
+@app.get("/api/reconciliation/withdrawals")
+def api_reconciliation_withdrawals(
+    group_id: Optional[int] = Query(None, ge=1),
+    channel: str = Query("all", max_length=16),
+    status: str = Query("all", max_length=16),
+    q: str = Query("", max_length=100),
+    start: Optional[str] = Query(None, max_length=32),
+    end: Optional[str] = Query(None, max_length=32),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=200),
+):
+    """查询合并后的只读提款记录明细（农行新版 + 连连，账号脱敏）。"""
+    try:
+        return {"ok": True, "data": reconciliation_service.list_withdrawals(
+            group_id=group_id, channel=channel, status=status, q=q, start=start, end=end,
+            page=page, page_size=page_size,
+        )}
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
+    except Exception:
+        traceback.print_exc(); raise HTTPException(status_code=500, detail="提款记录查询失败，请稍后重试")
+
+
+@app.get("/api/reconciliation/groups/{group_id}")
+def api_reconciliation_group_detail(
+    group_id: int = Path(..., ge=0),
+    channel: str = Query(..., max_length=16),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=200),
+):
+    """查询指定组织+渠道的资金恒等式明细与提款流水（纯只读）。"""
+    try:
+        return {"ok": True, "data": reconciliation_service.get_group_channel_detail(
+            group_id=group_id, channel=channel, page=page, page_size=page_size,
+        )}
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
+    except Exception:
+        traceback.print_exc(); raise HTTPException(status_code=500, detail="组织对账明细查询失败，请稍后重试")
 
 
 @app.get("/api/analytics/alerts")
