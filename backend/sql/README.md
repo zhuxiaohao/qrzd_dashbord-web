@@ -32,3 +32,6 @@
 | `28_refresh_product_daily.sql` | 商品退款/年级日宽表近 7 天回溯刷新 | `scheduler.py` 每日 `02:00` + `:10/:40` |
 | `29_user_order_freq_snapshot.sql` | 用户下单次数分布快照表（all 与 30/90/365 天，秒开） | 首次建表后运行 `python3 backend/scheduler.py --once user_freq`，并由 `scheduler.py` 每日 `02:00` + 零点缺失补刷 |
 | `30_auth_users.sql` | 独立运营看板账号与菜单权限表（`TEXT` 存 JSON 权限列表，兼容 MySQL 5.6） | 首次上线执行（DDL） |
+| `31_recon_daily.sql` | 资金对账中心订单日宽表建表与历史全量回填（MySQL 5.6 兼容） | 首次上线执行（DDL+回填） |
+| `32_refresh_recon_full.sql` | 资金对账中心订单日宽表每日全量重刷（兜底跨月历史退款） | `scheduler.py` 每日 `02:00` |
+| `33_refresh_recon_recent.sql` | 资金对账中心订单日宽表当日+近7天增量刷新 | `scheduler.py` 每小时 `:05/:35` |

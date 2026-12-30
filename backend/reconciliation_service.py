@@ -198,10 +198,43 @@ def _cache_set(key, payload, ttl=_CACHE_TTL_SECONDS):
             _CACHE.popitem(last=False)
 
 
+def _probe_recon_daily(cur):
+    """探测对账订单日宽表是否可用；缺失(1146)或为空时回退实时 SQL。"""
+    try:
+        cur.execute("SELECT COUNT(*) AS row_cnt, MAX(updated_at) AS max_updated_at FROM qrzd_stats_recon_daily")
+        rows = cur.fetchall() or []
+        row = rows[0] if rows else {}
+        if int(row.get("row_cnt") or 0) > 0:
+            return True, _fmt_dt(row.get("max_updated_at"))
+        return False, ""
+    except Exception as ex:
+        code = ex.args[0] if getattr(ex, "args", None) else None
+        if code == 1146:
+            return False, ""
+        raise
+
+
 def _load_full_snapshot_uncached(trend_months):
-    """查询全量累计分账订单与双渠道提款汇总（仅只读 SQL）。"""
+    """查询全量累计分账订单与双渠道提款汇总（优先读日宽表，提款保持实时直查）。"""
     months = _month_keys(trend_months)
     month_start = _month_start_datetime(months[0])
+
+    sql_orders_wide = """
+        SELECT
+            d.group_id,
+            d.is_new_divide,
+            MAX(g.name) AS group_name,
+            SUM(d.order_count) AS order_count,
+            SUM(d.gross_gmv) AS gross_gmv,
+            SUM(d.refund_total) AS refund_total,
+            SUM(d.platform_fee) AS platform_fee,
+            SUM(d.net_receivable) AS net_receivable,
+            SUM(d.guaranteed_receivable) AS guaranteed_receivable
+        FROM qrzd_stats_recon_daily d
+        LEFT JOIN qrzd_admin_group g ON g.id = d.group_id
+        WHERE d.is_new_divide IN (0, 1, 2)
+        GROUP BY d.group_id, d.is_new_divide
+    """
 
     sql_orders = f"""
         SELECT
@@ -259,6 +292,17 @@ def _load_full_snapshot_uncached(trend_months):
         GROUP BY wd.group_id
     """
 
+    sql_trend_orders_wide = """
+        SELECT
+            DATE_FORMAT(d.stat_date, '%%Y-%%m') AS ym,
+            d.is_new_divide,
+            SUM(IFNULL(d.net_receivable, 0)) AS net_receivable
+        FROM qrzd_stats_recon_daily d
+        WHERE d.is_new_divide IN (1, 2)
+          AND d.stat_date >= %s
+        GROUP BY DATE_FORMAT(d.stat_date, '%%Y-%%m'), d.is_new_divide
+    """
+
     sql_trend_orders = f"""
         SELECT
             DATE_FORMAT(t.created_at, '%%Y-%%m') AS ym,
@@ -299,13 +343,14 @@ def _load_full_snapshot_uncached(trend_months):
     conn = core_service.get_db_connection(core_service.DB_CONFIG)
     try:
         with conn.cursor() as cur:
-            cur.execute(sql_orders)
+            use_wide, orders_updated_at = _probe_recon_daily(cur)
+            cur.execute(sql_orders_wide if use_wide else sql_orders)
             order_rows = cur.fetchall() or []
             cur.execute(sql_wd_abc)
             wd_abc_rows = cur.fetchall() or []
             cur.execute(sql_wd_llpay)
             wd_llpay_rows = cur.fetchall() or []
-            cur.execute(sql_trend_orders, (month_start,))
+            cur.execute(sql_trend_orders_wide if use_wide else sql_trend_orders, (month_start[:10] if use_wide else month_start,))
             trend_order_rows = cur.fetchall() or []
             cur.execute(sql_trend_abc, (month_start,))
             trend_abc_rows = cur.fetchall() or []
@@ -494,6 +539,8 @@ def _load_full_snapshot_uncached(trend_months):
         },
         "months": months,
         "trend_by_channel": trend_by_channel,
+        "data_source": "wide_table" if use_wide else "realtime",
+        "orders_updated_at": orders_updated_at,
         "as_of": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
     }
 
@@ -630,6 +677,8 @@ def get_overview(channel="all", status="all", q="", sort_by="available_balance",
 
     return {
         "as_of": snap["as_of"],
+        "data_source": snap.get("data_source", "realtime"),
+        "orders_updated_at": snap.get("orders_updated_at", ""),
         "scope_label": "全量累计（分账口径：农行新版 + 连连）",
         "filters": {"channel": ch, "status": st, "q": str(q or "").strip(), "sort_by": sb, "sort_dir": sd, "trend_months": tm},
         "kpi": {
@@ -922,9 +971,27 @@ def _period_sort_tuple(key, granularity):
 
 
 def _load_period_snapshot_uncached(granularity):
-    """按学期或自然年只读聚合各组织渠道订单总额与同期提款结算额。"""
+    """按学期或自然年只读聚合各组织渠道订单总额与同期提款结算额（优先读日宽表）。"""
     t_expr = _period_sql_expr("t.created_at", granularity)
+    d_expr = _period_sql_expr("d.stat_date", granularity)
     w_expr = _period_sql_expr("wd.created_at", granularity)
+
+    sql_orders_wide = f"""
+        SELECT
+            {d_expr} AS period_key,
+            d.group_id,
+            d.is_new_divide,
+            MAX(g.name) AS group_name,
+            SUM(d.order_count) AS order_count,
+            SUM(d.gross_gmv) AS gross_gmv,
+            SUM(d.refund_total) AS refund_total,
+            SUM(d.platform_fee) AS platform_fee,
+            SUM(d.net_receivable) AS net_receivable
+        FROM qrzd_stats_recon_daily d
+        LEFT JOIN qrzd_admin_group g ON g.id = d.group_id
+        WHERE d.is_new_divide IN (1, 2)
+        GROUP BY {d_expr}, d.group_id, d.is_new_divide
+    """
 
     sql_orders = f"""
         SELECT
@@ -981,7 +1048,8 @@ def _load_period_snapshot_uncached(granularity):
     conn = core_service.get_db_connection(core_service.DB_CONFIG)
     try:
         with conn.cursor() as cur:
-            cur.execute(sql_orders)
+            use_wide, orders_updated_at = _probe_recon_daily(cur)
+            cur.execute(sql_orders_wide if use_wide else sql_orders)
             order_rows = cur.fetchall() or []
             cur.execute(sql_wd_abc)
             wd_abc_rows = cur.fetchall() or []
@@ -1076,6 +1144,8 @@ def _load_period_snapshot_uncached(granularity):
     return {
         "granularity": granularity,
         "items": items,
+        "data_source": "wide_table" if use_wide else "realtime",
+        "orders_updated_at": orders_updated_at,
         "as_of": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
     }
 
@@ -1221,6 +1291,8 @@ def get_period_settlement(granularity="semester", period="all", channel="all", q
 
     return {
         "as_of": snap["as_of"],
+        "data_source": snap.get("data_source", "realtime"),
+        "orders_updated_at": snap.get("orders_updated_at", ""),
         "granularity": gran,
         "scope_label": "按发生时间对照：订单按订单创建时间归属学期/年份，已结算按提款单创建时间归属（跨期提款会导致当期净差额为正或负）",
         "available_periods": available_periods,

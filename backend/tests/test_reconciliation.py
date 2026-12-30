@@ -139,20 +139,23 @@ class TestReconciliation(unittest.TestCase):
                 "frozen_amount": Decimal("0.00"), "pending_count": 0, "paid_count": 1,
             },
         ]
-        conn, sqls, _ = _make_conn_with_results([orders, wd_abc, wd_llpay, [], [], []])
+        conn, sqls, _ = _make_conn_with_results([[], orders, wd_abc, wd_llpay, [], [], []])
         with patch.object(reconciliation_service.core_service, "get_db_connection", return_value=conn):
             res = reconciliation_service.get_overview()
 
-        # SQL 单次扫描同时分离旧版农行(0)参考汇总，趋势 SQL 仍限定分账口径(1,2)，且连连实付采用 draw_money
-        self.assertIn("is_new_divide IN (0, 1, 2)", sqls[0])
-        self.assertIn("is_new_divide IN (1, 2)", sqls[3])
-        self.assertIn("is_new_divide = 1", sqls[1])
-        self.assertIn("THEN IFNULL(wd.draw_money, 0) ELSE 0 END) AS paid_amount", sqls[2])
-        self.assertIn("THEN IFNULL(wd.reply_draw_money, IFNULL(wd.draw_money, 0)) ELSE 0 END) AS applied_paid_amount", sqls[2])
-        self.assertIn("SUM(IFNULL(wd.draw_money, 0)) AS paid_amount", sqls[5])
-        self.assertIn("draw_status IN (1, 2, 7, 8, 9, 10)", sqls[1])
+        # 宽表为空时自动回退实时 SQL：单次扫描分离旧版农行(0)，趋势仍限定分账(1,2)，连连实付采用 draw_money
+        self.assertEqual(res["data_source"], "realtime")
+        self.assertIn("qrzd_stats_recon_daily", sqls[0])
+        self.assertIn("is_new_divide IN (0, 1, 2)", sqls[1])
+        self.assertIn("qrzd_trade", sqls[1])
+        self.assertIn("is_new_divide IN (1, 2)", sqls[4])
+        self.assertIn("is_new_divide = 1", sqls[2])
+        self.assertIn("THEN IFNULL(wd.draw_money, 0) ELSE 0 END) AS paid_amount", sqls[3])
+        self.assertIn("THEN IFNULL(wd.reply_draw_money, IFNULL(wd.draw_money, 0)) ELSE 0 END) AS applied_paid_amount", sqls[3])
+        self.assertIn("SUM(IFNULL(wd.draw_money, 0)) AS paid_amount", sqls[6])
         self.assertIn("draw_status IN (1, 2, 7, 8, 9, 10)", sqls[2])
-        self.assertNotIn("qrzd_trade_divide", sqls[0])
+        self.assertIn("draw_status IN (1, 2, 7, 8, 9, 10)", sqls[3])
+        self.assertNotIn("qrzd_trade_divide", sqls[1])
 
         by_key = {(r["group_id"], r["channel"]): r for r in res["items"]}
         self.assertEqual(len(by_key), 5)
@@ -308,17 +311,20 @@ class TestReconciliation(unittest.TestCase):
                 "paid_count": 1, "pending_count": 0,
             },
         ]
-        conn, sqls, _ = _make_conn_with_results([orders, wd_abc, wd_llpay])
+        conn, sqls, _ = _make_conn_with_results([[{"row_cnt": 100, "max_updated_at": "2026-12-30 13:05:00"}], orders, wd_abc, wd_llpay])
         with patch.object(reconciliation_service.core_service, "get_db_connection", return_value=conn):
             res = reconciliation_service.get_period_settlement(granularity="semester")
 
-        # 确认 SQL 含零日期守卫与正确学期划分
-        self.assertIn("< '2020-01-01' THEN '未知时间'", sqls[0])
-        self.assertIn("MONTH(t.created_at) = 1 THEN CONCAT(YEAR(t.created_at) - 1, ' 秋季')", sqls[0])
-        self.assertIn("is_new_divide IN (1, 2)", sqls[0])
-        self.assertIn("is_new_divide = 1", sqls[1])
-        self.assertIn("THEN IFNULL(wd.draw_money, 0) ELSE 0 END) AS paid_amount", sqls[2])
-        self.assertNotIn("reply_draw_money", sqls[2])
+        # 确认宽表可用时走 qrzd_stats_recon_daily，含零日期守卫与正确学期划分
+        self.assertEqual(res["data_source"], "wide_table")
+        self.assertEqual(res["orders_updated_at"], "2026-12-30 13:05:00")
+        self.assertIn("qrzd_stats_recon_daily", sqls[1])
+        self.assertIn("< '2020-01-01' THEN '未知时间'", sqls[1])
+        self.assertIn("MONTH(d.stat_date) = 1 THEN CONCAT(YEAR(d.stat_date) - 1, ' 秋季')", sqls[1])
+        self.assertIn("is_new_divide IN (1, 2)", sqls[1])
+        self.assertIn("is_new_divide = 1", sqls[2])
+        self.assertIn("THEN IFNULL(wd.draw_money, 0) ELSE 0 END) AS paid_amount", sqls[3])
+        self.assertNotIn("reply_draw_money", sqls[3])
 
         # 排序应为 2026 秋季 -> 2025 秋季 -> 未知时间
         self.assertEqual([p["period_key"] for p in res["period_totals"]], ["2026 秋季", "2025 秋季", "未知时间"])
@@ -362,7 +368,7 @@ class TestReconciliation(unittest.TestCase):
             }
             for i in range(1, 6)
         ]
-        conn, _, _ = _make_conn_with_results([orders, [], [], [], [], []])
+        conn, _, _ = _make_conn_with_results([[], orders, [], [], [], [], []])
         with patch.object(reconciliation_service.core_service, "get_db_connection", return_value=conn):
             p1 = reconciliation_service.get_overview(page=1, page_size=2)
             p_last = reconciliation_service.get_overview(page=99, page_size=2)
@@ -375,6 +381,29 @@ class TestReconciliation(unittest.TestCase):
         self.assertEqual(p_last["page"], 3)
         self.assertEqual(len(p_last["items"]), 1)
         self.assertEqual(len(all_rows["items"]), 5)
+
+    def test_wide_table_missing_1146_falls_back_to_realtime(self):
+        cur = MagicMock()
+        cur.__enter__.return_value = cur
+        executed = []
+        seq = {"i": 0}
+
+        def _exec(sql, params=None):
+            executed.append(sql)
+            if seq["i"] == 0:
+                seq["i"] += 1
+                raise Exception(1146, "Table 'qrzd.qrzd_stats_recon_daily' doesn't exist")
+            seq["i"] += 1
+
+        cur.execute.side_effect = _exec
+        cur.fetchall.return_value = []
+        conn = MagicMock()
+        conn.cursor.return_value = cur
+        with patch.object(reconciliation_service.core_service, "get_db_connection", return_value=conn):
+            res = reconciliation_service.get_overview()
+        self.assertEqual(res["data_source"], "realtime")
+        self.assertEqual(res["orders_updated_at"], "")
+        self.assertIn("qrzd_trade", executed[1])
 
 
 if __name__ == "__main__":

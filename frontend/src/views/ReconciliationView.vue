@@ -646,7 +646,7 @@ onUnmounted(() => {
       <div class="recon-head-info">
         <span class="rl"><Icon name="wallet" :size="15" />资金对账中心</span>
         <span class="scope-pill">分账口径 · 全量累计</span>
-        <span class="range-period mono">{{ data?.as_of ? `更新于 ${data.as_of}` : '农行新版 + 连连分账（已剔除旧版农行）' }}</span>
+        <span class="range-period mono">{{ data?.orders_updated_at ? `订单宽表 ${data.orders_updated_at} · 提款实时` : (data?.as_of ? `实时查询 ${data.as_of}` : '农行新版 + 连连分账（已剔除旧版农行）') }}</span>
       </div>
       <div class="range-actions">
         <button type="button" class="btn-outline" :disabled="loading || wdLoading || perLoading" @click="refreshAll">

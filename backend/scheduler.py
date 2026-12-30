@@ -213,6 +213,11 @@ def _record(name, group="refresh"):
                     _persist_state(name, _status[name])
                 if not db_lock_name or got_db_lock:
                     stats_service.clear_cache()
+                    try:
+                        import reconciliation_service
+                        reconciliation_service.clear_cache()
+                    except Exception:
+                        pass
         return inner
     return wrapper
 
@@ -232,6 +237,7 @@ def run_daily_refresh():
         ("20_refresh_own_magazine_daily.sql", lambda: _run_sql_file("20_refresh_own_magazine_daily.sql")),
         ("22_refresh_item_sales_daily.sql", lambda: _run_sql_file("22_refresh_item_sales_daily.sql")),
         ("28_refresh_product_daily.sql", lambda: _run_sql_file("28_refresh_product_daily.sql")),
+        ("32_refresh_recon_full.sql", lambda: _run_sql_file("32_refresh_recon_full.sql")),
         ("write_semester_retention_snapshot", lambda: stats_service.write_semester_retention_snapshot(8)),
         ("write_user_period_snapshots", lambda: stats_service.write_user_period_snapshots()),
         ("write_product_period_snapshots", lambda: stats_service.write_product_period_snapshots()),
@@ -285,6 +291,11 @@ def run_today_refresh():
     except Exception as ex:
         traceback.print_exc()
         partial_errors.append(f"ensure_user_freq_snapshots_today: {ex}")
+    try:
+        n += _run_sql_file("33_refresh_recon_recent.sql")
+    except Exception as ex:
+        traceback.print_exc()
+        partial_errors.append(f"33_refresh_recon_recent.sql: {ex}")
     if partial_errors:
         return {"statements": n, "partial_errors": partial_errors}
     return n
@@ -493,7 +504,7 @@ def status():
 
 def main():
     ap = argparse.ArgumentParser(description="QRZD 定时任务 Worker / 手动触发")
-    ap.add_argument("--once", choices=["daily", "today", "repair", "weekly", "monthly", "preg", "rfm", "product_snap", "user_freq"],
+    ap.add_argument("--once", choices=["daily", "today", "repair", "weekly", "monthly", "preg", "rfm", "product_snap", "user_freq", "recon_full", "recon_recent"],
                     help="立即执行一次指定任务后退出")
     args = ap.parse_args()
     if args.once:
@@ -507,6 +518,8 @@ def main():
             "rfm": lambda: stats_service.write_rfm_snapshot(),
             "product_snap": lambda: stats_service.write_product_period_snapshots(),
             "user_freq": lambda: stats_service.write_user_freq_snapshots(),
+            "recon_full": lambda: _run_sql_file("32_refresh_recon_full.sql"),
+            "recon_recent": lambda: _run_sql_file("33_refresh_recon_recent.sql"),
         }[args.once]
         res = fn()
         key_map = {
