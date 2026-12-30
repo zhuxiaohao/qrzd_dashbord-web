@@ -97,7 +97,7 @@ class TestReconciliation(unittest.TestCase):
                 "platform_fee": Decimal("1.00"), "net_receivable": Decimal("99.00"),
                 "guaranteed_receivable": Decimal("99.00"),
             },
-            # 4) 连连：实付差额 >= 0.02，应标记 diff
+            # 4) 连连：凑单尾差 >= 0.02（实际打款高于申请额），仅作信息展示，不误报 diff
             {
                 "group_id": 40, "is_new_divide": 2, "group_name": "丁组织",
                 "order_count": 2, "gross_gmv": Decimal("200.00"), "refund_total": Decimal("0.00"),
@@ -127,7 +127,7 @@ class TestReconciliation(unittest.TestCase):
             },
             {
                 "group_id": 40, "group_name": "丁组织", "wd_group_name": "丁组织",
-                "paid_amount": Decimal("190.00"), "applied_paid_amount": Decimal("195.00"),
+                "paid_amount": Decimal("195.00"), "applied_paid_amount": Decimal("190.00"),
                 "reply_diff": Decimal("5.00"), "llpay_fee_total": Decimal("1.00"),
                 "frozen_amount": Decimal("0.00"), "pending_count": 0, "paid_count": 1,
             },
@@ -136,10 +136,12 @@ class TestReconciliation(unittest.TestCase):
         with patch.object(reconciliation_service.core_service, "get_db_connection", return_value=conn):
             res = reconciliation_service.get_overview()
 
-        # SQL 必须限定分账口径并排除旧版农行(0)
+        # SQL 必须限定分账口径并排除旧版农行(0)，且连连实付采用 draw_money
         self.assertIn("is_new_divide IN (1, 2)", sqls[0])
         self.assertIn("is_new_divide = 1", sqls[1])
-        self.assertIn("reply_draw_money", sqls[2])
+        self.assertIn("THEN IFNULL(wd.draw_money, 0) ELSE 0 END) AS paid_amount", sqls[2])
+        self.assertIn("THEN IFNULL(wd.reply_draw_money, IFNULL(wd.draw_money, 0)) ELSE 0 END) AS applied_paid_amount", sqls[2])
+        self.assertIn("SUM(IFNULL(wd.draw_money, 0)) AS paid_amount", sqls[5])
         self.assertIn("draw_status IN (1, 2, 7, 8, 9, 10)", sqls[1])
         self.assertIn("draw_status IN (1, 2, 7, 8, 9, 10)", sqls[2])
         self.assertNotIn("qrzd_trade_divide", sqls[0])
@@ -151,14 +153,15 @@ class TestReconciliation(unittest.TestCase):
         self.assertEqual(by_key[(20, "llpay")]["available_balance"], 495.0)
         self.assertEqual(by_key[(20, "llpay")]["status"], "balanced")
         self.assertEqual(by_key[(30, "llpay")]["status"], "balanced")  # 0.01 舍入差不误报
-        self.assertEqual(by_key[(40, "llpay")]["status"], "diff")
-        self.assertEqual(by_key[(40, "llpay")]["diff_amount"], 5.0)
+        self.assertEqual(by_key[(40, "llpay")]["status"], "balanced")  # 凑单尾差不误报 diff
+        self.assertEqual(by_key[(40, "llpay")]["reply_diff"], 5.0)
+        self.assertEqual(by_key[(40, "llpay")]["diff_amount"], 0.0)
         self.assertEqual(by_key[(50, "abc")]["group_name"], "戊组织")
         self.assertEqual(by_key[(50, "abc")]["status"], "diff")
         self.assertEqual(by_key[(50, "abc")]["available_balance"], -50.0)
-        self.assertEqual(res["kpi"]["diff_group_count"], 2)
+        self.assertEqual(res["kpi"]["diff_group_count"], 1)
         self.assertEqual(res["kpi"]["total_receivable"], 1683.0)
-        self.assertEqual(res["kpi"]["total_paid"], 838.99)
+        self.assertEqual(res["kpi"]["total_paid"], 843.99)
         self.assertEqual(res["kpi"]["total_frozen"], 100.0)
 
     def test_list_withdrawals_merges_status_and_masks_account(self):
@@ -182,7 +185,7 @@ class TestReconciliation(unittest.TestCase):
             {
                 "id": 3, "withdraw_no": "L1", "created_at": "2026-12-21 10:00:00", "updated_at": "2026-12-21 12:00:00",
                 "group_id": 20, "group_name": "乙组织", "merchant_no": "weixiao_8", "account": "621483000011119999",
-                "account_name": "乙", "bank_name": "招行", "draw_money": Decimal("200.00"), "actual_amount": Decimal("198.00"),
+                "account_name": "乙", "bank_name": "招行", "draw_money": Decimal("198.00"), "actual_amount": Decimal("200.00"),
                 "fee_amount": Decimal("1.50"), "is_transfer": 1, "order_no": "LL1", "draw_status": 3,
                 "refuse_reason": "", "fail_reason": "",
             },
@@ -193,10 +196,11 @@ class TestReconciliation(unittest.TestCase):
 
         self.assertEqual(res["total"], 3)
         self.assertEqual([r["withdraw_no"] for r in res["items"]], ["L1", "A1", "A2"])
-        # 连连 L1: 已打款、实付 198、差额 2、脱敏账号
+        # 连连 L1: 已打款、申请 198、实际打款(getDrawMoney) 200、凑单尾差 2、脱敏账号
         l1 = res["items"][0]
         self.assertEqual(l1["status"], "paid")
-        self.assertEqual(l1["actual_amount"], 198.0)
+        self.assertEqual(l1["draw_money"], 198.0)
+        self.assertEqual(l1["actual_amount"], 200.0)
         self.assertEqual(l1["reply_diff"], 2.0)
         self.assertEqual(l1["account_mask"], "6214 **** **** 9999")
         # 农行 A1: draw_status=8 (内部记账中) 必须归入 processing（冻结）
@@ -207,7 +211,8 @@ class TestReconciliation(unittest.TestCase):
         a2 = res["items"][2]
         self.assertEqual(a2["status"], "closed")
         self.assertEqual(a2["reason"], "资料不齐")
-        self.assertIn("IFNULL(wd.reply_draw_money, wd.draw_money)", sqls[1])
+        self.assertIn("IFNULL(wd.reply_draw_money, IFNULL(wd.draw_money, 0)) AS draw_money", sqls[1])
+        self.assertIn("IFNULL(wd.draw_money, 0) AS actual_amount", sqls[1])
 
     def test_validation_and_rbac_403_and_overlong_query(self):
         with self.assertRaises(ValueError):
@@ -260,6 +265,101 @@ class TestReconciliation(unittest.TestCase):
         self.assertTrue(fname2.endswith(".xlsx"))
         wb2 = load_workbook(io.BytesIO(buf2))
         self.assertIn("提款记录明细", wb2.sheetnames)
+
+    def test_period_settlement_semester_year_zero_date_and_export(self):
+        orders = [
+            {
+                "period_key": "2026 秋季", "group_id": 10, "is_new_divide": 1, "group_name": "甲组织",
+                "order_count": 2, "gross_gmv": Decimal("1000.00"), "refund_total": Decimal("0.00"),
+                "platform_fee": Decimal("10.00"), "net_receivable": Decimal("990.00"),
+            },
+            {
+                "period_key": "2025 秋季", "group_id": 10, "is_new_divide": 1, "group_name": "甲组织",
+                "order_count": 1, "gross_gmv": Decimal("500.00"), "refund_total": Decimal("0.00"),
+                "platform_fee": Decimal("5.00"), "net_receivable": Decimal("495.00"),
+            },
+        ]
+        wd_abc = [
+            {
+                "period_key": "2026 秋季", "group_id": 10, "group_name": "甲组织", "wd_group_name": "甲组织",
+                "paid_amount": Decimal("600.00"), "frozen_amount": Decimal("100.00"),
+                "paid_count": 1, "pending_count": 1,
+            },
+        ]
+        wd_llpay = [
+            {
+                "period_key": "未知时间", "group_id": 20, "group_name": "乙组织", "wd_group_name": "乙组织",
+                "paid_amount": Decimal("50.00"), "frozen_amount": Decimal("0.00"),
+                "paid_count": 1, "pending_count": 0,
+            },
+        ]
+        conn, sqls, _ = _make_conn_with_results([orders, wd_abc, wd_llpay])
+        with patch.object(reconciliation_service.core_service, "get_db_connection", return_value=conn):
+            res = reconciliation_service.get_period_settlement(granularity="semester")
+
+        # 确认 SQL 含零日期守卫与正确学期划分
+        self.assertIn("< '2020-01-01' THEN '未知时间'", sqls[0])
+        self.assertIn("MONTH(t.created_at) = 1 THEN CONCAT(YEAR(t.created_at) - 1, ' 秋季')", sqls[0])
+        self.assertIn("is_new_divide IN (1, 2)", sqls[0])
+        self.assertIn("is_new_divide = 1", sqls[1])
+        self.assertIn("THEN IFNULL(wd.draw_money, 0) ELSE 0 END) AS paid_amount", sqls[2])
+        self.assertNotIn("reply_draw_money", sqls[2])
+
+        # 排序应为 2026 秋季 -> 2025 秋季 -> 未知时间
+        self.assertEqual([p["period_key"] for p in res["period_totals"]], ["2026 秋季", "2025 秋季", "未知时间"])
+        self.assertEqual(res["kpi"]["gross_gmv"], 1500.0)
+        self.assertEqual(res["kpi"]["net_receivable"], 1485.0)
+        self.assertEqual(res["kpi"]["paid_amount"], 650.0)
+        self.assertEqual(res["kpi"]["frozen_amount"], 100.0)
+        self.assertEqual(res["kpi"]["net_diff"], 735.0)
+
+        # 校验单学期过滤、后端分页与非法参数
+        res_2026 = reconciliation_service.get_period_settlement(granularity="semester", period="2026 秋季")
+        self.assertEqual(res_2026["total_rows"], 1)
+        self.assertEqual(res_2026["items"][0]["net_diff"], 290.0)
+        res_paged = reconciliation_service.get_period_settlement(granularity="semester", page=1, page_size=2)
+        self.assertEqual(res_paged["total_rows"], 3)
+        self.assertEqual(len(res_paged["items"]), 2)
+        self.assertEqual(res_paged["kpi"]["gross_gmv"], 1500.0)
+        res_clamped = reconciliation_service.get_period_settlement(granularity="semester", page=99, page_size=2)
+        self.assertEqual(res_clamped["page"], 2)
+        self.assertEqual(len(res_clamped["items"]), 1)
+        with self.assertRaises(ValueError):
+            reconciliation_service.get_period_settlement(granularity="quarter")
+        r_bad = self.client.get("/api/reconciliation/periods?granularity=week", headers=self.admin_h)
+        self.assertEqual(r_bad.status_code, 400)
+
+        # 校验导出别名 reconciliation-periods
+        with patch.object(reconciliation_service, "get_period_settlement", return_value=res):
+            buf3, fname3 = export_service.build_export("reconciliation-periods", granularity="semester")
+        self.assertTrue(fname3.endswith(".xlsx"))
+        wb3 = load_workbook(io.BytesIO(buf3))
+        self.assertIn("学期汇总", wb3.sheetnames)
+        self.assertIn("组织渠道周期明细", wb3.sheetnames)
+
+    def test_overview_backend_pagination(self):
+        orders = [
+            {
+                "group_id": i, "is_new_divide": 1, "group_name": f"组织{i}",
+                "order_count": 1, "gross_gmv": Decimal("100.00"), "refund_total": Decimal("0.00"),
+                "platform_fee": Decimal("1.00"), "net_receivable": Decimal("99.00"),
+                "guaranteed_receivable": Decimal("99.00"),
+            }
+            for i in range(1, 6)
+        ]
+        conn, _, _ = _make_conn_with_results([orders, [], [], [], [], []])
+        with patch.object(reconciliation_service.core_service, "get_db_connection", return_value=conn):
+            p1 = reconciliation_service.get_overview(page=1, page_size=2)
+            p_last = reconciliation_service.get_overview(page=99, page_size=2)
+            all_rows = reconciliation_service.get_overview()
+        self.assertEqual(p1["total_rows"], 5)
+        self.assertEqual(len(p1["items"]), 2)
+        self.assertEqual(p1["page"], 1)
+        self.assertEqual(p1["page_size"], 2)
+        self.assertEqual(p1["kpi"]["total_receivable"], 495.0)
+        self.assertEqual(p_last["page"], 3)
+        self.assertEqual(len(p_last["items"]), 1)
+        self.assertEqual(len(all_rows["items"]), 5)
 
 
 if __name__ == "__main__":

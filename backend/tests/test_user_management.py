@@ -40,8 +40,10 @@ class TestUserManagement(unittest.TestCase):
         self.assertTrue(auth_service.api_allowed(rec_u, "GET", "/api/reconciliation/overview"))
         self.assertTrue(auth_service.api_allowed(rec_u, "GET", "/api/reconciliation/withdrawals"))
         self.assertTrue(auth_service.api_allowed(rec_u, "GET", "/api/reconciliation/groups/101"))
+        self.assertTrue(auth_service.api_allowed(rec_u, "GET", "/api/reconciliation/periods"))
         self.assertTrue(auth_service.api_allowed(rec_u, "GET", "/api/export/reconciliation"))
         self.assertTrue(auth_service.api_allowed(rec_u, "GET", "/api/export/reconciliation-withdrawals"))
+        self.assertTrue(auth_service.api_allowed(rec_u, "GET", "/api/export/reconciliation-periods"))
         self.assertFalse(auth_service.api_allowed(rec_u, "POST", "/api/reconciliation/withdrawals"))
         self.assertFalse(auth_service.api_allowed({"is_superadmin": False, "pages": ["dashboard"]}, "GET", "/api/reconciliation/overview"))
 

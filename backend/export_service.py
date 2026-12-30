@@ -390,7 +390,7 @@ class ExportBusyError(RuntimeError):
     """导出并发信号量超时（映射 HTTP 429）。"""
 
 
-def build_export(topic, days=90, start=None, end=None, month=None, q="", channel="", level="", min_days=30, status="", group_id=None):
+def build_export(topic, days=90, start=None, end=None, month=None, q="", channel="", level="", min_days=30, status="", group_id=None, granularity="semester", period="all"):
     norm_topic = str(topic or "").strip().lower().replace("-", "_")
     fn = _BUILDERS.get(norm_topic)
     if not fn:
@@ -411,6 +411,8 @@ def build_export(topic, days=90, start=None, end=None, month=None, q="", channel
             return fn(channel=channel or "all", status=status or "all", q=q or "")
         if norm_topic == "reconciliation_withdrawals":
             return fn(group_id=group_id, channel=channel or "all", status=status or "all", q=q or "", start=start, end=end)
+        if norm_topic == "reconciliation_periods":
+            return fn(granularity=granularity or "semester", period=period or "all", channel=channel or "all", q=q or "")
         return fn(days_i, start=start, end=end)
     finally:
         _EXPORT_SEMAPHORE.release()
@@ -595,3 +597,46 @@ def _build_reconciliation_withdrawals(group_id=None, channel="all", status="all"
 
 _BUILDERS["reconciliation"] = _build_reconciliation
 _BUILDERS["reconciliation_withdrawals"] = _build_reconciliation_withdrawals
+
+
+def _build_reconciliation_periods(granularity="semester", period="all", channel="all", q=""):
+    """每学期 / 每年组织渠道结算汇总导出（纯只读分账口径）。"""
+    import reconciliation_service
+    d = reconciliation_service.get_period_settlement(
+        granularity=granularity or "semester", period=period or "all", channel=channel or "all", q=q or "",
+    )
+    label = "学期" if d["granularity"] == "semester" else "年度"
+    wb = Workbook()
+    ws = wb.active
+    ws.title = f"{label}汇总"
+    _style_sheet(
+        ws,
+        ["周期", "组织渠道数", "订单笔数", "订单总金额GMV(元)", "退款总额(元)", "平台服务费(元)",
+         "应结算净入账(元)", "当期已结算(元)", "在途冻结(元)", "当期净差额(元)", "当期结算率(%)"],
+        [
+            [
+                r["period_label"], r["group_count"], r["order_count"], r["gross_gmv"],
+                r["refund_total"], r["platform_fee"], r["net_receivable"],
+                r["paid_amount"], r["frozen_amount"], r["net_diff"], r["payout_rate"],
+            ]
+            for r in d["period_totals"]
+        ],
+    )
+    ws2 = wb.create_sheet("组织渠道周期明细")
+    _style_sheet(
+        ws2,
+        ["周期", "组织ID", "组织名称", "渠道", "订单笔数", "订单总金额GMV(元)", "退款总额(元)",
+         "平台服务费(元)", "应结算净入账(元)", "当期已结算(元)", "在途冻结(元)", "当期净差额(元)", "当期结算率(%)"],
+        [
+            [
+                r["period_label"], r["group_id"], r["group_name"], r["channel_label"],
+                r["order_count"], r["gross_gmv"], r["refund_total"], r["platform_fee"],
+                r["net_receivable"], r["paid_amount"], r["frozen_amount"], r["net_diff"], r["payout_rate"],
+            ]
+            for r in d["items"]
+        ],
+    )
+    return _save(wb), f"资金对账_{label}结算_{_today_str()}.xlsx"
+
+
+_BUILDERS["reconciliation_periods"] = _build_reconciliation_periods

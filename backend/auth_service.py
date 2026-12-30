@@ -802,6 +802,8 @@ _EXPORT_TOPIC_PAGES = {
     "reconciliation": {"reconciliation"},
     "reconciliation_withdrawals": {"reconciliation"},
     "reconciliation-withdrawals": {"reconciliation"},
+    "reconciliation_periods": {"reconciliation"},
+    "reconciliation-periods": {"reconciliation"},
 }
 
 

@@ -833,16 +833,16 @@ export function buildApiMock(pathname, method = 'GET', body = null) {
       platform_fee: 898,
       net_receivable: 88902,
       guaranteed_receivable: 84000,
-      paid_amount: 90100,
-      applied_paid_amount: 90200,
+      paid_amount: 90200,
+      applied_paid_amount: 90100,
       frozen_amount: 0,
-      available_balance: -1198,
+      available_balance: -1298,
       pending_count: 0,
       paid_count: 3,
       reply_diff: 100,
       llpay_fee_total: 68,
-      diff_amount: -1198,
-      diff_reason: '账面余额为负（¥-1198.00），可能存在超提或提款后退款；连连申请与实付存在差额（¥100.00）',
+      diff_amount: -1298,
+      diff_reason: '账面余额为负（¥-1298.00），可能存在超提或提款后退款',
       payout_rate: 101.35,
       status: 'diff',
       status_label: '差异预警'
@@ -889,8 +889,8 @@ export function buildApiMock(pathname, method = 'GET', body = null) {
       account_mask: '6222 **** **** 1024',
       account_name: '浙江示范教材发行中心',
       bank_name: '中国工商银行',
-      draw_money: 90200,
-      actual_amount: 90100,
+      draw_money: 90100,
+      actual_amount: 90200,
       reply_diff: 100,
       fee_amount: 68,
       is_transfer: 1,
@@ -954,6 +954,78 @@ export function buildApiMock(pathname, method = 'GET', body = null) {
         as_of: '2026-12-30 11:00:00',
         summary: reconItems[0],
         withdrawals: { items: reconWithdrawals, total: reconWithdrawals.length, page: 1, page_size: 20 }
+      }
+    }
+  }
+  if (pathname === '/api/reconciliation/periods') {
+    const periodItems = [
+      {
+        period_key: '2026 秋季',
+        period_label: '2026 秋季',
+        group_id: 101,
+        group_name: LONG_MERCHANT,
+        channel: 'abc',
+        channel_label: '农行新版',
+        order_count: 1120,
+        gross_gmv: 210000,
+        refund_total: 2600,
+        platform_fee: 2074,
+        net_receivable: 205326,
+        paid_amount: 160000,
+        frozen_amount: 18000,
+        net_diff: 27326,
+        payout_rate: 77.93,
+        paid_count: 4,
+        pending_count: 1
+      },
+      {
+        period_key: '2026 春季',
+        period_label: '2026 春季',
+        group_id: 102,
+        group_name: '杭州经纬图书有限公司',
+        channel: 'llpay',
+        channel_label: '连连支付',
+        order_count: 960,
+        gross_gmv: 180000,
+        refund_total: 1500,
+        platform_fee: 1785,
+        net_receivable: 176715,
+        paid_amount: 176715,
+        frozen_amount: 0,
+        net_diff: 0,
+        payout_rate: 100,
+        paid_count: 4,
+        pending_count: 0
+      }
+    ]
+    return {
+      ok: true,
+      data: {
+        as_of: '2026-12-30 11:00:00',
+        granularity: 'semester',
+        scope_label: '按发生时间对照：订单按订单创建时间归属学期/年份，已结算按提款单创建时间归属（跨期提款会导致当期净差额为正或负）',
+        available_periods: [
+          { key: '2026 秋季', label: '2026 秋季' },
+          { key: '2026 春季', label: '2026 春季' }
+        ],
+        period_totals: [
+          {
+            period_key: '2026 秋季', period_label: '2026 秋季', group_count: 1, order_count: 1120,
+            gross_gmv: 210000, refund_total: 2600, platform_fee: 2074, net_receivable: 205326,
+            paid_amount: 160000, frozen_amount: 18000, net_diff: 27326, payout_rate: 77.93, paid_count: 4, pending_count: 1
+          },
+          {
+            period_key: '2026 春季', period_label: '2026 春季', group_count: 1, order_count: 960,
+            gross_gmv: 180000, refund_total: 1500, platform_fee: 1785, net_receivable: 176715,
+            paid_amount: 176715, frozen_amount: 0, net_diff: 0, payout_rate: 100, paid_count: 4, pending_count: 0
+          }
+        ],
+        kpi: {
+          gross_gmv: 390000, net_receivable: 382041, paid_amount: 336715,
+          frozen_amount: 18000, net_diff: 27326, order_count: 2080, payout_rate: 88.14
+        },
+        items: periodItems,
+        total_rows: periodItems.length
       }
     }
   }

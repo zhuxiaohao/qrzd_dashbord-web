@@ -27,6 +27,8 @@ const appliedQ = ref('')
 const sortBy = ref('available_balance')
 const sortDir = ref('desc')
 const trendMonths = ref(6)
+const ledgerPage = ref(1)
+const ledgerPageSize = ref(20)
 
 const wdLoading = ref(false)
 const wdError = ref('')
@@ -43,6 +45,19 @@ const wdDateError = ref('')
 const wdPage = ref(1)
 const wdPageSize = ref(20)
 
+const perLoading = ref(false)
+const perError = ref('')
+const perData = ref(null)
+const perGranularity = ref('semester')
+const perSelected = ref('all')
+const perChannel = ref('all')
+const perQ = ref('')
+const perAppliedQ = ref('')
+const perSortBy = ref('gross_gmv')
+const perSortDir = ref('desc')
+const perPage = ref(1)
+const perPageSize = ref(20)
+
 const drawerOpen = ref(false)
 const drawerLoading = ref(false)
 const drawerError = ref('')
@@ -56,6 +71,8 @@ let overviewSeq = 0
 let overviewCtrl = null
 let wdSeq = 0
 let wdCtrl = null
+let perSeq = 0
+let perCtrl = null
 let drawerSeq = 0
 let drawerCtrl = null
 let unmounted = false
@@ -91,11 +108,40 @@ const SORT_OPTIONS = [
   { value: 'diff_amount', label: '差异金额' },
   { value: 'order_count', label: '订单笔数' }
 ]
+const PERIOD_SORT_OPTIONS = [
+  { value: 'gross_gmv', label: '订单总金额(GMV)' },
+  { value: 'net_receivable', label: '应结算净入账' },
+  { value: 'paid_amount', label: '当期已结算' },
+  { value: 'frozen_amount', label: '在途冻结' },
+  { value: 'net_diff', label: '当期净差额' },
+  { value: 'payout_rate', label: '结算率' },
+  { value: 'order_count', label: '订单笔数' }
+]
 
 const kpi = computed(() => data.value?.kpi || {})
 const rows = computed(() => data.value?.items || [])
+const ledgerTotal = computed(() => Number(data.value?.total_rows ?? rows.value.length))
+const ledgerTotalPages = computed(() => Math.max(1, Math.ceil(ledgerTotal.value / ledgerPageSize.value)))
+const perRows = computed(() => perData.value?.items || [])
+const perTotal = computed(() => Number(perData.value?.total_rows ?? perRows.value.length))
+const perTotalPages = computed(() => Math.max(1, Math.ceil(perTotal.value / perPageSize.value)))
 const wdTotalPages = computed(() => Math.max(1, Math.ceil((wdData.value.total || 0) / wdPageSize.value)))
 const drawerTotalPages = computed(() => Math.max(1, Math.ceil((drawerData.value?.withdrawals?.total || 0) / 20)))
+
+function buildPageList(cur, total) {
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1)
+  const list = [1]
+  const start = Math.max(2, cur - 1)
+  const end = Math.min(total - 1, cur + 1)
+  if (start > 2) list.push('…')
+  for (let i = start; i <= end; i += 1) list.push(i)
+  if (end < total - 1) list.push('…')
+  list.push(total)
+  return list
+}
+const ledgerPages = computed(() => buildPageList(ledgerPage.value, ledgerTotalPages.value))
+const wdPages = computed(() => buildPageList(wdPage.value, wdTotalPages.value))
+const perPages = computed(() => buildPageList(perPage.value, perTotalPages.value))
 
 function buildOverviewParams() {
   return {
@@ -104,7 +150,9 @@ function buildOverviewParams() {
     q: appliedQ.value,
     sort_by: sortBy.value,
     sort_dir: sortDir.value,
-    trend_months: trendMonths.value
+    trend_months: trendMonths.value,
+    page: ledgerPage.value,
+    page_size: ledgerPageSize.value
   }
 }
 
@@ -119,6 +167,7 @@ async function loadOverview() {
     const r = await api.getReconciliationOverview(buildOverviewParams(), ctrl?.signal)
     if (mySeq !== overviewSeq || unmounted) return
     data.value = r.data
+    if (r.data?.page) ledgerPage.value = Number(r.data.page)
   } catch (e) {
     if (mySeq !== overviewSeq || unmounted || e?.name === 'AbortError') return
     error.value = e.message || '加载失败'
@@ -190,26 +239,140 @@ async function loadDrawer() {
   }
 }
 
+async function loadPeriods() {
+  const mySeq = ++perSeq
+  if (perCtrl) { try { perCtrl.abort() } catch (_) {} }
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null
+  perCtrl = ctrl
+  perLoading.value = true
+  perError.value = ''
+  try {
+    const r = await api.getReconciliationPeriods({
+      granularity: perGranularity.value,
+      period: perSelected.value,
+      channel: perChannel.value,
+      q: perAppliedQ.value,
+      sort_by: perSortBy.value,
+      sort_dir: perSortDir.value,
+      page: perPage.value,
+      page_size: perPageSize.value
+    }, ctrl?.signal)
+    if (mySeq !== perSeq || unmounted) return
+    perData.value = r.data
+    if (r.data?.page) perPage.value = Number(r.data.page)
+  } catch (e) {
+    if (mySeq !== perSeq || unmounted || e?.name === 'AbortError') return
+    perError.value = e.message || '周期结算汇总加载失败'
+  } finally {
+    if (mySeq === perSeq && !unmounted) {
+      if (perCtrl === ctrl) perCtrl = null
+      perLoading.value = false
+    }
+  }
+}
+
+function switchGranularity(g) {
+  if (perGranularity.value === g) return
+  perGranularity.value = g
+  perSelected.value = 'all'
+  perPage.value = 1
+  loadPeriods()
+}
+
+function selectPeriodRow(pk) {
+  perSelected.value = perSelected.value === pk ? 'all' : pk
+  perPage.value = 1
+  loadPeriods()
+}
+
+function applyPerFilters() {
+  perAppliedQ.value = perQ.value.trim()
+  perPage.value = 1
+  loadPeriods()
+}
+
+function onPerFilterChange() {
+  perPage.value = 1
+  loadPeriods()
+}
+
+function togglePerSortDir() {
+  perSortDir.value = perSortDir.value === 'desc' ? 'asc' : 'desc'
+  perPage.value = 1
+  loadPeriods()
+}
+
+function goPerPage(p) {
+  const next = Math.max(1, Math.min(p, perTotalPages.value))
+  if (next === perPage.value) return
+  perPage.value = next
+  loadPeriods()
+}
+
+function onPerPageSize(e) {
+  perPageSize.value = Number(e.target.value)
+  perPage.value = 1
+  loadPeriods()
+}
+
+async function exportPeriods() {
+  if (exporting.value) return
+  exporting.value = 'periods'
+  try {
+    const extra = `&granularity=${encodeURIComponent(perGranularity.value)}&period=${encodeURIComponent(perSelected.value)}&channel=${encodeURIComponent(perChannel.value)}&q=${encodeURIComponent(perAppliedQ.value)}`
+    await api.downloadExport('reconciliation_periods', 365, null, null, extra)
+    showToast('周期结算汇总已开始下载', 'ok')
+  } catch (err) {
+    showToast(err.message || '导出失败', 'error')
+  } finally {
+    exporting.value = ''
+  }
+}
+
 function switchTab(tab) {
   activeTab.value = tab
   if (tab === 'withdrawals' && !wdData.value.items.length && !wdLoading.value) {
     loadWithdrawals()
   }
+  if (tab === 'periods' && !perData.value && !perLoading.value) {
+    loadPeriods()
+  }
 }
 
 function applyLedgerFilters() {
   appliedQ.value = q.value.trim()
+  ledgerPage.value = 1
+  loadOverview()
+}
+
+function onLedgerFilterChange() {
+  ledgerPage.value = 1
+  loadOverview()
+}
+
+function goLedgerPage(p) {
+  const next = Math.max(1, Math.min(p, ledgerTotalPages.value))
+  if (next === ledgerPage.value) return
+  ledgerPage.value = next
+  loadOverview()
+}
+
+function onLedgerPageSize(e) {
+  ledgerPageSize.value = Number(e.target.value)
+  ledgerPage.value = 1
   loadOverview()
 }
 
 function toggleDiffFilter() {
   status.value = status.value === 'diff' ? 'all' : 'diff'
   activeTab.value = 'ledger'
+  ledgerPage.value = 1
   loadOverview()
 }
 
 function toggleSortDir() {
   sortDir.value = sortDir.value === 'desc' ? 'asc' : 'desc'
+  ledgerPage.value = 1
   loadOverview()
 }
 
@@ -222,6 +385,7 @@ function changeTrendMonths(m) {
 function refreshAll() {
   loadOverview()
   if (activeTab.value === 'withdrawals') loadWithdrawals()
+  if (activeTab.value === 'periods') loadPeriods()
   if (drawerOpen.value) loadDrawer()
 }
 
@@ -458,9 +622,11 @@ onUnmounted(() => {
   unmounted = true
   overviewSeq += 1
   wdSeq += 1
+  perSeq += 1
   drawerSeq += 1
   if (overviewCtrl) { try { overviewCtrl.abort() } catch (_) {}; overviewCtrl = null }
   if (wdCtrl) { try { wdCtrl.abort() } catch (_) {}; wdCtrl = null }
+  if (perCtrl) { try { perCtrl.abort() } catch (_) {}; perCtrl = null }
   if (drawerCtrl) { try { drawerCtrl.abort() } catch (_) {}; drawerCtrl = null }
   if (drawerOpen.value) closeDrawer()
 })
@@ -482,8 +648,8 @@ onUnmounted(() => {
         <span class="range-period mono">{{ data?.as_of ? `更新于 ${data.as_of}` : '农行新版 + 连连分账（已剔除旧版农行）' }}</span>
       </div>
       <div class="range-actions">
-        <button type="button" class="btn-outline" :disabled="loading || wdLoading" @click="refreshAll">
-          <Icon name="refresh" :size="13" :class="{ 'spin-icon': loading || wdLoading }" />{{ loading || wdLoading ? '刷新中…' : '刷新' }}
+        <button type="button" class="btn-outline" :disabled="loading || wdLoading || perLoading" @click="refreshAll">
+          <Icon name="refresh" :size="13" :class="{ 'spin-icon': loading || wdLoading || perLoading }" />{{ loading || wdLoading || perLoading ? '刷新中…' : '刷新' }}
         </button>
         <button type="button" class="btn-outline" :disabled="Boolean(exporting)" @click="exportLedger">
           <Icon name="download" :size="13" />{{ exporting === 'ledger' ? '导出中…' : '导出台账' }}
@@ -609,6 +775,14 @@ onUnmounted(() => {
                 :aria-selected="activeTab === 'withdrawals'"
                 @click="switchTab('withdrawals')"
               >提款记录明细 <span v-if="wdData.total" class="tab-count mono">{{ wdData.total }}</span></button>
+              <button
+                type="button"
+                role="tab"
+                class="seg-btn"
+                :class="{ active: activeTab === 'periods' }"
+                :aria-selected="activeTab === 'periods'"
+                @click="switchTab('periods')"
+              >学期 / 年度结算 <span v-if="perData?.total_rows" class="tab-count mono">{{ perData.total_rows }}</span></button>
             </div>
             <span class="meta-right recon-readonly-tip">只读汇总 · 不含审批操作</span>
           </div>
@@ -623,13 +797,13 @@ onUnmounted(() => {
                 placeholder="搜索组织名称 / ID"
                 @keyup.enter="applyLedgerFilters"
               />
-              <select v-model="channel" class="ipt" aria-label="筛选渠道" @change="loadOverview">
+              <select v-model="channel" class="ipt" aria-label="筛选渠道" @change="onLedgerFilterChange">
                 <option v-for="opt in CHANNEL_OPTIONS" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
               </select>
-              <select v-model="status" class="ipt" aria-label="筛选对账状态" @change="loadOverview">
+              <select v-model="status" class="ipt" aria-label="筛选对账状态" @change="onLedgerFilterChange">
                 <option v-for="opt in LEDGER_STATUS_OPTIONS" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
               </select>
-              <select v-model="sortBy" class="ipt" aria-label="选择排序字段" @change="loadOverview">
+              <select v-model="sortBy" class="ipt" aria-label="选择排序字段" @change="onLedgerFilterChange">
                 <option v-for="opt in SORT_OPTIONS" :key="opt.value" :value="opt.value">按{{ opt.label }}</option>
               </select>
               <button type="button" class="btn-outline sort-dir-btn" :aria-label="sortDir === 'desc' ? '当前降序，点击切换升序' : '当前升序，点击切换降序'" @click="toggleSortDir">
@@ -697,6 +871,25 @@ onUnmounted(() => {
                   </tr>
                 </tbody>
               </table>
+            </div>
+
+            <div class="pager">
+              <span>共 <b class="mono">{{ ledgerTotal }}</b> 条 · 每页
+                <select class="ipt-small" aria-label="台账每页显示条数" :value="ledgerPageSize" @change="onLedgerPageSize">
+                  <option :value="20">20</option>
+                  <option :value="50">50</option>
+                  <option :value="100">100</option>
+                </select> 条
+              </span>
+              <div class="pager-btns">
+                <button type="button" class="btn-mini" :disabled="loading || ledgerPage <= 1" @click="goLedgerPage(ledgerPage - 1)">上一页</button>
+                <template v-for="(p, idx) in ledgerPages" :key="typeof p === 'number' ? p : `ld-${idx}`">
+                  <span v-if="p === '…'" class="pager-dots">…</span>
+                  <button v-else type="button" class="btn-mini pager-num" :class="{ active: p === ledgerPage }" :disabled="loading" @click="goLedgerPage(p)">{{ p }}</button>
+                </template>
+                <span class="pager-compact mono">{{ ledgerPage }} / {{ ledgerTotalPages }}</span>
+                <button type="button" class="btn-mini" :disabled="loading || ledgerPage >= ledgerTotalPages" @click="goLedgerPage(ledgerPage + 1)">下一页</button>
+              </div>
             </div>
           </div>
 
@@ -775,7 +968,7 @@ onUnmounted(() => {
                       </div>
                     </td>
                     <td class="num mono">{{ fmtMoneyFull(w.draw_money) }}</td>
-                    <td class="num mono" :class="w.reply_diff >= 0.02 ? 'amt-neg' : ''">{{ fmtMoneyFull(w.actual_amount) }}</td>
+                    <td class="num mono">{{ fmtMoneyFull(w.actual_amount) }}</td>
                     <td class="num mono muted-cell">{{ fmtMoneyFull(w.fee_amount) }}</td>
                     <td class="mono">{{ w.order_no || '—' }}</td>
                     <td>
@@ -798,11 +991,171 @@ onUnmounted(() => {
                 </select> 条
               </span>
               <div class="pager-btns">
-                <button type="button" class="btn-mini" :disabled="wdPage <= 1" @click="goWdPage(wdPage - 1)">上一页</button>
+                <button type="button" class="btn-mini" :disabled="wdLoading || wdPage <= 1" @click="goWdPage(wdPage - 1)">上一页</button>
+                <template v-for="(p, idx) in wdPages" :key="typeof p === 'number' ? p : `wd-${idx}`">
+                  <span v-if="p === '…'" class="pager-dots">…</span>
+                  <button v-else type="button" class="btn-mini pager-num" :class="{ active: p === wdPage }" :disabled="wdLoading" @click="goWdPage(p)">{{ p }}</button>
+                </template>
                 <span class="pager-compact mono">{{ wdPage }} / {{ wdTotalPages }}</span>
-                <button type="button" class="btn-mini" :disabled="wdPage >= wdTotalPages" @click="goWdPage(wdPage + 1)">下一页</button>
+                <button type="button" class="btn-mini" :disabled="wdLoading || wdPage >= wdTotalPages" @click="goWdPage(wdPage + 1)">下一页</button>
               </div>
             </div>
+          </div>
+
+          <div v-show="activeTab === 'periods'" class="recon-panel">
+            <div class="filter-bar">
+              <div class="seg-track" role="group" aria-label="结算周期粒度">
+                <button type="button" class="seg-btn" :class="{ active: perGranularity === 'semester' }" :aria-pressed="perGranularity === 'semester'" @click="switchGranularity('semester')">按学期</button>
+                <button type="button" class="seg-btn" :class="{ active: perGranularity === 'year' }" :aria-pressed="perGranularity === 'year'" @click="switchGranularity('year')">按自然年</button>
+              </div>
+              <select v-model="perSelected" class="ipt" aria-label="筛选周期" @change="onPerFilterChange">
+                <option value="all">{{ perGranularity === 'semester' ? '全部学期' : '全部年份' }}</option>
+                <option v-for="p in (perData?.available_periods || [])" :key="p.key" :value="p.key">{{ p.label }}</option>
+              </select>
+              <select v-model="perChannel" class="ipt" aria-label="筛选结算渠道" @change="onPerFilterChange">
+                <option v-for="opt in CHANNEL_OPTIONS" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+              </select>
+              <input
+                v-model="perQ"
+                class="ipt filter-search"
+                type="search"
+                aria-label="搜索组织名称或ID"
+                placeholder="搜索组织名称 / ID"
+                @keyup.enter="applyPerFilters"
+              />
+              <select v-model="perSortBy" class="ipt" aria-label="选择排序字段" @change="onPerFilterChange">
+                <option v-for="opt in PERIOD_SORT_OPTIONS" :key="opt.value" :value="opt.value">按{{ opt.label }}</option>
+              </select>
+              <button type="button" class="btn-outline sort-dir-btn" :aria-label="perSortDir === 'desc' ? '当前降序，点击切换升序' : '当前升序，点击切换降序'" @click="togglePerSortDir">
+                {{ perSortDir === 'desc' ? '降序 ↓' : '升序 ↑' }}
+              </button>
+              <button type="button" class="btn-primary-sm" @click="applyPerFilters">查询</button>
+              <button type="button" class="btn-outline" :disabled="Boolean(exporting)" @click="exportPeriods">
+                <Icon name="download" :size="13" />{{ exporting === 'periods' ? '导出中…' : '导出周期报表' }}
+              </button>
+            </div>
+            <p class="wd-scope-note">{{ perData?.scope_label || '按发生时间对照：订单按订单创建时间归属学期（春季 2–7 月 / 秋季 8–次年 1 月）或自然年，已结算按提款单创建时间归属。' }}</p>
+            <div v-if="perError" class="error-banner inline-err" role="alert">
+              <span>{{ perError }}</span>
+              <button type="button" class="btn-mini" @click="loadPeriods">重试</button>
+            </div>
+            <div v-if="perLoading && !perData" class="wd-skel">
+              <SkeletonBlock preset="table" :count="5" />
+            </div>
+            <template v-else-if="perData">
+              <div v-if="perData.period_totals?.length" class="period-summary-wrap table-scroll" :class="{ 'is-refetching': perLoading }">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>{{ perGranularity === 'semester' ? '学期（点击筛选）' : '年份（点击筛选）' }}</th>
+                      <th class="num">组织渠道数</th>
+                      <th class="num">订单笔数</th>
+                      <th class="num">订单总金额 (GMV)</th>
+                      <th class="num">应结算净入账</th>
+                      <th class="num">当期已结算</th>
+                      <th class="num">在途冻结</th>
+                      <th class="num">当期净差额</th>
+                      <th class="num">当期结算率</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr
+                      v-for="pt in perData.period_totals"
+                      :key="pt.period_key"
+                      class="period-sum-row"
+                      :class="{ 'is-active': perSelected === pt.period_key }"
+                      @click="selectPeriodRow(pt.period_key)"
+                    >
+                      <td><b class="org-name">{{ pt.period_label }}</b></td>
+                      <td class="num mono">{{ fmtNum(pt.group_count) }}</td>
+                      <td class="num mono">{{ fmtNum(pt.order_count) }}</td>
+                      <td class="num mono">{{ fmtMoneyFull(pt.gross_gmv) }}</td>
+                      <td class="num mono">{{ fmtMoneyFull(pt.net_receivable) }}</td>
+                      <td class="num mono amt-bal">{{ fmtMoneyFull(pt.paid_amount) }}</td>
+                      <td class="num mono">{{ fmtMoneyFull(pt.frozen_amount) }}</td>
+                      <td class="num mono" :class="pt.net_diff < 0 ? 'amt-neg' : 'muted-cell'">{{ fmtMoneyFull(pt.net_diff) }}</td>
+                      <td class="num mono">{{ fmtPct(pt.payout_rate) }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div class="table-scroll" :class="{ 'is-refetching': perLoading }">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>周期</th>
+                      <th>组织 / 渠道</th>
+                      <th class="num">订单笔数</th>
+                      <th class="num">订单总金额 (GMV)</th>
+                      <th class="num">退款 / 服务费</th>
+                      <th class="num">应结算净入账</th>
+                      <th class="num">当期已结算</th>
+                      <th class="num">在途冻结</th>
+                      <th class="num">当期净差额</th>
+                      <th>结算率</th>
+                      <th>操作</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-if="!perRows.length">
+                    <td colspan="11" class="table-empty">
+                      <EmptyState compact title="暂无周期结算记录" description="可切换学期/年份或筛选条件" />
+                    </td>
+                  </tr>
+                  <tr v-for="row in perRows" :key="`${row.period_key}-${row.group_id}-${row.channel}`">
+                      <td class="mono period-cell">{{ row.period_label }}</td>
+                      <td>
+                        <div class="org-cell">
+                          <span class="org-name" :title="row.group_name">{{ row.group_name }}</span>
+                          <span class="org-meta">
+                            <span class="mono">ID {{ row.group_id }}</span>
+                            <span class="ch-tag" :class="row.channel === 'abc' ? 'ch-abc' : 'ch-llpay'">{{ row.channel_label }}</span>
+                          </span>
+                        </div>
+                      </td>
+                      <td class="num mono">{{ fmtNum(row.order_count) }}</td>
+                      <td class="num mono">{{ fmtMoneyFull(row.gross_gmv) }}</td>
+                      <td class="num mono muted-cell">{{ fmtMoneyFull(row.refund_total) }} / {{ fmtMoneyFull(row.platform_fee) }}</td>
+                      <td class="num mono">{{ fmtMoneyFull(row.net_receivable) }}</td>
+                      <td class="num mono amt-bal">{{ fmtMoneyFull(row.paid_amount) }}</td>
+                      <td class="num mono">{{ fmtMoneyFull(row.frozen_amount) }}</td>
+                      <td class="num mono" :class="row.net_diff < 0 ? 'amt-neg' : 'muted-cell'">{{ fmtMoneyFull(row.net_diff) }}</td>
+                      <td>
+                        <div class="prog-cell">
+                          <div class="prog-track">
+                            <div class="prog-fill" :style="{ transform: `scaleX(${progressRatio(row)})` }"></div>
+                          </div>
+                          <span class="mono prog-text">{{ fmtPct(row.payout_rate) }}</span>
+                        </div>
+                      </td>
+                      <td>
+                        <button type="button" class="btn-mini" @click="openDetail(row)">明细</button>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div class="pager">
+                <span>共 <b class="mono">{{ perTotal }}</b> 条 · 每页
+                  <select class="ipt-small" aria-label="周期明细每页显示条数" :value="perPageSize" @change="onPerPageSize">
+                    <option :value="20">20</option>
+                    <option :value="50">50</option>
+                    <option :value="100">100</option>
+                  </select> 条
+                </span>
+                <div class="pager-btns">
+                  <button type="button" class="btn-mini" :disabled="perLoading || perPage <= 1" @click="goPerPage(perPage - 1)">上一页</button>
+                  <template v-for="(p, idx) in perPages" :key="typeof p === 'number' ? p : `pd-${idx}`">
+                    <span v-if="p === '…'" class="pager-dots">…</span>
+                    <button v-else type="button" class="btn-mini pager-num" :class="{ active: p === perPage }" :disabled="perLoading" @click="goPerPage(p)">{{ p }}</button>
+                  </template>
+                  <span class="pager-compact mono">{{ perPage }} / {{ perTotalPages }}</span>
+                  <button type="button" class="btn-mini" :disabled="perLoading || perPage >= perTotalPages" @click="goPerPage(perPage + 1)">下一页</button>
+                </div>
+              </div>
+            </template>
           </div>
         </div>
       </div>
@@ -867,7 +1220,7 @@ onUnmounted(() => {
                     {{ drawerData.summary.diff_reason }}
                   </div>
                   <div v-if="drawerData.summary.channel === 'llpay'" class="eq-extra-note mono">
-                    连连实付差额累计：{{ fmtMoneyFull(drawerData.summary.reply_diff) }} · 手续费累计：{{ fmtMoneyFull(drawerData.summary.llpay_fee_total) }}
+                    连连凑单尾差累计（实际打款-申请额）：{{ fmtMoneyFull(drawerData.summary.reply_diff) }} · 手续费累计：{{ fmtMoneyFull(drawerData.summary.llpay_fee_total) }}
                   </div>
                 </div>
 
@@ -1070,6 +1423,16 @@ onUnmounted(() => {
 .eq-diff-note { margin-top: 10px; font-size: 12px; color: var(--status-err-text); font-weight: 500; }
 .eq-extra-note { margin-top: 6px; font-size: 11px; color: var(--text-muted); }
 .drawer-section-title { font-size: 13px; font-weight: 600; color: var(--text-main); }
+.period-summary-wrap {
+  margin-bottom: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface-subtle);
+}
+.period-sum-row { cursor: pointer; transition: background-color 0.15s ease; }
+.period-sum-row:hover td { background: var(--surface-hover); }
+.period-sum-row.is-active td { background: var(--primary-soft); }
+.period-cell { white-space: nowrap; font-weight: 500; color: var(--text-sub); }
 @media (max-width: 1200px) {
   .recon-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }

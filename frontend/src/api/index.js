@@ -828,6 +828,8 @@ export function getReconciliationOverview(params = {}, signal = undefined) {
   if (params.sort_by) sp.set('sort_by', params.sort_by)
   if (params.sort_dir) sp.set('sort_dir', params.sort_dir)
   if (params.trend_months) sp.set('trend_months', String(params.trend_months))
+  if (params.page) sp.set('page', String(params.page))
+  if (params.page_size) sp.set('page_size', String(params.page_size))
   const qs = sp.toString()
   return request(`/api/reconciliation/overview${qs ? '?' + qs : ''}`, signal ? { signal } : {})
 }
@@ -855,4 +857,18 @@ export function getReconciliationGroupDetail(groupId, params = {}, signal = unde
   if (params.page_size) sp.set('page_size', String(params.page_size))
   const qs = sp.toString()
   return request(`/api/reconciliation/groups/${encodeURIComponent(groupId)}${qs ? '?' + qs : ''}`, signal ? { signal } : {})
+}
+
+export function getReconciliationPeriods(params = {}, signal = undefined) {
+  const sp = new URLSearchParams()
+  if (params.granularity) sp.set('granularity', params.granularity)
+  if (params.period) sp.set('period', params.period)
+  if (params.channel) sp.set('channel', params.channel)
+  if (params.q) sp.set('q', params.q)
+  if (params.sort_by) sp.set('sort_by', params.sort_by)
+  if (params.sort_dir) sp.set('sort_dir', params.sort_dir)
+  if (params.page) sp.set('page', String(params.page))
+  if (params.page_size) sp.set('page_size', String(params.page_size))
+  const qs = sp.toString()
+  return request(`/api/reconciliation/periods${qs ? '?' + qs : ''}`, signal ? { signal } : {})
 }

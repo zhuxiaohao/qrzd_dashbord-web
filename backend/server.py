@@ -1348,12 +1348,15 @@ def api_export(
     min_days: int = Query(30, ge=1, le=3650),
     status: Optional[str] = Query("", max_length=32),
     group_id: Optional[int] = Query(None, ge=1),
+    granularity: Optional[str] = Query("semester", max_length=16),
+    period: Optional[str] = Query("all", max_length=32),
 ):
     try:
         content, filename = export_service.build_export(
             topic, days=days, start=start, end=end, month=month,
             q=q or "", channel=channel or "", level=level or "", min_days=min_days,
             status=status or "", group_id=group_id,
+            granularity=granularity or "semester", period=period or "all",
         )
     except ValueError as ex:
         raise HTTPException(status_code=400, detail=str(ex))
@@ -1605,11 +1608,14 @@ def api_reconciliation_overview(
     sort_by: str = Query("available_balance", max_length=32),
     sort_dir: str = Query("desc", max_length=8),
     trend_months: int = Query(6, ge=1, le=24),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=200),
 ):
-    """查询组织渠道资金台账汇总、KPI 与图表数据（全量累计分账口径）。"""
+    """查询组织渠道资金台账汇总、KPI 与图表数据（全量累计分账口径，支持后端分页）。"""
     try:
         return {"ok": True, "data": reconciliation_service.get_overview(
-            channel=channel, status=status, q=q, sort_by=sort_by, sort_dir=sort_dir, trend_months=trend_months,
+            channel=channel, status=status, q=q, sort_by=sort_by, sort_dir=sort_dir,
+            trend_months=trend_months, page=page, page_size=page_size,
         )}
     except ValueError as ex:
         raise HTTPException(status_code=400, detail=str(ex))
@@ -1656,6 +1662,29 @@ def api_reconciliation_group_detail(
         raise HTTPException(status_code=400, detail=str(ex))
     except Exception:
         traceback.print_exc(); raise HTTPException(status_code=500, detail="组织对账明细查询失败，请稍后重试")
+
+
+@app.get("/api/reconciliation/periods")
+def api_reconciliation_periods(
+    granularity: str = Query("semester", max_length=16),
+    period: str = Query("all", max_length=32),
+    channel: str = Query("all", max_length=16),
+    q: str = Query("", max_length=100),
+    sort_by: str = Query("gross_gmv", max_length=32),
+    sort_dir: str = Query("desc", max_length=8),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=200),
+):
+    """查询每学期 / 每年各组织渠道总金额与同期结算汇总（纯只读分账口径，支持后端分页）。"""
+    try:
+        return {"ok": True, "data": reconciliation_service.get_period_settlement(
+            granularity=granularity, period=period, channel=channel, q=q, sort_by=sort_by, sort_dir=sort_dir,
+            page=page, page_size=page_size,
+        )}
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
+    except Exception:
+        traceback.print_exc(); raise HTTPException(status_code=500, detail="周期结算汇总查询失败，请稍后重试")
 
 
 @app.get("/api/analytics/alerts")

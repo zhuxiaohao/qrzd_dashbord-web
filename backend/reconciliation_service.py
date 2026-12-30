@@ -8,8 +8,9 @@
 2. 仅统计分账订单：qrzd_trade.is_new_divide IN (1, 2)，剔除旧版农行(0)及 qrzd_trade_divide；
    qrzd_with_draw_abc 仅取 is_new_divide = 1。
 3. 聚合主键为 (group_id, channel)，避免连连未提款订单 merchant_no 为空及跨通道商户号不一致。
-4. 连连 draw_status = 3 实际打款额采用 IFNULL(reply_draw_money, IFNULL(draw_money, 0))，
-   农行新版采用 draw_money。
+4. 连连 draw_status = 3 实际打款额采用 IFNULL(draw_money, 0)（对齐上游 getDrawMoney()），
+   申请额参考 IFNULL(reply_draw_money, IFNULL(draw_money, 0))；农行新版采用 draw_money。
+   连连凑单尾差（实际打款与申请额之差）仅作参考展示，不触发差异预警。
 5. 提款状态枚举对齐 WithDrawStatusAbcEnum：
    paid = (3,), processing/frozen = (1, 2, 7, 8, 9, 10), closed = (4, 5, 6)。
 """
@@ -42,6 +43,16 @@ ALLOWED_SORT_BY = {
     "order_count",
 }
 ALLOWED_SORT_DIR = {"asc", "desc"}
+ALLOWED_GRANULARITIES = {"semester", "year"}
+ALLOWED_PERIOD_SORT_BY = {
+    "gross_gmv",
+    "net_receivable",
+    "paid_amount",
+    "frozen_amount",
+    "net_diff",
+    "order_count",
+    "payout_rate",
+}
 
 CHANNEL_LABELS = {
     "abc": "农行新版",
@@ -76,7 +87,6 @@ WD_STATUS_LABELS = {
 _ZERO = Decimal("0.00")
 _CENT = Decimal("0.01")
 _DIFF_NEG_THRESHOLD = Decimal("-0.01")
-_DIFF_POS_THRESHOLD = Decimal("0.02")
 
 # 有界短缓存 + Single-Flight，避免并发刷新反复全表扫描 qrzd_trade
 _CACHE_TTL_SECONDS = 60
@@ -235,8 +245,8 @@ def _load_full_snapshot_uncached(trend_months):
             wd.group_id,
             MAX(g.name) AS group_name,
             MAX(wd.group_name) AS wd_group_name,
-            SUM(CASE WHEN wd.draw_status = 3 THEN IFNULL(wd.reply_draw_money, IFNULL(wd.draw_money, 0)) ELSE 0 END) AS paid_amount,
-            SUM(CASE WHEN wd.draw_status = 3 THEN IFNULL(wd.draw_money, 0) ELSE 0 END) AS applied_paid_amount,
+            SUM(CASE WHEN wd.draw_status = 3 THEN IFNULL(wd.draw_money, 0) ELSE 0 END) AS paid_amount,
+            SUM(CASE WHEN wd.draw_status = 3 THEN IFNULL(wd.reply_draw_money, IFNULL(wd.draw_money, 0)) ELSE 0 END) AS applied_paid_amount,
             SUM(CASE WHEN wd.draw_status = 3 THEN ABS(IFNULL(wd.draw_money, 0) - IFNULL(wd.reply_draw_money, IFNULL(wd.draw_money, 0))) ELSE 0 END) AS reply_diff,
             SUM(CASE WHEN wd.draw_status = 3 THEN IFNULL(wd.fee_amount, 0) ELSE 0 END) AS llpay_fee_total,
             SUM(CASE WHEN wd.draw_status IN (1, 2, 7, 8, 9, 10) THEN IFNULL(wd.draw_money, 0) ELSE 0 END) AS frozen_amount,
@@ -277,7 +287,7 @@ def _load_full_snapshot_uncached(trend_months):
     sql_trend_llpay = """
         SELECT
             DATE_FORMAT(wd.created_at, '%%Y-%%m') AS ym,
-            SUM(IFNULL(wd.reply_draw_money, IFNULL(wd.draw_money, 0))) AS paid_amount
+            SUM(IFNULL(wd.draw_money, 0)) AS paid_amount
         FROM qrzd_with_draw_llpay wd
         WHERE wd.`status` = 0
           AND wd.draw_status = 3
@@ -386,12 +396,10 @@ def _load_full_snapshot_uncached(trend_months):
         reasons = []
         if available < _DIFF_NEG_THRESHOLD:
             reasons.append(f"账面余额为负（¥{_to_float(available):.2f}），可能存在超提或提款后退款")
-        if reply_diff >= _DIFF_POS_THRESHOLD:
-            reasons.append(f"连连申请与实付存在差额（¥{_to_float(reply_diff):.2f}）")
 
         if reasons:
             st = "diff"
-            diff_amt = available if available < _DIFF_NEG_THRESHOLD else reply_diff
+            diff_amt = available
         elif frozen > _ZERO:
             st = "pending"
             diff_amt = _ZERO
@@ -517,7 +525,18 @@ def _validate_overview_params(channel, status, sort_by, sort_dir, trend_months):
     return ch, st, sb, sd, tm
 
 
-def get_overview(channel="all", status="all", q="", sort_by="available_balance", sort_dir="desc", trend_months=6):
+def _slice_page(rows, page, page_size):
+    total = len(rows)
+    if page is None and page_size is None:
+        return rows, total, 1, total
+    ps = max(1, min(200, int(page_size or 20)))
+    max_page = max(1, (total + ps - 1) // ps)
+    p = max(1, min(int(page or 1), max_page))
+    offset = (p - 1) * ps
+    return rows[offset: offset + ps], total, p, ps
+
+
+def get_overview(channel="all", status="all", q="", sort_by="available_balance", sort_dir="desc", trend_months=6, page=None, page_size=None):
     """获取组织渠道资金台账汇总（全量分账累计口径）。"""
     ch, st, sb, sd, tm = _validate_overview_params(channel, status, sort_by, sort_dir, trend_months)
     kw = str(q or "").strip().lower()
@@ -540,6 +559,7 @@ def get_overview(channel="all", status="all", q="", sort_by="available_balance",
         rows.sort(key=lambda r: (abs(_to_dec(r["diff_amount"])), _to_dec(r["net_receivable"])), reverse=reverse)
     else:
         rows.sort(key=lambda r: (_to_dec(r.get(sb)), r["group_id"]), reverse=reverse)
+    paged_rows, total_rows, cur_page, cur_page_size = _slice_page(rows, page, page_size)
 
     total_rec = sum((_to_dec(r["net_receivable"]) for r in rows), _ZERO)
     total_guaranteed = sum((_to_dec(r["guaranteed_receivable"]) for r in rows), _ZERO)
@@ -607,8 +627,10 @@ def get_overview(channel="all", status="all", q="", sort_by="available_balance",
             "top_structure": top_structure,
             "monthly_trend": monthly_trend,
         },
-        "items": rows,
-        "total_rows": len(rows),
+        "items": paged_rows,
+        "total_rows": total_rows,
+        "page": cur_page,
+        "page_size": cur_page_size,
     }
 
 
@@ -651,8 +673,8 @@ def _query_channel_withdrawals(conn, channel, group_id=None, status="all", q="",
                 wd.account,
                 wd.account_name,
                 wd.bank_name,
-                wd.draw_money,
-                IFNULL(wd.reply_draw_money, wd.draw_money) AS actual_amount,
+                IFNULL(wd.reply_draw_money, IFNULL(wd.draw_money, 0)) AS draw_money,
+                IFNULL(wd.draw_money, 0) AS actual_amount,
                 IFNULL(wd.fee_amount, 0) AS fee_amount,
                 IFNULL(wd.is_transfer, 0) AS is_transfer,
                 wd.order_no,
@@ -827,4 +849,364 @@ def get_group_channel_detail(group_id, channel, page=1, page_size=50):
         "as_of": snap["as_of"],
         "summary": summary,
         "withdrawals": withdrawals,
+    }
+
+
+def _period_sql_expr(col, granularity):
+    if granularity == "year":
+        return f"CASE WHEN {col} IS NULL OR {col} < '2020-01-01' THEN '未知时间' ELSE CAST(YEAR({col}) AS CHAR) END"
+    return (
+        f"CASE "
+        f"WHEN {col} IS NULL OR {col} < '2020-01-01' THEN '未知时间' "
+        f"WHEN MONTH({col}) BETWEEN 2 AND 7 THEN CONCAT(YEAR({col}), ' 春季') "
+        f"WHEN MONTH({col}) = 1 THEN CONCAT(YEAR({col}) - 1, ' 秋季') "
+        f"ELSE CONCAT(YEAR({col}), ' 秋季') "
+        f"END"
+    )
+
+
+def _period_label(key, granularity):
+    if key == "未知时间":
+        return "未知时间"
+    if granularity == "year":
+        return f"{key}年"
+    return key
+
+
+def _period_sort_tuple(key, granularity):
+    if key == "未知时间":
+        return (0, 0)
+    if granularity == "year":
+        try:
+            return (int(key), 0)
+        except ValueError:
+            return (0, 0)
+    parts = str(key).split()
+    if len(parts) == 2:
+        try:
+            yr = int(parts[0])
+            half = 0 if parts[1] == "春季" else 1
+            return (yr, half)
+        except ValueError:
+            return (0, 0)
+    return (0, 0)
+
+
+def _load_period_snapshot_uncached(granularity):
+    """按学期或自然年只读聚合各组织渠道订单总额与同期提款结算额。"""
+    t_expr = _period_sql_expr("t.created_at", granularity)
+    w_expr = _period_sql_expr("wd.created_at", granularity)
+
+    sql_orders = f"""
+        SELECT
+            {t_expr} AS period_key,
+            t.group_id,
+            t.is_new_divide,
+            MAX(g.name) AS group_name,
+            COUNT(*) AS order_count,
+            SUM(IFNULL(t.receipt, 0)) AS gross_gmv,
+            SUM(IFNULL(t.refund_fee, 0)) AS refund_total,
+            SUM(ROUND((IFNULL(t.receipt, 0) - IFNULL(t.refund_fee, 0)) * 0.01, 2)) AS platform_fee,
+            SUM((IFNULL(t.receipt, 0) - IFNULL(t.refund_fee, 0))
+                - ROUND((IFNULL(t.receipt, 0) - IFNULL(t.refund_fee, 0)) * 0.01, 2)) AS net_receivable
+        FROM qrzd_trade t
+        LEFT JOIN qrzd_admin_group g ON g.id = t.group_id
+        WHERE t.`status` = 0
+          AND t.trade_status IN {STATUS_SQL}
+          AND t.is_new_divide IN (1, 2)
+        GROUP BY {t_expr}, t.group_id, t.is_new_divide
+    """
+
+    sql_wd_abc = f"""
+        SELECT
+            {w_expr} AS period_key,
+            wd.group_id,
+            MAX(g.name) AS group_name,
+            MAX(wd.group_name) AS wd_group_name,
+            SUM(CASE WHEN wd.draw_status = 3 THEN IFNULL(wd.draw_money, 0) ELSE 0 END) AS paid_amount,
+            SUM(CASE WHEN wd.draw_status IN (1, 2, 7, 8, 9, 10) THEN IFNULL(wd.draw_money, 0) ELSE 0 END) AS frozen_amount,
+            SUM(CASE WHEN wd.draw_status = 3 THEN 1 ELSE 0 END) AS paid_count,
+            SUM(CASE WHEN wd.draw_status IN (1, 2, 7, 8, 9, 10) THEN 1 ELSE 0 END) AS pending_count
+        FROM qrzd_with_draw_abc wd
+        LEFT JOIN qrzd_admin_group g ON g.id = wd.group_id
+        WHERE wd.`status` = 0 AND wd.is_new_divide = 1
+        GROUP BY {w_expr}, wd.group_id
+    """
+
+    sql_wd_llpay = f"""
+        SELECT
+            {w_expr} AS period_key,
+            wd.group_id,
+            MAX(g.name) AS group_name,
+            MAX(wd.group_name) AS wd_group_name,
+            SUM(CASE WHEN wd.draw_status = 3 THEN IFNULL(wd.draw_money, 0) ELSE 0 END) AS paid_amount,
+            SUM(CASE WHEN wd.draw_status IN (1, 2, 7, 8, 9, 10) THEN IFNULL(wd.draw_money, 0) ELSE 0 END) AS frozen_amount,
+            SUM(CASE WHEN wd.draw_status = 3 THEN 1 ELSE 0 END) AS paid_count,
+            SUM(CASE WHEN wd.draw_status IN (1, 2, 7, 8, 9, 10) THEN 1 ELSE 0 END) AS pending_count
+        FROM qrzd_with_draw_llpay wd
+        LEFT JOIN qrzd_admin_group g ON g.id = wd.group_id
+        WHERE wd.`status` = 0
+        GROUP BY {w_expr}, wd.group_id
+    """
+
+    conn = core_service.get_db_connection(core_service.DB_CONFIG)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(sql_orders)
+            order_rows = cur.fetchall() or []
+            cur.execute(sql_wd_abc)
+            wd_abc_rows = cur.fetchall() or []
+            cur.execute(sql_wd_llpay)
+            wd_llpay_rows = cur.fetchall() or []
+    finally:
+        conn.close()
+
+    buckets = {}
+
+    def ensure_bucket(pkey, gid, ch):
+        key = (pkey, gid, ch)
+        if key not in buckets:
+            buckets[key] = {
+                "period_key": pkey,
+                "period_label": _period_label(pkey, granularity),
+                "group_id": gid,
+                "channel": ch,
+                "channel_label": CHANNEL_LABELS[ch],
+                "group_name": "",
+                "wd_group_name": "",
+                "order_count": 0,
+                "gross_gmv": _ZERO,
+                "refund_total": _ZERO,
+                "platform_fee": _ZERO,
+                "net_receivable": _ZERO,
+                "paid_amount": _ZERO,
+                "frozen_amount": _ZERO,
+                "paid_count": 0,
+                "pending_count": 0,
+            }
+        return buckets[key]
+
+    for r in order_rows:
+        pkey = str(r.get("period_key") or "未知时间")
+        gid = int(r["group_id"]) if r.get("group_id") is not None else 0
+        div = int(r.get("is_new_divide") or 0)
+        if div not in (1, 2):
+            continue
+        ch = "abc" if div == 1 else "llpay"
+        b = ensure_bucket(pkey, gid, ch)
+        if r.get("group_name") and not b["group_name"]:
+            b["group_name"] = str(r["group_name"]).strip()
+        b["order_count"] += int(r.get("order_count") or 0)
+        b["gross_gmv"] += _to_dec(r.get("gross_gmv"))
+        b["refund_total"] += _to_dec(r.get("refund_total"))
+        b["platform_fee"] += _to_dec(r.get("platform_fee"))
+        b["net_receivable"] += _to_dec(r.get("net_receivable"))
+
+    for ch, src_rows in (("abc", wd_abc_rows), ("llpay", wd_llpay_rows)):
+        for r in src_rows:
+            pkey = str(r.get("period_key") or "未知时间")
+            gid = int(r["group_id"]) if r.get("group_id") is not None else 0
+            b = ensure_bucket(pkey, gid, ch)
+            if r.get("group_name") and not b["group_name"]:
+                b["group_name"] = str(r["group_name"]).strip()
+            if r.get("wd_group_name") and not b["wd_group_name"]:
+                b["wd_group_name"] = str(r["wd_group_name"]).strip()
+            b["paid_amount"] += _to_dec(r.get("paid_amount"))
+            b["frozen_amount"] += _to_dec(r.get("frozen_amount"))
+            b["paid_count"] += int(r.get("paid_count") or 0)
+            b["pending_count"] += int(r.get("pending_count") or 0)
+
+    items = []
+    for b in buckets.values():
+        gname = b["group_name"] or b["wd_group_name"] or f"组织#{b['group_id']}"
+        net_rec = b["net_receivable"]
+        paid = b["paid_amount"]
+        frozen = b["frozen_amount"]
+        net_diff = (net_rec - paid - frozen).quantize(_CENT, rounding=ROUND_HALF_UP)
+        payout_rate = float(((paid / net_rec) * Decimal("100")).quantize(_CENT, rounding=ROUND_HALF_UP)) if net_rec > _ZERO else 0.0
+        items.append({
+            "period_key": b["period_key"],
+            "period_label": b["period_label"],
+            "group_id": b["group_id"],
+            "group_name": gname,
+            "channel": b["channel"],
+            "channel_label": b["channel_label"],
+            "order_count": b["order_count"],
+            "gross_gmv": _to_float(b["gross_gmv"]),
+            "refund_total": _to_float(b["refund_total"]),
+            "platform_fee": _to_float(b["platform_fee"]),
+            "net_receivable": _to_float(net_rec),
+            "paid_amount": _to_float(paid),
+            "frozen_amount": _to_float(frozen),
+            "net_diff": _to_float(net_diff),
+            "payout_rate": payout_rate,
+            "paid_count": b["paid_count"],
+            "pending_count": b["pending_count"],
+        })
+
+    return {
+        "granularity": granularity,
+        "items": items,
+        "as_of": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    }
+
+
+def _get_period_snapshot(granularity):
+    key = ("periods", granularity)
+    cached = _cache_get(key)
+    if cached is not None:
+        return cached
+    with _INFLIGHT_GUARD:
+        entry = _INFLIGHT.get(key)
+        if entry is None:
+            entry = [threading.Lock(), 0]
+            _INFLIGHT[key] = entry
+        entry[1] += 1
+        lock = entry[0]
+    try:
+        with lock:
+            cached = _cache_get(key)
+            if cached is not None:
+                return cached
+            payload = _load_period_snapshot_uncached(granularity)
+            ttl = _CACHE_TTL_SECONDS if payload.get("items") else 0
+            _cache_set(key, payload, ttl=ttl)
+            return copy.deepcopy(payload)
+    finally:
+        with _INFLIGHT_GUARD:
+            cur = _INFLIGHT.get(key)
+            if cur is not None:
+                cur[1] -= 1
+                if cur[1] <= 0:
+                    _INFLIGHT.pop(key, None)
+
+
+def get_period_settlement(granularity="semester", period="all", channel="all", q="", sort_by="gross_gmv", sort_dir="desc", page=None, page_size=None):
+    """查询每学期 / 每年各组织渠道总金额与同期结算汇总（纯只读分账口径）。"""
+    gran = str(granularity or "semester").strip().lower()
+    ch = str(channel or "all").strip().lower()
+    sb = str(sort_by or "gross_gmv").strip()
+    sd = str(sort_dir or "desc").strip().lower()
+    per = str(period or "all").strip()
+    if gran not in ALLOWED_GRANULARITIES:
+        raise ValueError(f"不支持的周期粒度: {granularity}")
+    if ch not in ALLOWED_CHANNELS:
+        raise ValueError(f"不支持的渠道筛选: {channel}")
+    if sb not in ALLOWED_PERIOD_SORT_BY:
+        raise ValueError(f"不支持的排序字段: {sort_by}")
+    if sd not in ALLOWED_SORT_DIR:
+        raise ValueError(f"不支持的排序方向: {sort_dir}")
+
+    snap = _get_period_snapshot(gran)
+    kw = str(q or "").strip().lower()
+
+    ch_kw_rows = []
+    for it in snap["items"]:
+        if ch != "all" and it["channel"] != ch:
+            continue
+        if kw:
+            hay = f"{it['group_id']} {it['group_name']} {it['channel_label']} {it['period_label']}".lower()
+            if kw not in hay:
+                continue
+        ch_kw_rows.append(it)
+
+    all_period_keys = sorted(
+        {it["period_key"] for it in snap["items"]},
+        key=lambda k: _period_sort_tuple(k, gran),
+        reverse=True,
+    )
+    available_periods = [{"key": k, "label": _period_label(k, gran)} for k in all_period_keys]
+
+    period_agg = {}
+    for it in ch_kw_rows:
+        pk = it["period_key"]
+        if pk not in period_agg:
+            period_agg[pk] = {
+                "period_key": pk,
+                "period_label": it["period_label"],
+                "group_set": set(),
+                "order_count": 0,
+                "gross_gmv": _ZERO,
+                "refund_total": _ZERO,
+                "platform_fee": _ZERO,
+                "net_receivable": _ZERO,
+                "paid_amount": _ZERO,
+                "frozen_amount": _ZERO,
+                "paid_count": 0,
+                "pending_count": 0,
+            }
+        agg = period_agg[pk]
+        agg["group_set"].add((it["group_id"], it["channel"]))
+        agg["order_count"] += int(it["order_count"] or 0)
+        agg["gross_gmv"] += _to_dec(it["gross_gmv"])
+        agg["refund_total"] += _to_dec(it["refund_total"])
+        agg["platform_fee"] += _to_dec(it["platform_fee"])
+        agg["net_receivable"] += _to_dec(it["net_receivable"])
+        agg["paid_amount"] += _to_dec(it["paid_amount"])
+        agg["frozen_amount"] += _to_dec(it["frozen_amount"])
+        agg["paid_count"] += int(it["paid_count"] or 0)
+        agg["pending_count"] += int(it["pending_count"] or 0)
+
+    period_totals = []
+    for pk in sorted(period_agg.keys(), key=lambda k: _period_sort_tuple(k, gran), reverse=True):
+        agg = period_agg[pk]
+        net_rec = agg["net_receivable"]
+        paid = agg["paid_amount"]
+        frozen = agg["frozen_amount"]
+        net_diff = (net_rec - paid - frozen).quantize(_CENT, rounding=ROUND_HALF_UP)
+        pr = float(((paid / net_rec) * Decimal("100")).quantize(_CENT, rounding=ROUND_HALF_UP)) if net_rec > _ZERO else 0.0
+        period_totals.append({
+            "period_key": pk,
+            "period_label": agg["period_label"],
+            "group_count": len(agg["group_set"]),
+            "order_count": agg["order_count"],
+            "gross_gmv": _to_float(agg["gross_gmv"]),
+            "refund_total": _to_float(agg["refund_total"]),
+            "platform_fee": _to_float(agg["platform_fee"]),
+            "net_receivable": _to_float(net_rec),
+            "paid_amount": _to_float(paid),
+            "frozen_amount": _to_float(frozen),
+            "net_diff": _to_float(net_diff),
+            "payout_rate": pr,
+            "paid_count": agg["paid_count"],
+            "pending_count": agg["pending_count"],
+        })
+
+    rows = [it for it in ch_kw_rows if per == "all" or it["period_key"] == per]
+    reverse = sd == "desc"
+    rows.sort(
+        key=lambda r: (_period_sort_tuple(r["period_key"], gran), _to_dec(r.get(sb)), r["group_id"])
+        if per == "all"
+        else (_to_dec(r.get(sb)), r["group_id"]),
+        reverse=reverse,
+    )
+    paged_rows, total_rows, cur_page, cur_page_size = _slice_page(rows, page, page_size)
+
+    k_gmv = sum((_to_dec(r["gross_gmv"]) for r in rows), _ZERO)
+    k_net = sum((_to_dec(r["net_receivable"]) for r in rows), _ZERO)
+    k_paid = sum((_to_dec(r["paid_amount"]) for r in rows), _ZERO)
+    k_frozen = sum((_to_dec(r["frozen_amount"]) for r in rows), _ZERO)
+    k_diff = (k_net - k_paid - k_frozen).quantize(_CENT, rounding=ROUND_HALF_UP)
+    k_orders = sum(int(r["order_count"] or 0) for r in rows)
+    k_rate = float(((k_paid / k_net) * Decimal("100")).quantize(_CENT, rounding=ROUND_HALF_UP)) if k_net > _ZERO else 0.0
+
+    return {
+        "as_of": snap["as_of"],
+        "granularity": gran,
+        "scope_label": "按发生时间对照：订单按订单创建时间归属学期/年份，已结算按提款单创建时间归属（跨期提款会导致当期净差额为正或负）",
+        "available_periods": available_periods,
+        "period_totals": period_totals,
+        "kpi": {
+            "gross_gmv": _to_float(k_gmv),
+            "net_receivable": _to_float(k_net),
+            "paid_amount": _to_float(k_paid),
+            "frozen_amount": _to_float(k_frozen),
+            "net_diff": _to_float(k_diff),
+            "order_count": k_orders,
+            "payout_rate": k_rate,
+        },
+        "items": paged_rows,
+        "total_rows": total_rows,
+        "page": cur_page,
+        "page_size": cur_page_size,
     }
